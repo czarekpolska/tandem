@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Tandem;
 
@@ -14,6 +15,21 @@ public sealed class Config
 
     /// <summary>Nazwa ostatnio sparowanego telefonu (null = jeszcze nic nie sparowano).</summary>
     public string? PairedDeviceName { get; set; }
+
+    /// <summary>Start razem z Windowsem.</summary>
+    public bool AutoStart { get; set; } = true;
+
+    /// <summary>Czy telefon może pobierać schowek z PC.</summary>
+    public bool ShareClipboard { get; set; } = true;
+
+    /// <summary>Folder na pliki z iPhone'a (null = domyślny: Pobrane\Tandem).</summary>
+    public string? ReceiveFolder { get; set; }
+
+    [JsonIgnore]
+    public string EffectiveReceiveFolder =>
+        string.IsNullOrWhiteSpace(ReceiveFolder) ? DefaultReceiveFolder : ReceiveFolder;
+
+    public static string DefaultReceiveFolder => Path.Combine(WindowsShell.DownloadsFolder, "Tandem");
 
     public static string Folder { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Tandem");

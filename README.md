@@ -24,3 +24,8 @@ Ustawienia i klucz: `%APPDATA%\Tandem\config.json`.
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | POST | `/api/hello` | `{ deviceName }` → `{ pcName, version }`, sprawdzenie połączenia |
+| GET | `/api/clipboard` | `{ id, text, source, updatedAt }` albo `204` (pusto / udostępnianie wyłączone) |
+| POST | `/api/clipboard` | `{ text }` → wstawia tekst do schowka Windowsa |
+
+`source`: `pc` – skopiowane na komputerze, `phone` – przysłane z telefonu (telefon nie wstawia go sobie z powrotem).
+Hasła z menedżerów haseł (format `ExcludeClipboardContentFromMonitorProcessing`) nie są udostępniane.

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows.Threading;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -9,9 +10,10 @@ namespace Tandem;
 
 public record HelloRequest(string DeviceName);
 public record HelloResponse(string PcName, string Version);
+public record ClipboardPush(string Text);
 
 /// <summary>Serwer HTTP w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
-public sealed class Server(Config config)
+public sealed class Server(Config config, ClipboardService clipboard, Dispatcher ui)
 {
     public const string TokenHeader = "X-Tandem-Token";
 
@@ -46,6 +48,20 @@ public sealed class Server(Config config)
         {
             DeviceHello?.Invoke(string.IsNullOrWhiteSpace(req.DeviceName) ? "iPhone" : req.DeviceName);
             return new HelloResponse(Environment.MachineName, typeof(Server).Assembly.GetName().Version?.ToString(3) ?? "0");
+        });
+
+        // Schowek PC -> telefon. 204 = nic do pobrania (pusto albo udostępnianie wyłączone).
+        app.MapGet("/api/clipboard", () =>
+            config.ShareClipboard && clipboard.Current is { } item
+                ? Results.Ok(item)
+                : Results.NoContent());
+
+        // Schowek telefon -> PC.
+        app.MapPost("/api/clipboard", async (ClipboardPush push) =>
+        {
+            if (string.IsNullOrEmpty(push.Text)) return Results.BadRequest();
+            await ui.InvokeAsync(() => clipboard.SetFromPhone(push.Text));
+            return Results.Ok();
         });
 
         await app.StartAsync();

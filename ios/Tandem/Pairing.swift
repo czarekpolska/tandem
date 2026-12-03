@@ -41,3 +41,23 @@ struct Pairing: Codable, Equatable {
         self.lastGoodIP = nil
     }
 }
+
+// MARK: - Zapis (wspólny dla aplikacji i akcji w Skrótach)
+
+extension Pairing {
+    private static let defaultsKey = "pairing"
+
+    static func loadSaved() -> Pairing? {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return nil }
+        return try? JSONDecoder().decode(Pairing.self, from: data)
+    }
+
+    func save() {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+    }
+
+    static func clearSaved() {
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+    }
+}
