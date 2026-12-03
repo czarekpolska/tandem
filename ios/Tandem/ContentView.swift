@@ -296,7 +296,7 @@ private struct BackTapGuideView: View {
             Section {
                 Step(number: 1, text: "Otwórz aplikację **Skróty** i stuknij **+**.")
                 Step(number: 2, text: "Stuknij **Dodaj czynność**, wyszukaj **Tandem** i wybierz **Wyślij na PC**.")
-                Step(number: 3, text: "Pole „Tekst” zostaw puste – wtedy wysyła się schowek.")
+                Step(number: 3, text: "Stuknij pole **Tekst**, przesuń pasek nad klawiaturą i wybierz zmienną **Schowek**. Akcja ma wyglądać tak: „Wyślij **Schowek** na PC”.")
                 Step(number: 4, text: "Nazwij skrót np. **Schowek na PC** i stuknij **Gotowe**.")
                 if let url = URL(string: "shortcuts://") {
                     Link(destination: url) {
@@ -315,13 +315,11 @@ private struct BackTapGuideView: View {
             }
 
             Section {
-                Step(number: 7, text: "Przy pierwszym użyciu iOS zapyta o wklejanie – wybierz **Zezwól**.")
-                Text("Żeby nie pytał za każdym razem: **Ustawienia → Tandem → Wklejanie z innych aplikacji → Zezwalaj**.")
-                    .font(.subheadline)
+                Step(number: 7, text: "Przy pierwszym użyciu Skróty zapytają o dostęp do schowka – wybierz **Zawsze zezwalaj**.")
             } header: {
                 Text("3. Pierwsze użycie")
             } footer: {
-                Text("Jeśli wysyłanie w tle nie działa, dodaj w skrócie przed „Wyślij na PC” czynność **Pobierz schowek** i wstaw ją w pole „Tekst”. Tandem na PC musi być włączony, a oba urządzenia w tej samej sieci Wi-Fi.")
+                Text("Tandem na PC musi być włączony, a oba urządzenia w tej samej sieci Wi-Fi.")
             }
         }
         .navigationTitle("Stuknięcie w tył")

@@ -6,11 +6,17 @@ import UIKit
 struct SendToPCIntent: AppIntent {
     static var title: LocalizedStringResource = "Wyślij na PC"
     static var description = IntentDescription(
-        "Wysyła tekst do schowka komputera z Tandem. Bez tekstu wysyła zawartość schowka iPhone'a."
+        "Wysyła tekst do schowka komputera z Tandem. Wstaw zmienną „Schowek”, żeby wysłać schowek iPhone'a."
     )
     static var openAppWhenRun: Bool = false
 
-    @Parameter(title: "Tekst", description: "Zostaw puste, aby wysłać schowek iPhone'a.")
+    // iOS nie pozwala czytać schowka aplikacji działającej w tle, więc schowek musi podać Skrót
+    // (zmienna "Schowek" albo czynność "Pobierz schowek" tuż przed - wtedy podłączy się sama).
+    @Parameter(
+        title: "Tekst",
+        description: "Wybierz zmienną „Schowek”, żeby wysłać schowek iPhone'a.",
+        inputConnectionBehavior: .connectToPreviousIntentResult
+    )
     var text: String?
 
     static var parameterSummary: some ParameterSummary {
@@ -38,6 +44,6 @@ enum SendToPCError: LocalizedError {
     case emptyClipboard
 
     var errorDescription: String? {
-        "Schowek jest pusty – nie ma czego wysłać."
+        "Brak tekstu do wysłania. Stuknij pole „Tekst” i wybierz zmienną „Schowek”."
     }
 }
