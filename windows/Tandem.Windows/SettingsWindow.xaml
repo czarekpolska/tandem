@@ -6,6 +6,7 @@
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
+        Icon="/Assets/tandem.ico"
         Background="#F5F5F7"
         FontFamily="Segoe UI Variable Text, Segoe UI"
         FontSize="13">

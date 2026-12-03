@@ -1,3 +1,5 @@
+using System.IO;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Threading;
@@ -11,16 +13,24 @@ namespace Tandem;
 public record HelloRequest(string DeviceName);
 public record HelloResponse(string PcName, string Version);
 public record ClipboardPush(string Text);
+public record LocalSendRequest(List<string> Paths);
 
 /// <summary>Serwer HTTP w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
-public sealed class Server(Config config, ClipboardService clipboard, Dispatcher ui)
+public sealed class Server(Config config, ClipboardService clipboard, Outbox outbox, Dispatcher ui)
 {
     public const string TokenHeader = "X-Tandem-Token";
+    public const string FilenameHeader = "X-Tandem-Filename";
 
     private WebApplication? _app;
 
     /// <summary>Telefon się przywitał (nazwa urządzenia). Wywoływane z wątku serwera.</summary>
     public event Action<string>? DeviceHello;
+
+    /// <summary>Zapisano plik z telefonu (pełna ścieżka). Wywoływane z wątku serwera.</summary>
+    public event Action<string>? FileReceived;
+
+    /// <summary>Drugie uruchomienie Tandem (np. "Wyślij do → iPhone") przekazało pliki. Wątek serwera.</summary>
+    public event Action<List<OutboxItem>>? OutboxAdded;
 
     public async Task StartAsync()
     {
@@ -30,6 +40,8 @@ public sealed class Server(Config config, ClipboardService clipboard, Dispatcher
         });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://0.0.0.0:{config.Port}");
+        // Duże filmy z telefonu: bez limitu rozmiaru (plik i tak leci strumieniowo na dysk).
+        builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = null);
 
         var app = builder.Build();
 
@@ -44,24 +56,84 @@ public sealed class Server(Config config, ClipboardService clipboard, Dispatcher
             await next();
         });
 
+        app.MapGet("/api/ping", () => Results.Ok());
+
         app.MapPost("/api/hello", (HelloRequest req) =>
         {
             DeviceHello?.Invoke(string.IsNullOrWhiteSpace(req.DeviceName) ? "iPhone" : req.DeviceName);
             return new HelloResponse(Environment.MachineName, typeof(Server).Assembly.GetName().Version?.ToString(3) ?? "0");
         });
 
-        // Schowek PC -> telefon. 204 = nic do pobrania (pusto albo udostępnianie wyłączone).
+        // --- Schowek ---
+
+        // PC -> telefon. 204 = nic do pobrania (pusto albo udostępnianie wyłączone).
         app.MapGet("/api/clipboard", () =>
             config.ShareClipboard && clipboard.Current is { } item
                 ? Results.Ok(item)
                 : Results.NoContent());
 
-        // Schowek telefon -> PC.
+        // Telefon -> PC.
         app.MapPost("/api/clipboard", async (ClipboardPush push) =>
         {
             if (string.IsNullOrEmpty(push.Text)) return Results.BadRequest();
             await ui.InvokeAsync(() => clipboard.SetFromPhone(push.Text));
             return Results.Ok();
+        });
+
+        // --- Pliki telefon -> PC ---
+        // Treść żądania = surowe bajty pliku, nazwa w nagłówku X-Tandem-Filename (zakodowana jak w URL).
+        app.MapPost("/api/files", async (HttpContext ctx) =>
+        {
+            var rawName = ctx.Request.Headers[FilenameHeader].ToString();
+            var name = FileNames.Sanitize(Uri.UnescapeDataString(rawName));
+            var folder = config.EffectiveReceiveFolder;
+            Directory.CreateDirectory(folder);
+
+            var (target, part) = FileNames.ReserveUnique(folder, name);
+            var partPath = target + FileNames.PartSuffix;
+            try
+            {
+                await using (part)
+                {
+                    await ctx.Request.Body.CopyToAsync(part, ctx.RequestAborted);
+                }
+                File.Move(partPath, target);
+            }
+            catch
+            {
+                try { File.Delete(partPath); } catch { /* sprzątanie po przerwanym wysyłaniu */ }
+                throw;
+            }
+
+            FileReceived?.Invoke(target);
+            return Results.Ok(new { savedAs = Path.GetFileName(target) });
+        });
+
+        // --- Pliki PC -> telefon ---
+        app.MapGet("/api/outbox", () =>
+            outbox.List().Select(i => new { i.Id, i.Name, i.Size, i.AddedAt }));
+
+        app.MapGet("/api/outbox/{id}", (string id) =>
+        {
+            var item = outbox.Get(id);
+            if (item is null || !File.Exists(item.Path)) return Results.NotFound();
+            return Results.File(item.Path, "application/octet-stream", item.Name, enableRangeProcessing: true);
+        });
+
+        app.MapDelete("/api/outbox/{id}", (string id) =>
+        {
+            outbox.Remove(id);
+            return Results.Ok();
+        });
+
+        // Tylko z tego komputera: drugie uruchomienie Tandem przekazuje pliki pierwszemu.
+        app.MapPost("/api/local/send", (HttpContext ctx, LocalSendRequest req) =>
+        {
+            if (ctx.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote))
+                return Results.Forbid();
+            var added = outbox.Add(req.Paths ?? []);
+            OutboxAdded?.Invoke(added);
+            return Results.Ok(new { added = added.Count });
         });
 
         await app.StartAsync();

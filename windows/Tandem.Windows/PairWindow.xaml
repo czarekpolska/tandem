@@ -5,6 +5,7 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
+        Icon="/Assets/tandem.ico"
         Background="White">
     <StackPanel Margin="28" Width="340">
         <TextBlock Text="Sparuj iPhone'a" FontSize="22" FontWeight="SemiBold" />

@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var store: PairingStore
@@ -55,7 +57,17 @@ private struct HomeView: View {
                 NavigationLink {
                     BackTapGuideView()
                 } label: {
-                    BackTapRow()
+                    GuideRow(icon: "hand.tap.fill", colors: [.green, .mint],
+                             title: "Wysyłaj stuknięciem",
+                             subtitle: "Stuknij 2× w tył iPhone'a, a schowek poleci na PC")
+                }
+                .buttonStyle(.plain)
+                NavigationLink {
+                    ShareGuideView()
+                } label: {
+                    GuideRow(icon: "square.and.arrow.up.fill", colors: [.teal, .blue],
+                             title: "Wysyłaj z menu Udostępnij",
+                             subtitle: "Zdjęcia i pliki na PC prosto ze Zdjęć, Safari i Plików")
                 }
                 .buttonStyle(.plain)
             }
@@ -247,6 +259,10 @@ private struct ClipboardCard: View {
 }
 
 private struct FilesCard: View {
+    @EnvironmentObject private var store: PairingStore
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showFileImporter = false
+
     var body: some View {
         Card {
             HStack(spacing: 12) {
@@ -257,25 +273,162 @@ private struct FilesCard: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Text("Wkrótce")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
+            }
+
+            Divider()
+
+            Text("iPhone → PC").font(.subheadline.weight(.semibold))
+            HStack(spacing: 10) {
+                PhotosPicker(selection: $photoItems, matching: .any(of: [.images, .videos])) {
+                    Label("Zdjęcia", systemImage: "photo.on.rectangle")
+                        .frame(maxWidth: .infinity)
+                }
+                Button {
+                    showFileImporter = true
+                } label: {
+                    Label("Pliki", systemImage: "doc")
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .disabled(store.transfer != nil)
+
+            if let transfer = store.transfer {
+                TransferProgressView(transfer: transfer)
+            }
+
+            Divider()
+
+            Text("PC → iPhone").font(.subheadline.weight(.semibold))
+            if store.inbox.isEmpty {
+                Text("Na komputerze kliknij plik prawym przyciskiem → **Wyślij do** → **iPhone (Tandem)**. Pojawi się tutaj.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(store.inbox) { entry in
+                    InboxRow(entry: entry)
+                }
             }
         }
-        .opacity(0.7)
+        .onChange(of: photoItems) { items in
+            guard !items.isEmpty else { return }
+            photoItems = []
+            Task { await store.uploadPhotos(items) }
+        }
+        .fileImporter(isPresented: $showFileImporter,
+                      allowedContentTypes: [.item],
+                      allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result, !urls.isEmpty {
+                Task { await store.uploadFiles(urls, securityScoped: true) }
+            }
+        }
     }
 }
 
-private struct BackTapRow: View {
+private struct TransferProgressView: View {
+    let transfer: PairingStore.Transfer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(transfer.title).font(.footnote.weight(.semibold))
+                Spacer()
+                if let progress = transfer.progress {
+                    Text("\(Int(progress * 100))%")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let progress = transfer.progress {
+                ProgressView(value: progress)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !transfer.subtitle.isEmpty {
+                Text(transfer.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(12)
+        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+private struct InboxRow: View {
+    @EnvironmentObject private var store: PairingStore
+    let entry: OutboxEntry
+
+    private var icon: String {
+        switch MediaKind(fileName: entry.name) {
+        case .photo?: return "photo"
+        case .video?: return "film"
+        case nil: return "doc"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if store.downloadingID == entry.id {
+                ProgressView()
+            } else {
+                Button {
+                    Task { await store.download(entry) }
+                } label: {
+                    Text("Pobierz")
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .disabled(store.downloadingID != nil)
+
+                Button {
+                    Task { await store.dismiss(entry) }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Color(.tertiarySystemFill), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct GuideRow: View {
+    let icon: String
+    let colors: [Color]
+    let title: String
+    let subtitle: String
+
     var body: some View {
         Card {
             HStack(spacing: 12) {
-                IconTile(systemName: "hand.tap.fill", colors: [.green, .mint])
+                IconTile(systemName: icon, colors: colors)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Wysyłaj stuknięciem").font(.headline)
-                    Text("Stuknij 2× w tył iPhone'a, a schowek poleci na PC")
+                    Text(title).font(.headline)
+                    Text(subtitle)
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -325,24 +478,60 @@ private struct BackTapGuideView: View {
         .navigationTitle("Stuknięcie w tył")
         .navigationBarTitleDisplayMode(.inline)
     }
+}
 
-    private struct Step: View {
-        let number: Int
-        let text: LocalizedStringKey
+// MARK: - Instrukcja: menu Udostępnij
 
-        var body: some View {
-            HStack(alignment: .top, spacing: 12) {
-                Text("\(number)")
-                    .font(.footnote.bold())
-                    .foregroundStyle(.white)
-                    .frame(width: 24, height: 24)
-                    .background(Color.indigo, in: Circle())
-                Text(text)
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
+private struct ShareGuideView: View {
+    var body: some View {
+        List {
+            Section {
+                Step(number: 1, text: "Otwórz **Skróty**, stuknij **+**, potem **Dodaj czynność**.")
+                Step(number: 2, text: "Wyszukaj **Tandem** i wybierz **Wyślij plik na PC**.")
+                Step(number: 3, text: "Stuknij pole **Pliki** i wybierz **Dane wejściowe skrótu**.")
+                Step(number: 4, text: "Jeśli na górze pojawi się „Otrzymuj … z arkusza udostępniania”, stuknij typy i zaznacz **Obrazy**, **Multimedia** i **Pliki**.")
+                Step(number: 5, text: "Stuknij **ⓘ** na dole i włącz **Pokaż w arkuszu udostępniania**.")
+                Step(number: 6, text: "Nazwij skrót np. **Tandem – na PC** i stuknij **Gotowe**.")
+                if let url = URL(string: "shortcuts://") {
+                    Link(destination: url) {
+                        Label("Otwórz Skróty", systemImage: "square.2.layers.3d")
+                    }
+                }
+            } header: {
+                Text("1. Utwórz skrót (raz)")
             }
-            .padding(.vertical, 2)
+
+            Section {
+                Step(number: 7, text: "W Zdjęciach, Plikach albo Safari stuknij **Udostępnij**.")
+                Step(number: 8, text: "Przewiń listę i wybierz **Tandem – na PC**. Plik ląduje w folderze Tandem na komputerze.")
+            } header: {
+                Text("2. Używaj")
+            } footer: {
+                Text("iOS daje Skrótom około 30 sekund. Duże filmy lepiej wysyłać przyciskiem „Zdjęcia” w aplikacji – wtedy nie ma limitu.")
+            }
         }
+        .navigationTitle("Menu Udostępnij")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Numerowany krok instrukcji.
+private struct Step: View {
+    let number: Int
+    let text: LocalizedStringKey
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)")
+                .font(.footnote.bold())
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Color.indigo, in: Circle())
+            Text(text)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
     }
 }
 

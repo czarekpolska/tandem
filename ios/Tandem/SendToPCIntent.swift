@@ -40,6 +40,52 @@ struct SendToPCIntent: AppIntent {
     }
 }
 
+/// Akcja "Wyślij plik na PC" - z menu Udostępnij (przez Skrót z "Pokaż w arkuszu udostępniania").
+struct SendFilesToPCIntent: AppIntent {
+    static var title: LocalizedStringResource = "Wyślij plik na PC"
+    static var description = IntentDescription(
+        "Wysyła zdjęcia i pliki do folderu Tandem na komputerze. Ustaw „Pliki” na „Dane wejściowe skrótu”, żeby działało z menu Udostępnij."
+    )
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Pliki", inputConnectionBehavior: .connectToPreviousIntentResult)
+    var files: [IntentFile]
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Wyślij \(\.$files) na PC")
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard var pairing = Pairing.loadSaved() else { throw PCClientError.notPaired }
+        guard !files.isEmpty else { throw TransferError.noFiles }
+
+        let ip = try await PCClient.ping(pairing)
+        pairing.lastGoodIP = ip
+        pairing.save()
+
+        for file in files {
+            let name = file.filename.isEmpty ? "plik" : file.filename
+            if let url = file.fileURL {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                try await PCClient.upload(fileURL: url, name: name, ip: ip, pairing: pairing)
+            } else {
+                // Skróty podały same dane - zapisujemy je na chwilę do pliku i wysyłamy.
+                let folder = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("intent/\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let temp = folder.appendingPathComponent(name)
+                try file.data.write(to: temp)
+                try await PCClient.upload(fileURL: temp, name: name, ip: ip, pairing: pairing)
+            }
+        }
+
+        let what = files.count == 1 ? (files[0].filename.isEmpty ? "1 plik" : files[0].filename) : plikow(files.count)
+        return .result(dialog: IntentDialog(stringLiteral: "Wysłano na \(pairing.pcName): \(what) ✓"))
+    }
+}
+
 enum SendToPCError: LocalizedError {
     case emptyClipboard
 

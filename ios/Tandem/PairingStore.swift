@@ -25,6 +25,20 @@ final class PairingStore: ObservableObject {
     /// Ostatni tekst wymieniony przez schowek (do podglądu na ekranie).
     @Published private(set) var lastClipboardText: String?
 
+    /// Trwające wysyłanie plików na PC (nil = nic się nie dzieje).
+    @Published var transfer: Transfer?
+    /// Pliki czekające na PC na pobranie.
+    @Published var inbox: [OutboxEntry] = []
+    /// Id pliku, który właśnie się pobiera.
+    @Published var downloadingID: String?
+
+    struct Transfer: Equatable {
+        var title: String
+        var subtitle: String
+        /// nil = postęp nieznany (kręcące się kółko).
+        var progress: Double?
+    }
+
     private let lastAppliedKey = "lastAppliedClipboardID"
 
     init() {
@@ -55,6 +69,7 @@ final class PairingStore: ObservableObject {
     func unpair() {
         pairing = nil
         status = .idle
+        inbox = []
         Pairing.clearSaved()
     }
 
@@ -72,6 +87,7 @@ final class PairingStore: ObservableObject {
             return
         }
         await fetchClipboard(automatic: true)
+        await refreshInbox()
     }
 
     // MARK: - Schowek
@@ -132,7 +148,7 @@ final class PairingStore: ObservableObject {
 
     // MARK: - Pomocnicze
 
-    private func remember(ip: String, pcName: String? = nil) {
+    func remember(ip: String, pcName: String? = nil) {
         pairing?.lastGoodIP = ip
         if let pcName { pairing?.pcName = pcName }
         pairing?.save()
@@ -143,7 +159,7 @@ final class PairingStore: ObservableObject {
         return oneLine.count <= 60 ? oneLine : String(oneLine.prefix(57)) + "…"
     }
 
-    private func showError(_ error: Error) {
+    func showError(_ error: Error) {
         UINotificationFeedbackGenerator().notificationOccurred(.error)
         show("exclamationmark.triangle.fill", error.localizedDescription, isError: true)
     }

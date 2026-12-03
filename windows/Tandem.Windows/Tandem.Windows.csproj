@@ -9,8 +9,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Tandem</AssemblyName>
     <RootNamespace>Tandem</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
+    <ApplicationIcon>Assets\tandem.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ikona: do zasobnika (EmbeddedResource) i do okien WPF (Resource). Generuje ją tools\make-icons.ps1. -->
+    <EmbeddedResource Include="Assets\tandem.ico" LogicalName="Tandem.ico" />
+    <Resource Include="Assets\tandem.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- WPF i WinForms mają klasy o tych samych nazwach (Application, MessageBox...). -->

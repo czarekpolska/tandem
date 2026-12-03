@@ -1,0 +1,113 @@
+import Foundation
+
+/// Plik czekający na PC na pobranie przez iPhone'a.
+struct OutboxEntry: Decodable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let size: Int64
+}
+
+/// Przekazuje postęp wysyłania (0...1) z URLSession.
+final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate {
+    private let onProgress: ((Double) -> Void)?
+
+    init(onProgress: ((Double) -> Void)?) {
+        self.onProgress = onProgress
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        onProgress?(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
+    }
+}
+
+extension PCClient {
+    static let filenameHeader = "X-Tandem-Filename"
+
+    /// Długie połączenia na pliki (duże filmy) - osobna sesja z luźnymi limitami czasu.
+    private static let transferSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 6 * 60 * 60
+        return URLSession(configuration: config)
+    }()
+
+    /// Szybkie sprawdzenie, który adres PC odpowiada.
+    static func ping(_ pairing: Pairing) async throws -> String {
+        let r = try await request(pairing, method: "GET", path: "/api/ping")
+        guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
+        return r.ip
+    }
+
+    /// Wysyła plik prosto z dysku (strumieniowo - nie ładuje całości do pamięci).
+    static func upload(fileURL: URL, name: String, ip: String, pairing: Pairing,
+                       progress: ((Double) -> Void)? = nil) async throws {
+        guard let url = URL(string: "http://\(ip):\(pairing.port)/api/files") else { throw PCClientError.unreachable }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        // Nagłówki HTTP muszą być w ASCII - polskie znaki kodujemy jak w adresie URL.
+        let encodedName = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "plik"
+        request.setValue(encodedName, forHTTPHeaderField: filenameHeader)
+
+        let delegate = UploadProgressDelegate(onProgress: progress)
+        let (_, response) = try await transferSession.upload(for: request, fromFile: fileURL, delegate: delegate)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw PCClientError.unauthorized }
+        guard status == 200 else { throw PCClientError.badResponse(status) }
+    }
+
+    static func outbox(_ pairing: Pairing) async throws -> (ip: String, entries: [OutboxEntry]) {
+        let r = try await request(pairing, method: "GET", path: "/api/outbox")
+        guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
+        return (r.ip, try JSONDecoder().decode([OutboxEntry].self, from: r.data))
+    }
+
+    /// Pobiera plik z PC do folderu tymczasowego, z prawdziwą nazwą pliku.
+    static func download(_ entry: OutboxEntry, ip: String, pairing: Pairing) async throws -> URL {
+        guard let url = URL(string: "http://\(ip):\(pairing.port)/api/outbox/\(entry.id)") else {
+            throw PCClientError.unreachable
+        }
+        var request = URLRequest(url: url)
+        request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
+
+        let (tempURL, response) = try await transferSession.download(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw PCClientError.unauthorized }
+        if status == 404 { throw TransferError.missingOnPC }
+        guard status == 200 else { throw PCClientError.badResponse(status) }
+
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("incoming/\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = folder.appendingPathComponent(entry.name)
+        try FileManager.default.moveItem(at: tempURL, to: destination)
+        return destination
+    }
+
+    static func removeFromOutbox(_ pairing: Pairing, id: String) async throws {
+        _ = try await request(pairing, method: "DELETE", path: "/api/outbox/\(id)")
+    }
+}
+
+enum TransferError: LocalizedError {
+    case missingOnPC
+    case noFiles
+
+    var errorDescription: String? {
+        switch self {
+        case .missingOnPC: return "Tego pliku nie ma już na komputerze (usunięty albo przeniesiony)."
+        case .noFiles: return "Nie wybrano żadnych plików."
+        }
+    }
+}
+
+/// "1 plik", "2 pliki", "5 plików".
+func plikow(_ n: Int) -> String {
+    if n == 1 { return "1 plik" }
+    let last = n % 10, lastTwo = n % 100
+    let few = (2...4).contains(last) && !(12...14).contains(lastTwo)
+    return few ? "\(n) pliki" : "\(n) plików"
+}

@@ -1,5 +1,8 @@
 using System.IO;
+using System.Net.Http;
+using System.Net.Http.Json;
 using System.Windows;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace Tandem;
@@ -8,12 +11,18 @@ public partial class App : Application
 {
     private Mutex? _singleInstance;
     private Forms.NotifyIcon? _tray;
+    private Action? _balloonClick;
     private Server? _server;
     private ClipboardService? _clipboard;
     private PairWindow? _pairWindow;
     private SettingsWindow? _settingsWindow;
 
+    // Pliki z telefonu zbieramy przez chwilę, żeby przy 10 zdjęciach pokazać jedno powiadomienie.
+    private readonly List<string> _receivedBatch = [];
+    private DispatcherTimer? _receivedTimer;
+
     public Config Config { get; private set; } = null!;
+    public Outbox Outbox { get; private set; } = null!;
 
     public static new App Current => (App)Application.Current;
 
@@ -21,25 +30,31 @@ public partial class App : Application
     {
         base.OnStartup(e);
         bool background = e.Args.Contains(WindowsShell.BackgroundArg);
+        var filesToSend = ParseSendArgs(e.Args);
 
         _singleInstance = new Mutex(true, "Tandem.SingleInstance", out bool isFirst);
         if (!isFirst)
         {
-            if (!background) MessageBox.Show("Tandem już działa — szukaj ikony obok zegara.", "Tandem");
+            // Tandem już działa - przekazujemy mu pliki z "Wyślij do" i kończymy.
+            if (filesToSend is not null) await ForwardToRunningInstance(filesToSend);
+            else if (!background) MessageBox.Show("Tandem już działa — szukaj ikony obok zegara.", "Tandem");
             Shutdown();
             return;
         }
 
         Config = Config.Load();
+        Outbox = new Outbox();
         ApplyAutoStart();
+        try { WindowsShell.EnsureSendToShortcut(); } catch { /* menu "Wyślij do" to dodatek */ }
         CreateTray();
 
         _clipboard = new ClipboardService();
-        _clipboard.ReceivedFromPhone += item =>
-            ShowBalloon("Skopiowano z iPhone'a", Preview(item.Text));
+        _clipboard.ReceivedFromPhone += OnClipboardFromPhone;
 
-        _server = new Server(Config, _clipboard, Dispatcher);
+        _server = new Server(Config, _clipboard, Outbox, Dispatcher);
         _server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
+        _server.FileReceived += path => Dispatcher.Invoke(() => OnFileReceived(path));
+        _server.OutboxAdded += added => Dispatcher.Invoke(() => AnnounceOutbox(added));
         try
         {
             await _server.StartAsync();
@@ -52,25 +67,56 @@ public partial class App : Application
             return;
         }
 
-        if (Config.PairedDeviceName is null)
+        if (filesToSend is not null)
+        {
+            AnnounceOutbox(Outbox.Add(filesToSend));
+        }
+        else if (Config.PairedDeviceName is null)
         {
             if (background) ShowBalloon("Tandem działa", "Kliknij dwukrotnie ikonę Tandem, aby sparować iPhone'a.");
             else ShowPairWindow();
         }
     }
 
+    /// <summary>Tandem.exe --send plik1 plik2 ... → lista plików (null = brak --send).</summary>
+    private static List<string>? ParseSendArgs(string[] args)
+    {
+        int i = Array.IndexOf(args, WindowsShell.SendArg);
+        return i < 0 ? null : args.Skip(i + 1).ToList();
+    }
+
+    private static async Task ForwardToRunningInstance(List<string> files)
+    {
+        try
+        {
+            var config = Config.Load();
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            http.DefaultRequestHeaders.Add(Server.TokenHeader, config.Token);
+            var response = await http.PostAsJsonAsync($"http://127.0.0.1:{config.Port}/api/local/send",
+                new LocalSendRequest(files));
+            response.EnsureSuccessStatusCode();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Nie udało się przekazać plików do Tandem.\n\n{ex.Message}", "Tandem",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void CreateTray()
     {
         var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Wyślij plik na iPhone'a…", null, (_, _) => PickFilesToSend());
+        menu.Items.Add("Otwórz folder z plikami", null, (_, _) => WindowsShell.OpenFolder(Config.EffectiveReceiveFolder));
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Ustawienia", null, (_, _) => ShowSettingsWindow());
         menu.Items.Add("Sparuj iPhone'a (kod QR)", null, (_, _) => ShowPairWindow());
-        menu.Items.Add("Otwórz folder z plikami", null, (_, _) => WindowsShell.OpenFolder(Config.EffectiveReceiveFolder));
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Zamknij Tandem", null, (_, _) => ExitApp());
 
         _tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = LoadTrayIcon(),
             Text = "Tandem",
             ContextMenuStrip = menu,
             Visible = true,
@@ -80,6 +126,15 @@ public partial class App : Application
             if (Config.PairedDeviceName is null) ShowPairWindow();
             else ShowSettingsWindow();
         };
+        _tray.BalloonTipClicked += (_, _) => _balloonClick?.Invoke();
+    }
+
+    private static System.Drawing.Icon LoadTrayIcon()
+    {
+        using var stream = typeof(App).Assembly.GetManifestResourceStream("Tandem.ico");
+        return stream is null
+            ? System.Drawing.SystemIcons.Application
+            : new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
     public void ApplyAutoStart()
@@ -87,6 +142,8 @@ public partial class App : Application
         try { WindowsShell.SetAutoStart(Config.AutoStart); }
         catch { /* brak dostępu do rejestru - nie blokujemy startu */ }
     }
+
+    // --- Okna ---
 
     public void ShowPairWindow()
     {
@@ -123,6 +180,8 @@ public partial class App : Application
         ShowPairWindow();
     }
 
+    // --- Zdarzenia od telefonu ---
+
     private void OnDeviceHello(string deviceName)
     {
         if (Config.PairedDeviceName == deviceName) return;
@@ -133,9 +192,81 @@ public partial class App : Application
         _settingsWindow?.Refresh();
     }
 
-    public void ShowBalloon(string title, string text)
+    private void OnClipboardFromPhone(ClipboardItem item)
     {
-        _tray?.ShowBalloonTip(4000, title, text, Forms.ToolTipIcon.Info);
+        var text = item.Text.Trim();
+        bool isLink = !text.Any(char.IsWhiteSpace)
+                      && Uri.TryCreate(text, UriKind.Absolute, out var uri)
+                      && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+        if (isLink)
+            ShowBalloon("Link z iPhone'a — kliknij, aby otworzyć", Preview(text), () => WindowsShell.OpenUrl(text));
+        else
+            ShowBalloon("Skopiowano z iPhone'a", Preview(item.Text));
+    }
+
+    private void OnFileReceived(string path)
+    {
+        _receivedBatch.Add(path);
+        if (_receivedTimer is null)
+        {
+            _receivedTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            _receivedTimer.Tick += (_, _) => FlushReceived();
+        }
+        _receivedTimer.Stop();
+        _receivedTimer.Start();
+    }
+
+    private void FlushReceived()
+    {
+        _receivedTimer?.Stop();
+        if (_receivedBatch.Count == 0) return;
+        var files = _receivedBatch.ToList();
+        _receivedBatch.Clear();
+
+        if (files.Count == 1)
+        {
+            var path = files[0];
+            ShowBalloon("Odebrano z iPhone'a", $"{Path.GetFileName(path)} — kliknij, aby pokazać",
+                () => WindowsShell.RevealFile(path));
+        }
+        else
+        {
+            var folder = Path.GetDirectoryName(files[0])!;
+            ShowBalloon("Odebrano z iPhone'a", $"{FileNames.Count(files.Count)} — kliknij, aby otworzyć folder",
+                () => WindowsShell.OpenFolder(folder));
+        }
+    }
+
+    // --- PC -> telefon ---
+
+    private void PickFilesToSend()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Wyślij na iPhone'a",
+            Multiselect = true,
+        };
+        if (dialog.ShowDialog() == true) AnnounceOutbox(Outbox.Add(dialog.FileNames));
+    }
+
+    private void AnnounceOutbox(List<OutboxItem> added)
+    {
+        if (added.Count == 0)
+        {
+            ShowBalloon("Nic nie dodano", "Tandem wysyła pojedyncze pliki (foldery pomija), a te pliki już czekają.");
+            return;
+        }
+        var what = added.Count == 1 ? added[0].Name : FileNames.Count(added.Count);
+        ShowBalloon("Czeka na iPhonie 📱", $"{what} — otwórz Tandem na telefonie, aby pobrać.");
+    }
+
+    // --- Pomocnicze ---
+
+    public void ShowBalloon(string title, string text, Action? onClick = null)
+    {
+        _balloonClick = onClick;
+        _tray?.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.None);
     }
 
     private static string Preview(string text)

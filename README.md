@@ -27,5 +27,12 @@ Ustawienia i klucz: `%APPDATA%\Tandem\config.json`.
 | GET | `/api/clipboard` | `{ id, text, source, updatedAt }` albo `204` (pusto / udostępnianie wyłączone) |
 | POST | `/api/clipboard` | `{ text }` → wstawia tekst do schowka Windowsa |
 
+| GET | `/api/ping` | szybkie sprawdzenie adresu |
+| POST | `/api/files` | surowe bajty pliku, nazwa w `X-Tandem-Filename` (URL-encoded) → zapis w folderze z ustawień |
+| GET | `/api/outbox` | pliki czekające na telefon: `[{ id, name, size, addedAt }]` |
+| GET | `/api/outbox/{id}` | pobranie pliku (obsługuje Range) |
+| DELETE | `/api/outbox/{id}` | usunięcie z kolejki (oryginał na PC zostaje) |
+| POST | `/api/local/send` | tylko z localhost: `{ paths }` – drugie uruchomienie (`Tandem.exe --send …`) przekazuje pliki |
+
 `source`: `pc` – skopiowane na komputerze, `phone` – przysłane z telefonu (telefon nie wstawia go sobie z powrotem).
 Hasła z menedżerów haseł (format `ExcludeClipboardContentFromMonitorProcessing`) nie są udostępniane.

@@ -11,6 +11,46 @@ public static class WindowsShell
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "Tandem";
     public const string BackgroundArg = "--background";
+    public const string SendArg = "--send";
+
+    /// <summary>
+    /// Tworzy/odświeża wpis "Wyślij do → iPhone (Tandem)" w menu kontekstowym Eksploratora.
+    /// Eksplorator uruchamia wtedy: Tandem.exe --send plik1 plik2 ...
+    /// </summary>
+    public static void EnsureSendToShortcut()
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        var link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "iPhone (Tandem).lnk");
+
+        var shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType is null) return;
+        dynamic shell = Activator.CreateInstance(shellType)!;
+        try
+        {
+            dynamic shortcut = shell.CreateShortcut(link);
+            shortcut.TargetPath = exe;
+            shortcut.Arguments = SendArg;
+            shortcut.IconLocation = exe + ",0";
+            shortcut.Description = "Wyślij na iPhone'a przez Tandem";
+            shortcut.Save();
+            Marshal.FinalReleaseComObject(shortcut);
+        }
+        finally
+        {
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    /// <summary>Otwiera Eksplorator z zaznaczonym plikiem.</summary>
+    public static void RevealFile(string path)
+    {
+        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+    }
+
+    public static void OpenUrl(string url)
+    {
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
 
     /// <summary>Włącza/wyłącza start Tandem razem z Windowsem (dla bieżącego użytkownika, bez uprawnień admina).</summary>
     public static void SetAutoStart(bool enabled)
