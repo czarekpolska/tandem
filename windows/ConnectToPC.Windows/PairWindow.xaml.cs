@@ -1,0 +1,48 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using QRCoder;
+
+namespace ConnectToPC;
+
+public partial class PairWindow : Window
+{
+    public PairWindow(Config config)
+    {
+        InitializeComponent();
+
+        var ips = NetworkInfo.LocalIPv4Addresses();
+        string url = BuildPairUrl(ips, config);
+
+        QrImage.Source = RenderQr(url);
+        AddressText.Text = ips.Count == 0
+            ? "Brak połączenia z siecią — podłącz komputer do Wi-Fi lub kabla."
+            : $"Adres komputera: {string.Join(", ", ips)} (port {config.Port})";
+    }
+
+    /// <summary>
+    /// connecttopc://pair?name=...&amp;ips=a,b&amp;port=...&amp;token=...
+    /// Ten sam link zadziała też po zeskanowaniu zwykłym aparatem iPhone'a.
+    /// </summary>
+    private static string BuildPairUrl(List<string> ips, Config config) =>
+        "connecttopc://pair" +
+        $"?name={Uri.EscapeDataString(Environment.MachineName)}" +
+        $"&ips={Uri.EscapeDataString(string.Join(",", ips))}" +
+        $"&port={config.Port}" +
+        $"&token={Uri.EscapeDataString(config.Token)}";
+
+    private static BitmapImage RenderQr(string text)
+    {
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+        var png = new PngByteQRCode(data).GetGraphic(10);
+
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = new MemoryStream(png);
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+}

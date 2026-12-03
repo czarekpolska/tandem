@@ -1,0 +1,13 @@
+# .NET
+bin/
+obj/
+.vs/
+*.user
+
+# iOS / Xcode (projekt generuje XcodeGen na Codemagic)
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+ios/build/
+Payload/
+*.ipa
