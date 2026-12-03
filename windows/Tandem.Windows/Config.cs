@@ -2,9 +2,9 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace ConnectToPC;
+namespace Tandem;
 
-/// <summary>Ustawienia zapisywane w %APPDATA%\ConnectToPC\config.json.</summary>
+/// <summary>Ustawienia zapisywane w %APPDATA%\Tandem\config.json.</summary>
 public sealed class Config
 {
     public int Port { get; set; } = 47821;
@@ -16,7 +16,7 @@ public sealed class Config
     public string? PairedDeviceName { get; set; }
 
     public static string Folder { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ConnectToPC");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Tandem");
 
     private static string FilePath => Path.Combine(Folder, "config.json");
 

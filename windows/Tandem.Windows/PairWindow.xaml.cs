@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Media.Imaging;
 using QRCoder;
 
-namespace ConnectToPC;
+namespace Tandem;
 
 public partial class PairWindow : Window
 {
@@ -21,11 +21,11 @@ public partial class PairWindow : Window
     }
 
     /// <summary>
-    /// connecttopc://pair?name=...&amp;ips=a,b&amp;port=...&amp;token=...
+    /// tandem://pair?name=...&amp;ips=a,b&amp;port=...&amp;token=...
     /// Ten sam link zadziała też po zeskanowaniu zwykłym aparatem iPhone'a.
     /// </summary>
     private static string BuildPairUrl(List<string> ips, Config config) =>
-        "connecttopc://pair" +
+        "tandem://pair" +
         $"?name={Uri.EscapeDataString(Environment.MachineName)}" +
         $"&ips={Uri.EscapeDataString(string.Join(",", ips))}" +
         $"&port={config.Port}" +

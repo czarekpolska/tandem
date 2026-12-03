@@ -7,8 +7,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>ConnectToPC</AssemblyName>
-    <RootNamespace>ConnectToPC</RootNamespace>
+    <AssemblyName>Tandem</AssemblyName>
+    <RootNamespace>Tandem</RootNamespace>
     <Version>0.1.0</Version>
   </PropertyGroup>
 

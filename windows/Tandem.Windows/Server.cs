@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
-namespace ConnectToPC;
+namespace Tandem;
 
 public record HelloRequest(string DeviceName);
 public record HelloResponse(string PcName, string Version);
@@ -13,7 +13,7 @@ public record HelloResponse(string PcName, string Version);
 /// <summary>Serwer HTTP w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
 public sealed class Server(Config config)
 {
-    public const string TokenHeader = "X-ConnectToPC-Token";
+    public const string TokenHeader = "X-Tandem-Token";
 
     private WebApplication? _app;
 

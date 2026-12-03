@@ -15,9 +15,9 @@ struct Pairing: Codable, Equatable {
         return [last] + ips.filter { $0 != last }
     }
 
-    /// connecttopc://pair?name=...&ips=a,b&port=...&token=...
+    /// tandem://pair?name=...&ips=a,b&port=...&token=...
     init?(url: URL) {
-        guard url.scheme?.lowercased() == "connecttopc",
+        guard url.scheme?.lowercased() == "tandem",
               url.host?.lowercased() == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         else { return nil }

@@ -2,7 +2,7 @@ using System.IO;
 using System.Windows;
 using Forms = System.Windows.Forms;
 
-namespace ConnectToPC;
+namespace Tandem;
 
 public partial class App : Application
 {
@@ -17,10 +17,10 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        _singleInstance = new Mutex(true, "ConnectToPC.SingleInstance", out bool isFirst);
+        _singleInstance = new Mutex(true, "Tandem.SingleInstance", out bool isFirst);
         if (!isFirst)
         {
-            MessageBox.Show("ConnectToPC już działa — szukaj ikony obok zegara.", "ConnectToPC");
+            MessageBox.Show("Tandem już działa — szukaj ikony obok zegara.", "Tandem");
             Shutdown();
             return;
         }
@@ -37,7 +37,7 @@ public partial class App : Application
         catch (IOException ex)
         {
             MessageBox.Show($"Nie mogę otworzyć portu {Config.Port}. Może inny program go zajmuje?\n\n{ex.Message}",
-                "ConnectToPC", MessageBoxButton.OK, MessageBoxImage.Error);
+                "Tandem", MessageBoxButton.OK, MessageBoxImage.Error);
             ExitApp();
             return;
         }
@@ -50,12 +50,12 @@ public partial class App : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Sparuj iPhone'a (kod QR)", null, (_, _) => ShowPairWindow());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Zamknij ConnectToPC", null, (_, _) => ExitApp());
+        menu.Items.Add("Zamknij Tandem", null, (_, _) => ExitApp());
 
         _tray = new Forms.NotifyIcon
         {
             Icon = System.Drawing.SystemIcons.Application,
-            Text = "ConnectToPC",
+            Text = "Tandem",
             ContextMenuStrip = menu,
             Visible = true,
         };

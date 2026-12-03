@@ -8,7 +8,7 @@ enum PCClientError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreachable:
-            return "Nie widzę komputera. Sprawdź, czy ConnectToPC działa na PC i czy oba urządzenia są w tej samej sieci Wi-Fi."
+            return "Nie widzę komputera. Sprawdź, czy Tandem działa na PC i czy oba urządzenia są w tej samej sieci Wi-Fi."
         case .unauthorized:
             return "Komputer odrzucił klucz. Zeskanuj kod QR jeszcze raz."
         case .badResponse(let code):
@@ -19,7 +19,7 @@ enum PCClientError: LocalizedError {
 
 /// Rozmowa z aplikacją na Windowsie przez HTTP w sieci lokalnej.
 struct PCClient {
-    static let tokenHeader = "X-ConnectToPC-Token"
+    static let tokenHeader = "X-Tandem-Token"
 
     private struct HelloRequest: Encodable { let deviceName: String }
     struct HelloResponse: Decodable { let pcName: String; let version: String }

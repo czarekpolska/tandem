@@ -64,7 +64,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
 
     private func showDenied() {
         let label = UILabel()
-        label.text = "Brak dostępu do aparatu.\nWłącz go w Ustawienia → ConnectToPC\nalbo zeskanuj kod zwykłym Aparatem."
+        label.text = "Brak dostępu do aparatu.\nWłącz go w Ustawienia → Tandem\nalbo zeskanuj kod zwykłym Aparatem."
         label.numberOfLines = 0
         label.textAlignment = .center
         label.textColor = .white

@@ -26,7 +26,7 @@ final class PairingStore: ObservableObject {
     @discardableResult
     func pair(with url: URL) -> Bool {
         guard let newPairing = Pairing(url: url) else {
-            status = .failed("To nie jest kod QR z ConnectToPC.")
+            status = .failed("To nie jest kod QR z Tandem.")
             return false
         }
         pairing = newPairing

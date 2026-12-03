@@ -14,7 +14,7 @@ struct ContentView: View {
                     NotPairedView(showScanner: $showScanner)
                 }
             }
-            .navigationTitle("ConnectToPC")
+            .navigationTitle("Tandem")
         }
         .sheet(isPresented: $showScanner) {
             ScannerSheet { code in
@@ -43,7 +43,7 @@ private struct NotPairedView: View {
                 .foregroundStyle(.tint)
             Text("Połącz z komputerem")
                 .font(.title2.bold())
-            Text("Uruchom ConnectToPC na Windowsie i zeskanuj kod QR, który pokaże się na ekranie.")
+            Text("Uruchom Tandem na Windowsie i zeskanuj kod QR, który pokaże się na ekranie.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal)

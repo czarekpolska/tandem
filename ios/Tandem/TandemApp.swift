@@ -1,14 +1,14 @@
 import SwiftUI
 
 @main
-struct ConnectToPCApp: App {
+struct TandemApp: App {
     @StateObject private var store = PairingStore()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
-                // Kod QR zeskanowany zwykłym Aparatem otwiera link connecttopc://pair?...
+                // Kod QR zeskanowany zwykłym Aparatem otwiera link tandem://pair?...
                 .onOpenURL { url in
                     store.pair(with: url)
                 }

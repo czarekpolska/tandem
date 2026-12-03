@@ -1,7 +1,7 @@
-name: ConnectToPC
+name: Tandem
 
 options:
-  bundleIdPrefix: com.connecttopc
+  bundleIdPrefix: com.tandem
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -14,26 +14,26 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
-  ConnectToPC:
+  Tandem:
     type: application
     platform: iOS
     sources:
-      - ConnectToPC
+      - Tandem
     info:
-      path: ConnectToPC/Info.plist
+      path: Tandem/Info.plist
       properties:
-        CFBundleDisplayName: ConnectToPC
+        CFBundleDisplayName: Tandem
         NSCameraUsageDescription: Aparat jest potrzebny tylko do zeskanowania kodu QR z komputera.
-        NSLocalNetworkUsageDescription: ConnectToPC łączy się z Twoim komputerem w domowej sieci Wi-Fi.
+        NSLocalNetworkUsageDescription: Tandem łączy się z Twoim komputerem w domowej sieci Wi-Fi.
         # Połączenia po zwykłym HTTP do komputera w sieci lokalnej (adresy IP).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
-        # Link connecttopc://pair?... z kodu QR otwiera aplikację także ze zwykłego Aparatu.
+        # Link tandem://pair?... z kodu QR otwiera aplikację także ze zwykłego Aparatu.
         CFBundleURLTypes:
-          - CFBundleURLName: com.connecttopc.pair
+          - CFBundleURLName: com.tandem.pair
             CFBundleURLSchemes:
-              - connecttopc
+              - tandem
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIApplicationSceneManifest:
@@ -42,5 +42,5 @@ targets:
           - UIInterfaceOrientationPortrait
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.connecttopc.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.tandem.app
         TARGETED_DEVICE_FAMILY: "1"

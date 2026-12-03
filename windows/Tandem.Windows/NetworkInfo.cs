@@ -1,7 +1,7 @@
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
-namespace ConnectToPC;
+namespace Tandem;
 
 public static class NetworkInfo
 {
