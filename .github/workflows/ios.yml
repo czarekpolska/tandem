@@ -1,0 +1,61 @@
+# Build iOS BEZ podpisu (.ipa do podpisania i instalacji przez Sideloadly).
+# Startuje sam po wypchnięciu zmian w ios/ albo ręcznie: Actions → "iOS (Tandem.ipa)" → Run workflow.
+# Prywatne repo: minuty macOS liczą się x10 (darmowe 2000 min = ok. 200 min na Macu ≈ 40 buildów/mies.).
+name: iOS (Tandem.ipa)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zainstaluj XcodeGen
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install xcodegen
+
+      - name: Wygeneruj projekt Xcode z project.yml
+        run: xcodegen generate
+
+      - name: Zbuduj aplikację (bez podpisu)
+        run: |
+          xcodebuild build -quiet \
+            -project Tandem.xcodeproj \
+            -scheme Tandem \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Spakuj do .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Tandem.app Payload/
+          zip -qry Tandem.ipa Payload
+          ls -lh Tandem.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tandem-ipa
+          path: ios/Tandem.ipa
+          retention-days: 14
