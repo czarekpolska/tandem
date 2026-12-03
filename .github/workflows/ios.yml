@@ -15,6 +15,9 @@ concurrency:
   group: ios-build
   cancel-in-progress: true
 
+permissions:
+  contents: write # potrzebne do wrzucenia .ipa do Releases
+
 jobs:
   build:
     runs-on: macos-latest
@@ -54,8 +57,17 @@ jobs:
           zip -qry Tandem.ipa Payload
           ls -lh Tandem.ipa
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tandem-ipa
-          path: ios/Tandem.ipa
-          retention-days: 14
+      # Releases pobierają się jako czysty .ipa (artefakty GitHub zawsze pakuje w .zip).
+      # Stały link do najnowszej wersji:
+      # https://github.com/czarekpolska/tandem/releases/download/ios/Tandem.ipa
+      - name: Wrzuć .ipa do Releases (wydanie "ios")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Build #${{ github.run_number }} z commita ${GITHUB_SHA::7}: $(git log -1 --pretty=%s)"
+          if gh release view ios >/dev/null 2>&1; then
+            gh release edit ios --title "Tandem iOS (build #${{ github.run_number }})" --notes "$NOTES"
+          else
+            gh release create ios --target "$GITHUB_SHA" --title "Tandem iOS (build #${{ github.run_number }})" --notes "$NOTES"
+          fi
+          gh release upload ios Tandem.ipa --clobber
