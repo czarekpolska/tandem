@@ -22,6 +22,9 @@ public sealed class Config
     /// <summary>Czy telefon może pobierać schowek z PC.</summary>
     public bool ShareClipboard { get; set; } = true;
 
+    /// <summary>Zamieniaj zdjęcia HEIC z iPhone'a na JPG.</summary>
+    public bool ConvertHeic { get; set; } = true;
+
     /// <summary>Folder na pliki z iPhone'a (null = domyślny: Pobrane\Tandem).</summary>
     public string? ReceiveFolder { get; set; }
 

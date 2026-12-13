@@ -105,6 +105,10 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
                 throw;
             }
 
+            if (config.ConvertHeic && HeicConverter.IsHeic(target)
+                && await HeicConverter.ConvertAsync(target) is { } jpg)
+                target = jpg;
+
             FileReceived?.Invoke(target);
             return Results.Ok(new { savedAs = Path.GetFileName(target) });
         });

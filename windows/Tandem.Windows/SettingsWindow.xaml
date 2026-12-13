@@ -64,6 +64,10 @@
                     <Button Content="Otwórz" Click="OpenFolder_Click" />
                     <Button x:Name="DefaultFolderButton" Content="Przywróć domyślny" Click="DefaultFolder_Click" />
                 </StackPanel>
+                <CheckBox x:Name="ConvertHeicBox" Content="Zamieniaj zdjęcia HEIC na JPG" Margin="0,12,0,0"
+                          Checked="ConvertHeic_Changed" Unchecked="ConvertHeic_Changed" />
+                <TextBlock Style="{StaticResource Hint}" Margin="22,4,0,0"
+                           Text="JPG otworzy każdy program. Oryginał HEIC jest usuwany po udanej konwersji." />
             </StackPanel>
         </Border>
 

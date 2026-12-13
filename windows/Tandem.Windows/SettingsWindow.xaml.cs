@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
             : "Brak sparowanego telefonu";
         FolderBox.Text = _config.EffectiveReceiveFolder;
         DefaultFolderButton.IsEnabled = !string.IsNullOrWhiteSpace(_config.ReceiveFolder);
+        ConvertHeicBox.IsChecked = _config.ConvertHeic;
         ShareClipboardBox.IsChecked = _config.ShareClipboard;
         AutoStartBox.IsChecked = _config.AutoStart;
         _loading = false;
@@ -63,6 +64,13 @@ public partial class SettingsWindow : Window
         _config.ReceiveFolder = null;
         _config.Save();
         Refresh();
+    }
+
+    private void ConvertHeic_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.ConvertHeic = ConvertHeicBox.IsChecked == true;
+        _config.Save();
     }
 
     private void ShareClipboard_Changed(object sender, RoutedEventArgs e)

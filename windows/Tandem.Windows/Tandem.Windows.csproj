@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Tandem</AssemblyName>
     <RootNamespace>Tandem</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <ApplicationIcon>Assets\tandem.ico</ApplicationIcon>
   </PropertyGroup>
 
