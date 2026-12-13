@@ -44,6 +44,7 @@ public partial class App : Application
             return;
         }
         ListenForShowRequests();
+        Tandem.Theme.TandemTheme.Apply(this);
 
         Config = Config.Load();
         Outbox = new Outbox();
@@ -295,7 +296,7 @@ public partial class App : Application
 
     // --- PC -> telefon ---
 
-    private void PickFilesToSend()
+    public void PickFilesToSend()
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {

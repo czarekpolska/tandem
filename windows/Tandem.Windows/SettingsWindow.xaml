@@ -1,103 +1,335 @@
 <Window x:Class="Tandem.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Tandem — ustawienia"
-        Width="520"
-        SizeToContent="Height"
-        ResizeMode="NoResize"
+        Title="Tandem"
+        Width="900" Height="640"
+        ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
         Icon="/Assets/tandem.ico"
-        Background="#F5F5F7"
-        FontFamily="Segoe UI Variable Text, Segoe UI"
-        FontSize="13">
+        Background="{DynamicResource BgWindowBrush}"
+        Foreground="{DynamicResource InkBrush}"
+        FontFamily="{StaticResource TextFont}"
+        FontSize="14"
+        UseLayoutRounding="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="32" ResizeBorderThickness="0" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
     <Window.Resources>
-        <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="White" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="18,16" />
-            <Setter Property="Margin" Value="0,0,0,12" />
-            <Setter Property="BorderBrush" Value="#E6E6EA" />
-            <Setter Property="BorderThickness" Value="1" />
+        <!-- Kropka + słowa statusu (kolor ustawia kod). -->
+        <Style x:Key="StatusDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
-        <Style x:Key="CardTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,10" />
+        <Style x:Key="Page" TargetType="StackPanel">
+            <Setter Property="Margin" Value="16,8,32,24" />
         </Style>
-        <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#6E6E73" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="TextWrapping" Value="Wrap" />
+        <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource Title}">
+            <Setter Property="Margin" Value="0,8,0,16" />
         </Style>
-        <Style TargetType="Button">
-            <Setter Property="Padding" Value="12,5" />
-            <Setter Property="Margin" Value="0,0,8,0" />
-            <Setter Property="MinWidth" Value="80" />
+        <Style x:Key="RowTitle" TargetType="TextBlock" BasedOn="{StaticResource Body}" />
+        <Style x:Key="RowDesc" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
     </Window.Resources>
 
-    <StackPanel Margin="20">
-        <TextBlock Text="Tandem" FontSize="24" FontWeight="SemiBold" />
-        <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" Margin="0,2,0,16" />
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="232" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <!-- Telefon -->
-        <Border Style="{StaticResource Card}">
-            <StackPanel>
-                <TextBlock Text="Telefon" Style="{StaticResource CardTitle}" />
-                <TextBlock x:Name="DeviceText" FontSize="14" />
-                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,12"
-                           Text="Rozłączenie generuje nowy klucz – stary kod QR i obecny telefon przestaną działać." />
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Pokaż kod QR" Click="ShowQr_Click" />
-                    <Button Content="Rozłącz i wygeneruj nowy kod" Click="ResetPairing_Click" />
+        <!-- Pasek tytułu -->
+        <DockPanel Grid.ColumnSpan="2">
+            <Button DockPanel.Dock="Right" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click"
+                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Zamknij" />
+            <Button DockPanel.Dock="Right" Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click"
+                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimalizuj" />
+            <StackPanel Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                <Image Source="{StaticResource TandemMark}" Width="16" Height="16" />
+                <TextBlock Text="Tandem" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Menu -->
+        <StackPanel Grid.Row="1" Margin="8,8,8,8">
+            <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" Tag="&#xE80F;" Content="Główna" IsChecked="True" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavFiles" Style="{StaticResource NavItem}" Tag="&#xE8B7;" Content="Pliki" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavCamera" Style="{StaticResource NavItem}" Tag="&#xE722;" Content="Kamera" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavClipboard" Style="{StaticResource NavItem}" Tag="&#xE77F;" Content="Schowek" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavGeneral" Style="{StaticResource NavItem}" Tag="&#xE713;" Content="Ogólne" Checked="Nav_Checked" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" Grid.Column="1" x:Name="Pages">
+
+            <!-- ============ Główna ============ -->
+            <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto">
+                <StackPanel Style="{StaticResource Page}">
+                    <TextBlock Text="Główna" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <DockPanel>
+                            <Border Width="48" Height="48" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" Margin="0,0,16,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8EA;" FontSize="24" HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource AccentTextBrush}" />
+                            </Border>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="SendFiles_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE724;" Margin="0,0,8,0" />
+                                    <TextBlock Text="Wyślij plik…" />
+                                </StackPanel>
+                            </Button>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Click="ShowQr_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xED14;" Margin="0,0,8,0" />
+                                    <TextBlock Text="Kod QR" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="DeviceName" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <Ellipse x:Name="PhoneDot" Style="{StaticResource StatusDot}" />
+                                    <TextBlock x:Name="PhoneStatus" FontSize="12" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <TextBlock Text="Szybkie ustawienia" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE722;" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="HomeCameraDot" Style="{StaticResource StatusDot}" />
+                                <TextBlock x:Name="HomeCameraStatus" FontSize="12" />
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Kamera iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Wybierz „Tandem Camera” w Discordzie, Teams albo Zoomie." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
+                            <CheckBox x:Name="HomeHeicBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="Heic_Changed" Unchecked="Heic_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Zamieniaj zdjęcia HEIC na JPG" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Oryginał HEIC jest usuwany po udanej konwersji." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE77F;" />
+                            <CheckBox x:Name="HomeClipboardBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="Clipboard_Changed" Unchecked="Clipboard_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Udostępniaj schowek telefonowi" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Hasła z menedżerów haseł nigdy nie są wysyłane." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7E8;" />
+                            <CheckBox x:Name="HomeAutoStartBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
+                            <TextBlock Text="Uruchamiaj razem z Windowsem" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
                 </StackPanel>
-            </StackPanel>
-        </Border>
+            </ScrollViewer>
 
-        <!-- Pliki -->
-        <Border Style="{StaticResource Card}">
-            <StackPanel>
-                <TextBlock Text="Pliki z iPhone'a" Style="{StaticResource CardTitle}" />
-                <TextBox x:Name="FolderBox" IsReadOnly="True" Padding="6,5" Margin="0,0,0,10" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Zmień…" Click="ChangeFolder_Click" />
-                    <Button Content="Otwórz" Click="OpenFolder_Click" />
-                    <Button x:Name="DefaultFolderButton" Content="Przywróć domyślny" Click="DefaultFolder_Click" />
+            <!-- ============ Pliki ============ -->
+            <ScrollViewer x:Name="FilesPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Style="{StaticResource Page}">
+                    <TextBlock Text="Pliki" Style="{StaticResource PageTitle}" />
+                    <TextBlock Text="Z iPhone'a na komputer" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="Otwórz" Style="{StaticResource SubtleButton}" Click="OpenFolder_Click" />
+                                <Button Content="Zmień…" Margin="8,0,0,0" Click="ChangeFolder_Click" />
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Folder na pliki z iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="FolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border x:Name="DefaultFolderRow" Style="{StaticResource GroupCard}">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE777;" />
+                            <Button DockPanel.Dock="Right" Content="Przywróć" Click="DefaultFolder_Click" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Przywróć domyślny folder" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="DefaultFolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
+                            <CheckBox x:Name="FilesHeicBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="Heic_Changed" Unchecked="Heic_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Zamieniaj zdjęcia HEIC na JPG" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="JPG otworzy każdy program. Oryginał HEIC jest usuwany po udanej konwersji." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <TextBlock Text="Z komputera na iPhone'a" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE724;" />
+                            <Button DockPanel.Dock="Right" Content="Wybierz pliki…" Click="SendFiles_Click" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Wyślij pliki na iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Albo prawy przycisk na pliku → Wyślij do → iPhone (Tandem). Odbierzesz je w aplikacji Tandem na iPhonie."
+                                           Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                 </StackPanel>
-                <CheckBox x:Name="ConvertHeicBox" Content="Zamieniaj zdjęcia HEIC na JPG" Margin="0,12,0,0"
-                          Checked="ConvertHeic_Changed" Unchecked="ConvertHeic_Changed" />
-                <TextBlock Style="{StaticResource Hint}" Margin="22,4,0,0"
-                           Text="JPG otworzy każdy program. Oryginał HEIC jest usuwany po udanej konwersji." />
-            </StackPanel>
-        </Border>
+            </ScrollViewer>
 
-        <!-- Kamera -->
-        <Border Style="{StaticResource Card}">
-            <StackPanel>
-                <TextBlock Text="Kamera iPhone'a" Style="{StaticResource CardTitle}" />
-                <TextBlock x:Name="CameraText" FontSize="14" TextWrapping="Wrap" />
-                <TextBlock x:Name="CameraHint" Style="{StaticResource Hint}" Margin="0,4,0,0" />
-            </StackPanel>
-        </Border>
+            <!-- ============ Kamera ============ -->
+            <ScrollViewer x:Name="CameraPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Style="{StaticResource Page}">
+                    <TextBlock Text="Kamera" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <DockPanel>
+                            <Border Width="48" Height="48" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" Margin="0,0,16,0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE722;" FontSize="24" HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource AccentTextBrush}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="CameraTitle" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <Ellipse x:Name="CameraDot" Style="{StaticResource StatusDot}" />
+                                    <TextBlock x:Name="CameraStatus" FontSize="12" />
+                                </StackPanel>
+                                <TextBlock x:Name="CameraHint" Style="{StaticResource RowDesc}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
 
-        <!-- Schowek -->
-        <Border Style="{StaticResource Card}">
-            <StackPanel>
-                <TextBlock Text="Schowek" Style="{StaticResource CardTitle}" />
-                <CheckBox x:Name="ShareClipboardBox" Content="Udostępniaj schowek komputera telefonowi"
-                          Checked="ShareClipboard_Changed" Unchecked="ShareClipboard_Changed" />
-                <TextBlock Style="{StaticResource Hint}" Margin="22,4,0,0"
-                           Text="Hasła skopiowane z menedżerów haseł nigdy nie są wysyłane na telefon." />
-            </StackPanel>
-        </Border>
+                    <TextBlock Text="Jak włączyć" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Border Style="{StaticResource StepNumber}"><TextBlock Text="1" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center" Text="Na iPhonie otwórz Tandem i przejdź do karty Kamera." />
+                            </DockPanel>
+                            <DockPanel Margin="0,12,0,0">
+                                <Border Style="{StaticResource StepNumber}"><TextBlock Text="2" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center" Text="W Discordzie, Teams, Zoomie albo aplikacji Kamera wybierz „Tandem Camera”." />
+                            </DockPanel>
+                            <DockPanel Margin="0,12,0,0">
+                                <Border Style="{StaticResource StepNumber}"><TextBlock Text="3" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                                <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center" Text="Aparat iPhone'a włącza się sam, gdy ktoś używa kamery, i usypia, gdy nikt nie patrzy." />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
 
-        <!-- Ogólne -->
-        <Border Style="{StaticResource Card}" Margin="0">
-            <StackPanel>
-                <TextBlock Text="Ogólne" Style="{StaticResource CardTitle}" />
-                <CheckBox x:Name="AutoStartBox" Content="Uruchamiaj Tandem razem z Windowsem"
-                          Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
-            </StackPanel>
-        </Border>
-    </StackPanel>
+            <!-- ============ Schowek ============ -->
+            <ScrollViewer x:Name="ClipboardPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Style="{StaticResource Page}">
+                    <TextBlock Text="Schowek" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE77F;" />
+                            <CheckBox x:Name="ClipboardBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="Clipboard_Changed" Unchecked="Clipboard_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Udostępniaj schowek komputera telefonowi" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="iPhone pobiera tekst ze schowka PC, gdy otworzysz Tandem. Hasła z menedżerów haseł nigdy nie są wysyłane."
+                                           Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Z iPhone'a na komputer" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="W Tandem na iPhonie stuknij „Wklej” albo ustaw skrót „Wyślij na PC” pod stuknięcie w tył telefonu. Linki otworzysz z powiadomienia."
+                                           Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============ Ogólne ============ -->
+            <ScrollViewer x:Name="GeneralPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Style="{StaticResource Page}">
+                    <TextBlock Text="Ogólne" Style="{StaticResource PageTitle}" />
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7E8;" />
+                            <CheckBox x:Name="AutoStartBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Uruchamiaj razem z Windowsem" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Tandem czeka w zasobniku obok zegara, aż iPhone się połączy." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <TextBlock Text="Telefon" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xED14;" />
+                            <Button DockPanel.Dock="Right" Content="Pokaż kod QR" Click="ShowQr_Click" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Sparuj iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Zeskanuj kod aplikacją Tandem albo zwykłym Aparatem." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8D8;" />
+                                <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="Rozłącz…" Click="ResetAsk_Click" VerticalAlignment="Center" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Rozłącz telefon" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Nowy klucz – stary kod QR i obecny telefon przestaną działać." Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel x:Name="ResetConfirm" Margin="36,12,0,0" Visibility="Collapsed">
+                                <Button DockPanel.Dock="Right" Content="Anuluj" Margin="8,0,0,0" Click="ResetCancel_Click" />
+                                <Button DockPanel.Dock="Right" Content="Rozłącz" Click="ResetConfirm_Click" Foreground="{DynamicResource DangerBrush}" />
+                                <TextBlock Text="Na pewno? Telefon trzeba będzie sparować od nowa." Foreground="{DynamicResource DangerBrush}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="O programie" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
+                        <DockPanel>
+                            <Image Source="{StaticResource TandemMark}" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="VersionText" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="MachineText" Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
 </Window>

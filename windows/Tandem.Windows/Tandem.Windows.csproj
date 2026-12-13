@@ -21,6 +21,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Wspólny motyw Tandem (ten sam co w instalatorze). -->
+    <Page Include="..\Shared\Theme\*.xaml" Link="Theme\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Theme\*.cs" Link="Theme\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- WPF i WinForms mają klasy o tych samych nazwach (Application, MessageBox...). -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />

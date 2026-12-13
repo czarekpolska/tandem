@@ -10,6 +10,7 @@ public partial class PairWindow : Window
     public PairWindow(Config config)
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => Tandem.Theme.TandemTheme.ApplyFrame(this);
 
         var ips = NetworkInfo.LocalIPv4Addresses();
         string url = BuildPairUrl(ips, config);
@@ -19,6 +20,8 @@ public partial class PairWindow : Window
             ? "Brak połączenia z siecią — podłącz komputer do Wi-Fi lub kabla."
             : $"Adres komputera: {string.Join(", ", ips)} (port {config.Port})";
     }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     /// <summary>
     /// tandem://pair?name=...&amp;ips=a,b&amp;port=...&amp;token=...
