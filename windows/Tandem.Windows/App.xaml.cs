@@ -85,6 +85,12 @@ public partial class App : Application
             if (background) ShowBalloon("Tandem działa", "Kliknij dwukrotnie ikonę Tandem, aby sparować iPhone'a.");
             else ShowPairWindow();
         }
+        else if (!background)
+        {
+            // Uruchomienie ręczne (skrót, menu Start, „Uruchom Tandem” w instalatorze) – pokaż okno.
+            // Autostart z Windowsem ma --background i zostaje po cichu w zasobniku.
+            ShowSettingsWindow();
+        }
     }
 
     /// <summary>Tandem.exe --send plik1 plik2 ... → lista plików (null = brak --send).</summary>
