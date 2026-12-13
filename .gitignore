@@ -11,3 +11,8 @@ DerivedData/
 ios/build/
 Payload/
 *.ipa
+
+# Kamera (C++)
+native/packages/
+native/bin/
+native/**/x64/

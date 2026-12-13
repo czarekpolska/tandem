@@ -25,6 +25,17 @@ public partial class SettingsWindow : Window
             : "Brak sparowanego telefonu";
         FolderBox.Text = _config.EffectiveReceiveFolder;
         DefaultFolderButton.IsEnabled = !string.IsNullOrWhiteSpace(_config.ReceiveFolder);
+        var camera = App.Current.Camera;
+        (CameraText.Text, CameraHint.Text) = camera.State switch
+        {
+            VirtualCamera.CameraState.Ready when camera.InUse =>
+                ("🎥  Tandem Camera – w użyciu", "Jakaś aplikacja pobiera teraz obraz z kamery."),
+            VirtualCamera.CameraState.Ready =>
+                ("✅  Tandem Camera gotowa", "Wybierz „Tandem Camera” w Zoomie, Teams, Discordzie albo w aplikacji Kamera."),
+            VirtualCamera.CameraState.Failed =>
+                ("⚠️  Kamera nie wystartowała", camera.Error ?? ""),
+            _ => ("Kamera nie jest zainstalowana", "Uruchom tools\\install.ps1 – zapyta raz o uprawnienia administratora."),
+        };
         ConvertHeicBox.IsChecked = _config.ConvertHeic;
         ShareClipboardBox.IsChecked = _config.ShareClipboard;
         AutoStartBox.IsChecked = _config.AutoStart;

@@ -71,6 +71,15 @@
             </StackPanel>
         </Border>
 
+        <!-- Kamera -->
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Text="Kamera iPhone'a" Style="{StaticResource CardTitle}" />
+                <TextBlock x:Name="CameraText" FontSize="14" TextWrapping="Wrap" />
+                <TextBlock x:Name="CameraHint" Style="{StaticResource Hint}" Margin="0,4,0,0" />
+            </StackPanel>
+        </Border>
+
         <!-- Schowek -->
         <Border Style="{StaticResource Card}">
             <StackPanel>

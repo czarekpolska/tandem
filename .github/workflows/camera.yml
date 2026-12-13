@@ -1,0 +1,57 @@
+# Buduje TandemCam.dll (kamera wirtualna "Tandem Camera", C++) – na PC nie ma Visual Studio.
+# Startuje sam po zmianach w native/ albo ręcznie: Actions → "Kamera (TandemCam.dll)" → Run workflow.
+# Stały link: https://github.com/czarekpolska/tandem/releases/download/camera/TandemCam.dll
+name: Kamera (TandemCam.dll)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "native/**"
+      - ".github/workflows/camera.yml"
+
+concurrency:
+  group: camera-build
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Pobierz paczki NuGet (WIL, C++/WinRT)
+        shell: pwsh
+        run: |
+          nuget restore native/TandemCam/packages.config -PackagesDirectory native/packages
+
+      - name: Zbuduj DLL (Release x64)
+        shell: pwsh
+        run: |
+          # Projekt jest pod VS 2026 (v145); na starszym obrazie używamy narzędzi, które są.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationVersion
+          $toolset = if ([int]($vs.Split('.')[0]) -ge 18) { 'v145' } else { 'v143' }
+          Write-Host "Visual Studio $vs -> $toolset"
+          msbuild native/TandemCam/TandemCam.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$toolset /p:OutDir="$PWD\out\" /m /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem out
+
+      - name: Wrzuć DLL do Releases (wydanie "camera")
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Build #${{ github.run_number }} z commita ${GITHUB_SHA::7}: $(git log -1 --pretty=%s)"
+          if gh release view camera >/dev/null 2>&1; then
+            gh release edit camera --title "Tandem Camera (build #${{ github.run_number }})" --notes "$NOTES"
+          else
+            gh release create camera --target "$GITHUB_SHA" --title "Tandem Camera (build #${{ github.run_number }})" --notes "$NOTES"
+          fi
+          gh release upload camera out/TandemCam.dll --clobber

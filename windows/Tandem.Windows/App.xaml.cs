@@ -16,6 +16,7 @@ public partial class App : Application
     private ClipboardService? _clipboard;
     private PairWindow? _pairWindow;
     private SettingsWindow? _settingsWindow;
+    public VirtualCamera Camera { get; } = new();
 
     // Pliki z telefonu zbieramy przez chwilę, żeby przy 10 zdjęciach pokazać jedno powiadomienie.
     private readonly List<string> _receivedBatch = [];
@@ -66,6 +67,10 @@ public partial class App : Application
             ExitApp();
             return;
         }
+
+        Camera.InUseChanged += inUse => Dispatcher.Invoke(() => OnCameraInUseChanged(inUse));
+        await Camera.StartAsync();
+        _settingsWindow?.Refresh();
 
         if (filesToSend is not null)
         {
@@ -261,6 +266,16 @@ public partial class App : Application
         ShowBalloon("Czeka na iPhonie 📱", $"{what} — otwórz Tandem na telefonie, aby pobrać.");
     }
 
+    // --- Kamera ---
+
+    private void OnCameraInUseChanged(bool inUse)
+    {
+        _settingsWindow?.Refresh();
+        // Etap 2: tu iPhone dostanie sygnał "nadawaj" / "uśpij aparat".
+        if (inUse)
+            ShowBalloon("Aplikacja używa Tandem Camera 🎥", "Otwórz Tandem na iPhonie i wybierz kartę Kamera.");
+    }
+
     // --- Pomocnicze ---
 
     public void ShowBalloon(string title, string text, Action? onClick = null)
@@ -284,6 +299,7 @@ public partial class App : Application
         }
         if (_server is not null) await _server.StopAsync();
         _clipboard?.Dispose();
+        Camera.Dispose();
         Shutdown();
     }
 }
