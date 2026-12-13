@@ -1,0 +1,121 @@
+<UserControl x:Class="Tandem.GalleryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="16,8,24,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Tytuł + filtr -->
+        <DockPanel Margin="0,8,8,16">
+            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Odśwież"
+                    Margin="8,0,0,0" VerticalAlignment="Center" Click="Refresh_Click" />
+            <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="FilterAll" GroupName="GalleryFilter" Style="{StaticResource Segment}" Content="Wszystkie" Tag="all"
+                                 IsChecked="True" Checked="Filter_Checked" />
+                    <RadioButton GroupName="GalleryFilter" Style="{StaticResource Segment}" Content="Filmy" Tag="videos" Checked="Filter_Checked" />
+                    <RadioButton GroupName="GalleryFilter" Style="{StaticResource Segment}" Content="Ulubione" Tag="favorites" Checked="Filter_Checked" />
+                </StackPanel>
+            </Border>
+            <StackPanel>
+                <TextBlock Text="Galeria" Style="{StaticResource Title}" />
+                <TextBlock x:Name="CountText" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Pasek zaznaczenia / pobierania -->
+        <Border x:Name="SelectionBar" Grid.Row="1" Style="{StaticResource Card}" Padding="16,8" Margin="0,0,8,12" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="DownloadButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="Download_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Foreground="{DynamicResource OnAccentBrush}" Margin="0,0,8,0" />
+                        <TextBlock Text="Pobierz na komputer" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ClearSelectionButton" DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Content="Odznacz" Margin="0,0,8,0"
+                        Click="ClearSelection_Click" />
+                <Button x:Name="OpenFolderButton" DockPanel.Dock="Right" Content="Otwórz folder" Margin="0,0,8,0" Visibility="Collapsed"
+                        Click="OpenFolder_Click" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="SelectionText" />
+                    <ProgressBar x:Name="DownloadProgress" Margin="0,6,24,0" Maximum="1" Visibility="Collapsed" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Siatka zdjęć -->
+        <ScrollViewer x:Name="GridScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" ScrollChanged="GridScroll_ScrollChanged">
+            <StackPanel Margin="0,0,0,24">
+                <ItemsControl x:Name="AssetsList">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid x:Name="Root" Width="112" Height="112" Margin="0,0,8,8" Cursor="Hand" Background="Transparent"
+                                  MouseLeftButtonDown="Tile_MouseDown" Tag="{Binding}" ToolTip="{Binding Tooltip}">
+                                <Border CornerRadius="4" Background="{DynamicResource BgControlBrush}" />
+                                <TextBlock Style="{StaticResource Icon}" Text="{Binding PlaceholderGlyph}" FontSize="20" HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource InkMutedBrush}" />
+                                <Image Source="{Binding Thumb}" Width="112" Height="112" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Clip><RectangleGeometry Rect="0,0,112,112" RadiusX="4" RadiusY="4" /></Image.Clip>
+                                </Image>
+                                <!-- Film: czas trwania na przyciemnionym dole -->
+                                <Border VerticalAlignment="Bottom" Height="32" CornerRadius="0,0,4,4" Visibility="{Binding BadgeVisibility}">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#00000000" Offset="0" />
+                                            <GradientStop Color="#99000000" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <DockPanel Margin="6,0,6,4" VerticalAlignment="Bottom">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Foreground="White" FontSize="11" />
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xEB52;" Foreground="White" FontSize="11"
+                                                   Visibility="{Binding FavoriteVisibility}" HorizontalAlignment="Left" />
+                                    </DockPanel>
+                                </Border>
+                                <!-- Zaznaczenie -->
+                                <Border CornerRadius="4" BorderThickness="3" BorderBrush="{DynamicResource AccentBrush}" Visibility="{Binding SelectedVisibility}" />
+                                <Grid x:Name="Check" Width="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6"
+                                      Visibility="{Binding SelectedVisibility}">
+                                    <Ellipse Fill="{DynamicResource AccentBrush}" Stroke="White" StrokeThickness="1.5" />
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="12" Foreground="White" HorizontalAlignment="Center" />
+                                </Grid>
+                                <Ellipse x:Name="HoverCircle" Width="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6"
+                                         Fill="#55000000" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed" />
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsMouseOver, ElementName=Root}" Value="True" />
+                                        <Condition Binding="{Binding IsSelected}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="HoverCircle" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="LoadingText" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,0"
+                           Text="Wczytuję…" Visibility="Collapsed" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Pusto / brak połączenia / brak zgody -->
+        <StackPanel x:Name="EmptyState" Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="380"
+                    Margin="0,0,0,80">
+            <Border Width="64" Height="64" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" HorizontalAlignment="Center">
+                <TextBlock x:Name="EmptyIcon" Style="{StaticResource Icon}" Text="&#xE91B;" FontSize="28" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource AccentTextBrush}" />
+            </Border>
+            <TextBlock x:Name="EmptyTitle" Style="{StaticResource Subtitle}" HorizontalAlignment="Center" Margin="0,16,0,0" />
+            <TextBlock x:Name="EmptyText" Style="{StaticResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <Button x:Name="EmptyButton" Content="Spróbuj ponownie" HorizontalAlignment="Center" Margin="0,16,0,0" Click="Refresh_Click" />
+        </StackPanel>
+    </Grid>
+</UserControl>

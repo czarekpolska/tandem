@@ -1,6 +1,7 @@
 <Window x:Class="Tandem.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Tandem"
         Title="Tandem"
         Width="900" Height="640"
         ResizeMode="CanMinimize"
@@ -61,6 +62,8 @@
         <StackPanel Grid.Row="1" Margin="8,8,8,8">
             <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" Tag="&#xE80F;" Content="Główna" IsChecked="True" Checked="Nav_Checked" />
             <RadioButton x:Name="NavFiles" Style="{StaticResource NavItem}" Tag="&#xE8B7;" Content="Pliki" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavGallery" Style="{StaticResource NavItem}" Tag="&#xE91B;" Content="Galeria" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavContacts" Style="{StaticResource NavItem}" Tag="&#xE77B;" Content="Kontakty" Checked="Nav_Checked" />
             <RadioButton x:Name="NavCamera" Style="{StaticResource NavItem}" Tag="&#xE722;" Content="Kamera" Checked="Nav_Checked" />
             <RadioButton x:Name="NavClipboard" Style="{StaticResource NavItem}" Tag="&#xE77F;" Content="Schowek" Checked="Nav_Checked" />
             <RadioButton x:Name="NavGeneral" Style="{StaticResource NavItem}" Tag="&#xE713;" Content="Ogólne" Checked="Nav_Checked" />
@@ -252,6 +255,10 @@
             </ScrollViewer>
 
             <!-- ============ Kamera ============ -->
+            <!-- ============ Galeria / Kontakty (osobne kontrolki) ============ -->
+            <local:GalleryPage x:Name="GalleryPage" Visibility="Collapsed" />
+            <local:ContactsPage x:Name="ContactsPage" Visibility="Collapsed" />
+
             <ScrollViewer x:Name="CameraPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Style="{StaticResource Page}">
                     <TextBlock Text="Kamera" Style="{StaticResource PageTitle}" />
@@ -271,6 +278,175 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
+
+                    <!-- Podgląd -->
+                    <DockPanel Margin="0,24,0,8">
+                        <CheckBox x:Name="PreviewToggle" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                  Checked="Preview_Changed" Unchecked="Preview_Changed" />
+                        <TextBlock Text="Podgląd" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Border Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
+                        <StackPanel>
+                            <Grid x:Name="PreviewArea" Height="338" Background="#0E0E12">
+                                <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Cross" MouseLeftButtonUp="Preview_Click"
+                                       RenderOptions.BitmapScalingMode="HighQuality" ToolTip="Kliknij, aby ustawić ostrość i jasność w tym miejscu" />
+                                <Canvas IsHitTestVisible="False">
+                                    <Border x:Name="FocusRing" Width="56" Height="56" BorderThickness="1.5" CornerRadius="4"
+                                            BorderBrush="{DynamicResource AccentTextBrush}" Opacity="0" />
+                                </Canvas>
+                                <StackPanel x:Name="PreviewOverlay" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400">
+                                    <TextBlock x:Name="PreviewOverlayIcon" Style="{StaticResource Icon}" Text="&#xE714;" FontSize="32"
+                                               HorizontalAlignment="Center" Foreground="#A3A3AF" />
+                                    <TextBlock x:Name="PreviewOverlayTitle" Foreground="#F2F2F6" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                               Margin="0,12,0,0" Text="Podgląd jest wyłączony" />
+                                    <TextBlock x:Name="PreviewOverlayText" Foreground="#A3A3AF" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
+                                               Margin="0,4,0,0" />
+                                    <Button x:Name="PreviewOnButton" Style="{StaticResource PrimaryButton}" Content="Włącz podgląd" Margin="0,16,0,0"
+                                            HorizontalAlignment="Center" Click="PreviewOn_Click" />
+                                </StackPanel>
+                            </Grid>
+                            <DockPanel Margin="16,10">
+                                <TextBlock x:Name="CameraHotText" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource WarningBrush}"
+                                           Text="iPhone się grzeje – mniej klatek" Visibility="Collapsed" />
+                                <TextBlock x:Name="CameraStatsText" Style="{StaticResource Caption}" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Obraz -->
+                    <TextBlock Text="Obraz" Style="{StaticResource SectionHeader}" />
+                    <TextBlock x:Name="CameraControlsHint" Style="{StaticResource Caption}" Margin="0,-4,0,8" TextWrapping="Wrap"
+                               Text="Ustawienia zmienisz, gdy na iPhonie będzie otwarta karta Kamera." />
+                    <StackPanel x:Name="CameraControlsPanel">
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE740;" />
+                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="ResAuto" GroupName="Res" Style="{StaticResource Segment}" Content="Auto" Tag="auto" Checked="Res_Checked" />
+                                        <RadioButton x:Name="Res720" GroupName="Res" Style="{StaticResource Segment}" Content="720p" Tag="720p" Checked="Res_Checked" />
+                                        <RadioButton x:Name="Res1080" GroupName="Res" Style="{StaticResource Segment}" Content="1080p" Tag="1080p" Checked="Res_Checked" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Rozdzielczość" Style="{StaticResource RowTitle}" />
+                                    <TextBlock x:Name="ResDesc" Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE916;" />
+                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="FpsAuto" GroupName="Fps" Style="{StaticResource Segment}" Content="Auto" Tag="0" Checked="Fps_Checked" />
+                                        <RadioButton x:Name="Fps24" GroupName="Fps" Style="{StaticResource Segment}" Content="24" Tag="24" Checked="Fps_Checked" />
+                                        <RadioButton x:Name="Fps30" GroupName="Fps" Style="{StaticResource Segment}" Content="30" Tag="30" Checked="Fps_Checked" />
+                                        <RadioButton x:Name="Fps60" GroupName="Fps" Style="{StaticResource Segment}" Content="60" Tag="60" Checked="Fps_Checked" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Klatki na sekundę" Style="{StaticResource RowTitle}" />
+                                    <TextBlock x:Name="FpsDesc" Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE9E9;" />
+                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="QLow" GroupName="Quality" Style="{StaticResource Segment}" Content="Niska" Tag="low" Checked="Quality_Checked" />
+                                        <RadioButton x:Name="QMedium" GroupName="Quality" Style="{StaticResource Segment}" Content="Średnia" Tag="medium" Checked="Quality_Checked" />
+                                        <RadioButton x:Name="QHigh" GroupName="Quality" Style="{StaticResource Segment}" Content="Wysoka" Tag="high" Checked="Quality_Checked" />
+                                        <RadioButton x:Name="QMax" GroupName="Quality" Style="{StaticResource Segment}" Content="Maks." Tag="max" Checked="Quality_Checked" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Jakość" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Wyższa = ostrzej, ale więcej danych przez Wi-Fi i więcej prądu." Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Aparat -->
+                        <TextBlock Text="Aparat" Style="{StaticResource SectionHeader}" />
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE722;" />
+                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
+                                    <StackPanel x:Name="LensPanel" Orientation="Horizontal" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Obiektyw" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Szeroki, główny, tele albo przedni aparat." Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE71E;" />
+                                <TextBlock x:Name="ZoomText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center" />
+                                <Slider x:Name="ZoomSlider" DockPanel.Dock="Right" Width="220" Minimum="1" Maximum="5" VerticalAlignment="Center"
+                                        ValueChanged="CameraSlider_Changed" />
+                                <TextBlock Text="Zoom" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE706;" />
+                                <TextBlock x:Name="ExposureText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center" />
+                                <Slider x:Name="ExposureSlider" DockPanel.Dock="Right" Width="220" Minimum="-2" Maximum="2" VerticalAlignment="Center"
+                                        ValueChanged="CameraSlider_Changed" />
+                                <TextBlock Text="Jasność" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="TorchRow" Style="{StaticResource GroupCard}" CornerRadius="4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE754;" />
+                                <TextBlock x:Name="TorchText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center" />
+                                <Slider x:Name="TorchSlider" DockPanel.Dock="Right" Width="220" Minimum="0" Maximum="1" VerticalAlignment="Center"
+                                        ValueChanged="CameraSlider_Changed" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Latarka" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Doświetlenie twarzy w ciemnym pokoju." Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE72E;" />
+                                <CheckBox x:Name="LockBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Zablokuj ostrość i ekspozycję" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Obraz nie „pływa”, gdy ktoś przejdzie za Tobą." Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8AB;" />
+                                <CheckBox x:Name="MirrorBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Odbicie lustrzane" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Rozmówcy widzą obraz odwrócony w poziomie." Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7F2;" />
+                                <CheckBox x:Name="StabilizationBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Stabilizacja" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Pomaga, gdy trzymasz telefon w ręce. Lekko przycina kadr i dodaje opóźnienia." Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
 
                     <TextBlock Text="Jak włączyć" Style="{StaticResource SectionHeader}" />
                     <Border Style="{StaticResource Card}">

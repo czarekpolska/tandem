@@ -25,6 +25,10 @@ struct TandemFrameHeader
 	volatile LONG64 producerTick; // GetTickCount64 ostatniej klatki zapisanej przez Tandem.exe
 	volatile LONG frameSeq;       // licznik klatek od Tandem.exe
 	volatile LONG readySlot;      // 0/1: który bufor jest gotowy do odczytu
+	// Wersja 2: format, który wybrała aplikacja (Tandem.exe dopasowuje do niego iPhone'a). 0 = nieznany.
+	volatile LONG consumerWidth;
+	volatile LONG consumerHeight;
+	volatile LONG consumerFps;
 };
 #pragma pack(pop)
 
@@ -33,6 +37,9 @@ class FrameGenerator
 	HANDLE _mapping;
 	BYTE* _view;
 	ULONGLONG _frame;
+	UINT32 _outWidth = TANDEM_WIDTH;
+	UINT32 _outHeight = TANDEM_HEIGHT;
+	UINT32 _outFps = TANDEM_FPS;
 
 	HRESULT EnsureMapping();
 
@@ -43,5 +50,7 @@ public:
 	HRESULT SetD3DManager(IUnknown*, UINT, UINT) { return S_OK; }
 	const bool HasD3DManager() const { return false; }
 	HRESULT EnsureRenderTarget(UINT, UINT) { return EnsureMapping(); }
+	// Format wybrany przez aplikację (rozmiar klatek do oddania + zapis w nagłówku dla Tandem.exe).
+	void SetOutputFormat(UINT32 width, UINT32 height, UINT32 fps);
 	HRESULT Generate(IMFSample* sample, REFGUID format, IMFSample** outSample);
 };

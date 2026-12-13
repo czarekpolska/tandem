@@ -14,7 +14,11 @@ import VideoToolbox
 ///
 /// Protokół (musi zgadzać się z CameraLink.cs na PC):
 ///  telefon → PC: [1 B typ=1][1 B flagi: 1=kluczowa][8 B czas w 100 ns, LE][H.264 Annex-B]
+///                {"type":"state","settings":{…},"info":{…},"stats":{…}} – stan aparatu dla okna PC
 ///  PC → telefon: {"cmd":"start"|"stop"|"keyframe"}
+///                {"cmd":"set","settings":{…}} – ustawienia zmienione w oknie PC
+///                {"cmd":"focus","x":0…1,"y":0…1} – ostrość w punkcie obrazu (kliknięcie w podgląd na PC)
+///                {"cmd":"consumer","width":…,"height":…,"fps":…} – format wybrany przez aplikację na PC
 final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     enum State: Equatable {
         case connecting
@@ -28,6 +32,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         var megabits: Double = 0
         var targetMegabits: Double = 0
         var hot = false
+        var width = 0
+        var height = 0
     }
 
     /// Wywoływane na wątku głównym.
@@ -58,14 +64,20 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // sessionQueue
     private var configured = false
     private var captureWanted = false
+    /// Format wybrany przez aplikację na PC (0 = nieznany) – dla trybu "Auto".
+    private var consumerHeight = 0
+    private var consumerFps = 0
+    /// Ograniczenie klatek, gdy telefon się grzeje.
+    private var thermalFpsCap = 60
 
     // videoQueue (koder)
     private var encoder: VTCompressionSession?
     private var encoderSize = (width: Int32(0), height: Int32(0))
     private var forceKeyframe = true
     private var bitrate = 10_000_000
-    private var maxBitrate = 14_000_000
+    private var maxBitrate = 12_000_000
     private var fps: Int32 = 30
+    private var quality: CameraQuality = .high
     private var lastCongestion = Date.distantPast
     private var lastRaise = Date()
 
@@ -80,17 +92,28 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var sentBytes = 0
     private var statsStart = Date()
 
+    // Ostatni stan dla okna PC (z różnych kolejek – pod blokadą).
+    private let snapshotLock = NSLock()
+    private var snapSettings = CameraSettings.load()
+    private var snapInfo = InfoPayload()
+    private var snapStats = StatsPayload()
+
     private var state: State = .connecting {
         didSet {
             guard state != oldValue else { return }
             let s = state
             DispatchQueue.main.async { self.onState?(s) }
+            if s != .live {
+                snapshotLock.lock(); snapStats.live = false; snapshotLock.unlock()
+                sendState()
+            }
         }
     }
 
     init(pairing: Pairing) {
         self.pairing = pairing
         super.init()
+        snapInfo.lenses = lensPayloads // okno PC zna obiektywy, zanim aparat się włączy
         NotificationCenter.default.addObserver(self, selector: #selector(thermalChanged),
                                                name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
     }
@@ -109,7 +132,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             self.ipIndex = 0
             self.connect()
         }
-        applyThermalState()
+        thermalChanged()
     }
 
     /// Rozłącza i wyłącza aparat (wyjście z ekranu kamery / aplikacja w tle).
@@ -177,7 +200,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 guard task === self.socket else { return }
                 switch result {
                 case .success(let message):
-                    self.connected = true
+                    if !self.connected {
+                        self.connected = true
+                        self.sendState() // okno PC od razu widzi ustawienia i obiektywy
+                    }
                     if case .string(let text) = message { self.handleCommand(text) }
                     self.receive(on: task)
                 case .failure:
@@ -216,9 +242,76 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             setCapture(false)
         case "keyframe":
             videoQueue.async { self.forceKeyframe = true }
+        case "set":
+            guard let raw = json["settings"],
+                  let data = try? JSONSerialization.data(withJSONObject: raw),
+                  var incoming = try? JSONDecoder().decode(CameraSettings.self, from: data) else { return }
+            if !CameraLens.available.contains(incoming.lens) { incoming.lens = snapshot().settings.lens }
+            update { $0 = incoming }
+        case "focus":
+            guard let x = (json["x"] as? NSNumber)?.doubleValue, let y = (json["y"] as? NSNumber)?.doubleValue else { return }
+            focusFromPC(x: x, y: y)
+        case "consumer":
+            let height = (json["height"] as? NSNumber)?.intValue ?? 0
+            let fps = (json["fps"] as? NSNumber)?.intValue ?? 0
+            sessionQueue.async {
+                guard height != self.consumerHeight || fps != self.consumerFps else { return }
+                self.consumerHeight = height
+                self.consumerFps = fps
+                if self.configured && (self.settings.resolution == .auto || self.settings.fps == 0) { self.applyFormat() }
+            }
         default:
             break
         }
+    }
+
+    // MARK: - Stan dla okna PC
+
+    struct LensPayload: Encodable { var id: String; var label: String }
+    struct InfoPayload: Encodable {
+        var lenses: [LensPayload] = []
+        var maxZoom: Double = 1
+        var hasTorch = false
+        var minBias: Double = -2
+        var maxBias: Double = 2
+    }
+    struct StatsPayload: Encodable {
+        var live = false
+        var fps: Double = 0
+        var megabits: Double = 0
+        var width = 0
+        var height = 0
+        var hot = false
+    }
+    private struct StateMessage: Encodable {
+        var type = "state"
+        var settings: CameraSettings
+        var info: InfoPayload
+        var stats: StatsPayload
+    }
+
+    private func snapshot() -> StateMessage {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return StateMessage(settings: snapSettings, info: snapInfo, stats: snapStats)
+    }
+
+    /// Wysyła aktualny stan na PC (z dowolnej kolejki).
+    private func sendState() {
+        guard let data = try? JSONEncoder().encode(snapshot()),
+              let text = String(data: data, encoding: .utf8) else { return }
+        netQueue.async {
+            guard let socket = self.socket, self.connected, !self.stopped else { return }
+            socket.send(.string(text)) { _ in }
+        }
+    }
+
+    /// Ustawienia się zmieniły (sessionQueue): zapis, okno PC i interfejs telefonu.
+    private func publishSettings() {
+        let settings = self.settings
+        snapshotLock.lock(); snapSettings = settings; snapshotLock.unlock()
+        sendState()
+        DispatchQueue.main.async { self.onSettingsChanged?(settings) }
     }
 
     // MARK: - Aparat
@@ -243,7 +336,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
-        session.sessionPreset = .hd1920x1080
+        if session.canSetSessionPreset(.inputPriority) { session.sessionPreset = .inputPriority }
         guard attachInput(for: settings.lens) || attachInput(for: .wide) else {
             state = .failed("Nie mogę włączyć aparatu")
             return
@@ -258,8 +351,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         session.addOutput(videoOutput)
 
         configured = true
+        applyFormat()
         applyConnectionSettings()
-        applyFrameRate()
         applyDeviceSettings(resetZoom: false)
     }
 
@@ -269,9 +362,6 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         if let current = session.inputs.first { session.removeInput(current) }
         guard session.canAddInput(input) else { return false }
         session.addInput(input)
-        // Nie każdy obiektyw ma tryb 1080p – wtedy najlepszy dostępny.
-        if !session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .high }
-        else { session.sessionPreset = .hd1920x1080 }
         self.device = device
         activeLens = lens
         reportDeviceInfo()
@@ -323,6 +413,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
+    private lazy var lensPayloads: [LensPayload] = CameraLens.available.map { LensPayload(id: $0.rawValue, label: $0.label) }
+
     private func reportDeviceInfo() {
         guard let device else { return }
         let info = DeviceInfo(lens: activeLens,
@@ -330,6 +422,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                               hasTorch: device.hasTorch,
                               minBias: Double(device.minExposureTargetBias),
                               maxBias: Double(device.maxExposureTargetBias))
+        let payload = InfoPayload(lenses: lensPayloads, maxZoom: info.maxZoom, hasTorch: info.hasTorch,
+                                  minBias: info.minBias, maxBias: info.maxBias)
+        snapshotLock.lock(); snapInfo = payload; snapshotLock.unlock()
+        sendState()
         DispatchQueue.main.async { self.onDeviceInfo?(info) }
     }
 
@@ -351,25 +447,48 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             let new = self.settings
             guard new != old else { return }
             new.save()
-            guard self.configured else { return }
+            guard self.configured else {
+                self.publishSettings()
+                return
+            }
 
             if new.lens != old.lens {
                 self.session.beginConfiguration()
                 if !self.attachInput(for: new.lens) { _ = self.attachInput(for: old.lens) }
                 self.session.commitConfiguration()
+                self.applyFormat()
                 self.applyConnectionSettings()
-                self.applyFrameRate()
                 self.applyDeviceSettings(resetZoom: true)
                 self.settings.save()
-                let settings = self.settings
-                DispatchQueue.main.async { self.onSettingsChanged?(settings) }
+                self.publishSettings()
                 self.videoQueue.async { self.forceKeyframe = true }
                 return
             }
-            if new.mirrored != old.mirrored || new.stabilization != old.stabilization {
+            if new.resolution != old.resolution || new.fps != old.fps || new.quality != old.quality {
+                self.applyFormat()
+            }
+            if new.mirrored != old.mirrored || new.stabilization != old.stabilization || new.resolution != old.resolution {
                 self.applyConnectionSettings()
             }
             self.applyDeviceSettings(resetZoom: false)
+            self.publishSettings()
+        }
+    }
+
+    /// Kliknięcie w podgląd na PC: punkt obrazu (0…1, po obrocie i lustrze) → punkt sensora.
+    private func focusFromPC(x: Double, y: Double) {
+        sessionQueue.async {
+            guard self.configured, self.session.isRunning else { return }
+            self.videoQueue.async {
+                let w = Double(self.encoderSize.width), h = Double(self.encoderSize.height)
+                guard w > 0, h > 0 else { return }
+                self.sessionQueue.async {
+                    let rect = CGRect(x: x * w, y: y * h, width: 1, height: 1)
+                    let p = self.videoOutput.metadataOutputRectConverted(fromOutputRect: rect).origin
+                    let point = CGPoint(x: min(max(p.x, 0), 1), y: min(max(p.y, 0), 1))
+                    self.focus(at: point)
+                }
+            }
         }
     }
 
@@ -389,8 +508,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             if self.settings.locked {
                 self.settings.locked = false
                 self.settings.save()
-                let settings = self.settings
-                DispatchQueue.main.async { self.onSettingsChanged?(settings) }
+                self.publishSettings()
             }
         }
     }
@@ -402,41 +520,105 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
-    private func applyFrameRate() {
-        guard let device else { return }
-        let target = fps
-        let supported = device.activeFormat.videoSupportedFrameRateRanges.contains {
-            $0.minFrameRate <= Double(target) && Double(target) <= $0.maxFrameRate
+    // MARK: - Format: rozdzielczość i klatki
+
+    /// Docelowy format: z ustawień, a w trybie "Auto" – taki, jaki wybrała aplikacja na PC.
+    private func targetFormat() -> (width: Int32, height: Int32, fps: Int) {
+        let height: Int32
+        switch settings.resolution {
+        case .p720: height = 720
+        case .p1080: height = 1080
+        case .auto: height = (consumerHeight > 0 && consumerHeight <= 720) ? 720 : 1080
         }
-        guard supported, (try? device.lockForConfiguration()) != nil else { return }
-        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: target)
-        device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: target)
-        device.unlockForConfiguration()
+        var fps = settings.fps > 0 ? settings.fps : (consumerFps > 0 ? consumerFps : 30)
+        fps = max(15, min(fps, thermalFpsCap, 60))
+        return (height == 720 ? 1280 : 1920, height, fps)
+    }
+
+    /// Wybiera format aparatu (sessionQueue): dokładny rozmiar, wymagane klatki, najlepiej "binned"
+    /// (sensor łączy piksele – mniej prądu i ciepła). Bez dokładnego formatu – preset sesji.
+    private func applyFormat() {
+        guard let device else { return }
+        let target = targetFormat()
+        let videoRange = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        func maxRate(_ f: AVCaptureDevice.Format) -> Double {
+            f.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 0
+        }
+        let sized = device.formats.filter { f in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return d.width == target.width && d.height == target.height
+                && CMFormatDescriptionGetMediaSubType(f.formatDescription) == videoRange
+        }
+        let fast = sized.filter { maxRate($0) >= Double(target.fps) }
+        let chosen = fast.sorted { a, b in
+            if a.isVideoBinned != b.isVideoBinned { return a.isVideoBinned }
+            return maxRate(a) < maxRate(b)
+        }.first ?? sized.max { maxRate($0) < maxRate($1) }
+
+        var actualFps = Int32(target.fps)
+        if let chosen, (try? device.lockForConfiguration()) != nil {
+            if device.activeFormat != chosen { device.activeFormat = chosen }
+            actualFps = Int32(min(Double(target.fps), maxRate(chosen)))
+            let duration = CMTime(value: 1, timescale: actualFps)
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+            device.unlockForConfiguration()
+        } else {
+            let preset: AVCaptureSession.Preset = target.height == 720 ? .hd1280x720 : .hd1920x1080
+            session.sessionPreset = session.canSetSessionPreset(preset) ? preset : .high
+            let supported = device.activeFormat.videoSupportedFrameRateRanges.contains {
+                $0.minFrameRate <= Double(target.fps) && Double(target.fps) <= $0.maxFrameRate
+            }
+            if supported, (try? device.lockForConfiguration()) != nil {
+                device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: actualFps)
+                device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: actualFps)
+                device.unlockForConfiguration()
+            } else {
+                actualFps = 30
+            }
+        }
+
+        let quality = settings.quality
+        let height = target.height
+        videoQueue.async { self.configureRates(quality: quality, fps: actualFps, height: height) }
+        reportDeviceInfo() // zoom maksymalny zależy od formatu
     }
 
     // MARK: - Ciepło telefonu
 
     @objc private func thermalChanged() {
-        applyThermalState()
+        let thermal = ProcessInfo.processInfo.thermalState
+        sessionQueue.async {
+            let cap: Int
+            switch thermal {
+            case .critical: cap = 15
+            case .serious: cap = 24
+            default: cap = 60
+            }
+            guard cap != self.thermalFpsCap else { return }
+            self.thermalFpsCap = cap
+            if self.configured { self.applyFormat() }
+        }
     }
 
-    private func applyThermalState() {
-        let thermal = ProcessInfo.processInfo.thermalState
-        videoQueue.async {
-            switch thermal {
-            case .critical:
-                self.fps = 15; self.maxBitrate = 4_000_000
-            case .serious:
-                self.fps = 24; self.maxBitrate = 7_000_000
-            default:
-                self.fps = 30; self.maxBitrate = 14_000_000
-            }
-            self.bitrate = min(self.bitrate, self.maxBitrate)
-            if let encoder = self.encoder {
-                VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: self.bitrate as CFNumber)
-                VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: self.fps as CFNumber)
-            }
-            self.sessionQueue.async { self.applyFrameRate() }
+    /// Bitrate z jakości, rozdzielczości, klatek i temperatury (videoQueue).
+    private func configureRates(quality: CameraQuality, fps: Int32, height: Int32) {
+        var target = Double(quality.bitrate)
+        if height <= 720 { target *= 0.55 }
+        if fps > 30 { target *= 1.4 } else if fps < 30 { target *= 0.85 }
+        switch ProcessInfo.processInfo.thermalState {
+        case .critical: target *= 0.35
+        case .serious: target *= 0.6
+        default: break
+        }
+        let qualityChanged = quality != self.quality
+        self.quality = quality
+        self.fps = fps
+        maxBitrate = max(1_500_000, Int(target))
+        bitrate = qualityChanged ? maxBitrate : min(bitrate, maxBitrate)
+        if let encoder {
+            VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrate as CFNumber)
+            VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
         }
     }
 
@@ -514,7 +696,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     /// Wi-Fi nie nadąża → niższy bitrate (płynność ważniejsza niż ostrość).
     private func lowerBitrate() {
         lastCongestion = Date()
-        bitrate = max(3_000_000, Int(Double(bitrate) * 0.7))
+        bitrate = max(1_500_000, Int(Double(bitrate) * 0.7))
         if let encoder {
             VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrate as CFNumber)
         }
@@ -629,8 +811,14 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         sentBytes = 0
         statsStart = Date()
         videoQueue.async {
+            let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+            let width = Int(self.encoderSize.width), height = Int(self.encoderSize.height)
             let stats = Stats(fps: fps, megabits: megabits, targetMegabits: Double(self.bitrate) / 1_000_000,
-                              hot: ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue)
+                              hot: hot, width: width, height: height)
+            self.snapshotLock.lock()
+            self.snapStats = StatsPayload(live: true, fps: fps, megabits: megabits, width: width, height: height, hot: hot)
+            self.snapshotLock.unlock()
+            self.sendState()
             DispatchQueue.main.async { self.onStats?(stats) }
         }
     }

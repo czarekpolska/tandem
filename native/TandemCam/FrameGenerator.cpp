@@ -5,6 +5,7 @@
 #include "MFTools.h"
 #include "FrameGenerator.h"
 #include <sddl.h>
+#include "NV12Scale.h"
 
 FrameGenerator::~FrameGenerator()
 {
@@ -47,28 +48,55 @@ HRESULT FrameGenerator::EnsureMapping()
 	{
 		header->width = TANDEM_WIDTH;
 		header->height = TANDEM_HEIGHT;
-		header->version = 1;
+		header->version = 2;
 		header->magic = TANDEM_MAGIC;
 	}
 
 	_mapping = mapping;
 	_view = view;
+	header->consumerWidth = (LONG)_outWidth;
+	header->consumerHeight = (LONG)_outHeight;
+	header->consumerFps = (LONG)_outFps;
 	WINTRACE(L"Tandem: shared memory ready");
 	return S_OK;
 }
 
-// Ciemnoszary obraz (Y=24, UV=128), gdy Tandem.exe nic nie wysyła.
-static void FillFallback(BYTE* dst, LONG pitch)
+void FrameGenerator::SetOutputFormat(UINT32 width, UINT32 height, UINT32 fps)
 {
-	for (UINT y = 0; y < TANDEM_HEIGHT; y++)
-		memset(dst + (size_t)y * pitch, 24, TANDEM_WIDTH);
-	auto uv = dst + (size_t)TANDEM_HEIGHT * pitch;
-	for (UINT y = 0; y < TANDEM_HEIGHT / 2; y++)
-		memset(uv + (size_t)y * pitch, 128, TANDEM_WIDTH);
+	if (width >= 16 && height >= 16 && width <= TANDEM_WIDTH && height <= TANDEM_HEIGHT)
+	{
+		_outWidth = width & ~1u;
+		_outHeight = height & ~1u;
+	}
+	if (fps > 0) _outFps = fps;
+	if (_view)
+	{
+		auto header = (TandemFrameHeader*)_view;
+		InterlockedExchange(&header->consumerWidth, (LONG)_outWidth);
+		InterlockedExchange(&header->consumerHeight, (LONG)_outHeight);
+		InterlockedExchange(&header->consumerFps, (LONG)_outFps);
+	}
 }
 
-static void CopyNV12(const BYTE* src, BYTE* dst, LONG pitch)
+// Ciemnoszary obraz (Y=24, UV=128), gdy Tandem.exe nic nie wysyła.
+static void FillFallback(BYTE* dst, LONG pitch, UINT32 width, UINT32 height)
 {
+	for (UINT y = 0; y < height; y++)
+		memset(dst + (size_t)y * pitch, 24, width);
+	auto uv = dst + (size_t)height * pitch;
+	for (UINT y = 0; y < height / 2; y++)
+		memset(uv + (size_t)y * pitch, 128, width);
+}
+
+// Pamięć współdzielona ma zawsze 1920x1080; dla mniejszego formatu (np. 720p) – skalowanie.
+static void CopyNV12(const BYTE* src, BYTE* dst, LONG pitch, UINT32 width, UINT32 height)
+{
+	if (width != TANDEM_WIDTH || height != TANDEM_HEIGHT)
+	{
+		NV12Scale::Scale(src, src + (size_t)TANDEM_WIDTH * TANDEM_HEIGHT, TANDEM_WIDTH, TANDEM_WIDTH, TANDEM_HEIGHT,
+			dst, dst + (size_t)height * pitch, pitch, width, height);
+		return;
+	}
 	if (pitch == TANDEM_WIDTH)
 	{
 		memcpy(dst, src, TANDEM_FRAME_SIZE);
@@ -109,12 +137,12 @@ HRESULT FrameGenerator::Generate(IMFSample* sample, REFGUID format, IMFSample** 
 		if (produced && now - produced < TANDEM_STALE_MS)
 		{
 			auto slot = header->readySlot & 1;
-			CopyNV12(_view + TANDEM_HEADER_SIZE + (size_t)slot * TANDEM_FRAME_SIZE, scanline, pitch);
+			CopyNV12(_view + TANDEM_HEADER_SIZE + (size_t)slot * TANDEM_FRAME_SIZE, scanline, pitch, _outWidth, _outHeight);
 			copied = true;
 		}
 	}
 	if (!copied && pitch > 0)
-		FillFallback(scanline, pitch);
+		FillFallback(scanline, pitch, _outWidth, _outHeight);
 
 	buffer2D->Unlock2D();
 	_frame++;

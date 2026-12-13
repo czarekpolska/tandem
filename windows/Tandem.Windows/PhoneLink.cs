@@ -1,0 +1,244 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Tandem;
+
+/// <summary>Telefon odpowiedział błędem (np. brak zgody na dostęp do zdjęć).</summary>
+public sealed class PhoneLinkException(string code, string message) : Exception(message)
+{
+    /// <summary>"offline", "timeout", "photos-denied", "contacts-denied", "not-found", "failed"…</summary>
+    public string Code { get; } = code;
+}
+
+/// <summary>
+/// Stałe połączenie z aplikacją na iPhonie (WebSocket /api/link), gdy Tandem jest otwarty na telefonie.
+/// PC pyta, telefon odpowiada – tak działa galeria i kontakty (iOS nie pozwala telefonowi nasłuchiwać,
+/// więc to iPhone łączy się do PC, a pytania płyną z powrotem tym samym kanałem).
+///
+/// PC → telefon (tekst): {"id":7,"cmd":"photos.list", …argumenty}
+/// telefon → PC (tekst): {"id":7,"ok":true,"result":{…}} | {"id":7,"ok":false,"code":"photos-denied","error":"…"}
+///                       {"type":"progress","id":7,"done":2,"total":5}
+/// telefon → PC (binarnie): [1 B typ=2][4 B id LE][4 B indeks LE][dane] – np. miniatury JPEG
+/// </summary>
+public sealed class PhoneLink
+{
+    private readonly object _lock = new();
+    private Session? _current;
+    private int _nextId;
+
+    public bool Connected => _current is not null;
+
+    /// <summary>Telefon podłączył się albo rozłączył (wątek sieci).</summary>
+    public event Action? ConnectionChanged;
+
+    public async Task HandleAsync(WebSocket socket, CancellationToken cancel)
+    {
+        var session = new Session(socket);
+        Session? previous;
+        lock (_lock)
+        {
+            previous = _current;
+            _current = session;
+        }
+        previous?.Abort();
+        ConnectionChanged?.Invoke();
+        try
+        {
+            await session.RunAsync(cancel);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                if (_current == session) _current = null;
+            }
+            session.FailAll();
+            ConnectionChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Pytanie do telefonu. Rzuca <see cref="PhoneLinkException"/> (brak połączenia, odmowa, czas minął).</summary>
+    public async Task<JsonElement> RequestAsync(string cmd, JsonObject? args = null, TimeSpan? timeout = null,
+        Action<int, byte[]>? onBinary = null, Action<int, int>? onProgress = null, CancellationToken cancel = default)
+    {
+        var session = _current ?? throw new PhoneLinkException("offline", "Otwórz Tandem na iPhonie.");
+        int id = Interlocked.Increment(ref _nextId);
+        var message = args ?? new JsonObject();
+        message["id"] = id;
+        message["cmd"] = cmd;
+
+        var pending = new Pending(onBinary, onProgress);
+        session.Pending[id] = pending;
+        try
+        {
+            await session.SendAsync(message.ToJsonString());
+            using var timer = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(30));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, cancel);
+            try
+            {
+                return await pending.Done.Task.WaitAsync(linked.Token);
+            }
+            catch (OperationCanceledException) when (timer.IsCancellationRequested)
+            {
+                throw new PhoneLinkException("timeout", "iPhone nie odpowiedział. Czy Tandem jest otwarty na telefonie?");
+            }
+        }
+        finally
+        {
+            session.Pending.TryRemove(id, out _);
+        }
+    }
+
+    private sealed class Pending(Action<int, byte[]>? onBinary, Action<int, int>? onProgress)
+    {
+        public readonly TaskCompletionSource<JsonElement> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly Action<int, byte[]>? OnBinary = onBinary;
+        public readonly Action<int, int>? OnProgress = onProgress;
+    }
+
+    private sealed class Session(WebSocket socket)
+    {
+        public readonly ConcurrentDictionary<int, Pending> Pending = new();
+        private readonly SemaphoreSlim _sendLock = new(1, 1);
+        private readonly CancellationTokenSource _abort = new();
+
+        public async Task RunAsync(CancellationToken cancel)
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, _abort.Token);
+            var buffer = new byte[64 * 1024];
+            using var message = new MemoryStream();
+            try
+            {
+                while (socket.State == WebSocketState.Open)
+                {
+                    var result = await socket.ReceiveAsync(buffer, linked.Token);
+                    if (result.MessageType == WebSocketMessageType.Close) break;
+                    message.Write(buffer, 0, result.Count);
+                    if (!result.EndOfMessage) continue;
+
+                    var data = message.ToArray();
+                    message.SetLength(0);
+                    if (result.MessageType == WebSocketMessageType.Binary) HandleBinary(data);
+                    else HandleText(Encoding.UTF8.GetString(data));
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (WebSocketException) { }
+        }
+
+        private void HandleBinary(byte[] data)
+        {
+            if (data.Length < 9 || data[0] != 2) return;
+            int id = BitConverter.ToInt32(data, 1);
+            int index = BitConverter.ToInt32(data, 5);
+            if (Pending.TryGetValue(id, out var p)) p.OnBinary?.Invoke(index, data[9..]);
+        }
+
+        private void HandleText(string json)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out int id)) return;
+                if (!Pending.TryGetValue(id, out var p)) return;
+
+                if (root.TryGetProperty("type", out var type) && type.GetString() == "progress")
+                {
+                    p.OnProgress?.Invoke(root.GetProperty("done").GetInt32(), root.GetProperty("total").GetInt32());
+                    return;
+                }
+                if (root.TryGetProperty("ok", out var ok) && ok.GetBoolean())
+                {
+                    p.Done.TrySetResult(root.TryGetProperty("result", out var r) ? r.Clone() : default);
+                }
+                else
+                {
+                    string code = root.TryGetProperty("code", out var c) ? c.GetString() ?? "failed" : "failed";
+                    string error = root.TryGetProperty("error", out var e) ? e.GetString() ?? "Błąd na iPhonie." : "Błąd na iPhonie.";
+                    p.Done.TrySetException(new PhoneLinkException(code, error));
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                // Nieczytelna wiadomość – pomijamy.
+            }
+        }
+
+        public async Task SendAsync(string json)
+        {
+            var bytes = Encoding.UTF8.GetBytes(json);
+            await _sendLock.WaitAsync();
+            try
+            {
+                if (socket.State != WebSocketState.Open)
+                    throw new PhoneLinkException("offline", "Otwórz Tandem na iPhonie.");
+                await socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+            }
+            catch (WebSocketException)
+            {
+                throw new PhoneLinkException("offline", "Otwórz Tandem na iPhonie.");
+            }
+            finally
+            {
+                _sendLock.Release();
+            }
+        }
+
+        public void Abort()
+        {
+            try { _abort.Cancel(); } catch { }
+        }
+
+        public void FailAll()
+        {
+            foreach (var p in Pending.Values)
+                p.Done.TrySetException(new PhoneLinkException("offline", "iPhone się rozłączył."));
+            Pending.Clear();
+        }
+    }
+}
+
+// ---------------------------------------------------------------- dane z telefonu
+
+public sealed class PhoneAsset
+{
+    public string Id { get; set; } = "";
+    /// <summary>"photo" albo "video".</summary>
+    public string Kind { get; set; } = "photo";
+    public DateTimeOffset? Date { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public double Duration { get; set; }
+    public bool Favorite { get; set; }
+}
+
+public sealed class PhoneAssetPage
+{
+    public int Total { get; set; }
+    public List<PhoneAsset> Items { get; set; } = [];
+}
+
+public sealed class PhoneContactValue
+{
+    public string Label { get; set; } = "";
+    public string Value { get; set; } = "";
+}
+
+public sealed class PhoneContact
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Org { get; set; } = "";
+    public List<PhoneContactValue> Phones { get; set; } = [];
+    public List<PhoneContactValue> Emails { get; set; } = [];
+}
+
+public sealed class PhoneContactList
+{
+    public List<PhoneContact> Items { get; set; } = [];
+}

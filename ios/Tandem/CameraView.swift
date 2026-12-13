@@ -142,6 +142,11 @@ struct CameraView: View {
         .simultaneousGesture(TapGesture().onEnded { model.touched() })
         .navigationTitle("Kamera")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                FormatMenu(model: model)
+            }
+        }
         .toolbar(model.dimmed ? .hidden : .visible, for: .navigationBar)
         .statusBarHidden(model.dimmed)
         .preferredColorScheme(.dark)
@@ -164,7 +169,7 @@ private struct WaitingInfo: View {
             Image(systemName: icon)
                 .font(.system(size: 44, weight: .semibold))
                 .foregroundStyle(
-                    LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Theme.markGradient
                 )
             Text(title)
                 .font(.title3.weight(.semibold))
@@ -240,7 +245,8 @@ private struct StatusPill: View {
     private var text: String {
         switch state {
         case .live:
-            return String(format: "NA ŻYWO · 1080p · %.0f kl/s · %.1f Mb/s", stats.fps, stats.megabits)
+            let size = stats.height > 0 ? "\(stats.height)p" : "HD"
+            return "NA ŻYWO · \(size) · " + String(format: "%.0f kl/s · %.1f Mb/s", stats.fps, stats.megabits)
         case .waiting: return "Połączono · czeka na aplikację na PC"
         case .connecting: return "Łączenie…"
         case .failed: return "Ponawiam połączenie…"
@@ -341,6 +347,50 @@ private struct CameraPreview: UIViewRepresentable {
     }
 }
 
+// MARK: - Format: rozdzielczość, klatki, jakość
+
+/// Menu w pasku: to samo, co na stronie Kamera w oknie Tandem na PC.
+private struct FormatMenu: View {
+    @ObservedObject var model: CameraModel
+
+    var body: some View {
+        Menu {
+            Picker("Rozdzielczość", selection: Binding(
+                get: { model.settings.resolution },
+                set: { value in model.change { $0.resolution = value } }
+            )) {
+                ForEach(CameraResolution.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("Klatki na sekundę", selection: Binding(
+                get: { model.settings.fps },
+                set: { value in model.change { $0.fps = value } }
+            )) {
+                ForEach(CameraSettings.fpsChoices, id: \.self) { fps in
+                    Text(fps == 0 ? "Auto" : "\(fps) kl/s").tag(fps)
+                }
+            }
+            Picker("Jakość", selection: Binding(
+                get: { model.settings.quality },
+                set: { value in model.change { $0.quality = value } }
+            )) {
+                ForEach(CameraQuality.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            Text(label)
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
+    private var label: String {
+        let res = model.settings.resolution == .auto ? "Auto" : model.settings.resolution.label
+        let fps = model.settings.fps == 0 ? "" : " · \(model.settings.fps)"
+        return res + fps
+    }
+}
+
 // MARK: - Sterowanie kamerą
 
 private struct CameraControls: View {
@@ -415,7 +465,7 @@ private struct LensPicker: View {
                 } label: {
                     Text(selected && model.settings.zoom > 1.05 ? zoomLabel(lens) : lens.label)
                         .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(selected ? Color.yellow : .white)
+                        .foregroundStyle(selected ? Theme.accentOnDark : .white)
                         .frame(minWidth: 44, minHeight: 36)
                         .padding(.horizontal, 4)
                         .background(Circle().fill(.black.opacity(selected ? 0.55 : 0.3))
@@ -451,9 +501,9 @@ private struct RoundButton: View {
             VStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(active ? Color.black : .white)
+                    .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(active ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(Material.ultraThinMaterial)))
+                    .background(Circle().fill(active ? AnyShapeStyle(Color(hex: 0x5B54EA)) : AnyShapeStyle(Material.ultraThinMaterial)))
                 Text(label)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.75))
@@ -494,7 +544,7 @@ private struct SliderPanel: View {
             Image(systemName: panel == .exposure ? "sun.max.fill" : "flashlight.on.fill")
         }
         .foregroundStyle(.white)
-        .tint(.yellow)
+        .tint(Theme.accentOnDark)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial, in: Capsule())

@@ -12,9 +12,13 @@ namespace Tandem;
 ///
 /// Protokół:
 ///  telefon → PC, binarnie: [1 B typ=1][1 B flagi: 1=klatka kluczowa][8 B czas w 100 ns, LE][H.264 Annex-B]
-///  PC → telefon, tekst JSON: {"cmd":"start"} – ktoś używa kamery, nadawaj
+///  telefon → PC, tekst JSON: {"type":"state","settings":{…},"info":{…},"stats":{…}} – stan aparatu (PhoneCamera.cs)
+///  PC → telefon, tekst JSON: {"cmd":"start"} – ktoś używa kamery albo jest otwarty podgląd, nadawaj
 ///                            {"cmd":"stop"}  – nikt nie patrzy, uśpij aparat (bateria)
 ///                            {"cmd":"keyframe"} – zgubiony obraz, przyślij klatkę kluczową
+///                            {"cmd":"set","settings":{…}} – nowe ustawienia z okna PC
+///                            {"cmd":"focus","x":0.5,"y":0.5} – ostrość/ekspozycja w punkcie obrazu (0–1)
+///                            {"cmd":"consumer","width":1280,"height":720,"fps":60} – format wybrany przez aplikację
 /// </summary>
 public sealed class CameraLink
 {
@@ -23,15 +27,93 @@ public sealed class CameraLink
     private readonly VirtualCamera _camera;
     private readonly object _lock = new();
     private Session? _current;
+    private volatile bool _previewActive;
+    private readonly byte[] _previewBuffer = new byte[PreviewConverter.Width * PreviewConverter.Height * 4];
+    private int _previewBusy;
+    private long _lastPreviewTick;
 
     public CameraLink(VirtualCamera camera)
     {
         _camera = camera;
-        _camera.InUseChanged += inUse => _current?.SendCommand(inUse ? "start" : "stop");
+        _camera.InUseChanged += _ => UpdateCapture();
+        _camera.ConsumerFormatChanged += () => SendConsumer(_current);
     }
 
     /// <summary>Telefon jest podłączony (karta Kamera otwarta).</summary>
     public bool PhoneConnected => _current is not null;
+
+    /// <summary>Ostatni stan aparatu przysłany przez telefon (null = telefon niepodłączony).</summary>
+    public PhoneCameraState? PhoneState { get; private set; }
+
+    /// <summary>Telefon przysłał nowy stan (ustawienia, obiektywy, statystyki). Wątek sieci.</summary>
+    public event Action? PhoneStateChanged;
+
+    /// <summary>
+    /// Klatka podglądu BGRA <see cref="PreviewConverter.Width"/>×<see cref="PreviewConverter.Height"/> (wątek dekodera).
+    /// Odbiorca MUSI zawołać <see cref="PreviewConsumed"/>, gdy skończy z buforem.
+    /// </summary>
+    public event Action<byte[]>? PreviewFrame;
+
+    /// <summary>Okno PC pokazuje podgląd – iPhone nadaje, nawet gdy żadna aplikacja nie używa kamery.</summary>
+    public bool PreviewActive
+    {
+        get => _previewActive;
+        set
+        {
+            if (_previewActive == value) return;
+            _previewActive = value;
+            Volatile.Write(ref _previewBusy, 0);
+            UpdateCapture();
+        }
+    }
+
+    public void PreviewConsumed() => Volatile.Write(ref _previewBusy, 0);
+
+    /// <summary>Wysyła ustawienia z okna PC do telefonu.</summary>
+    public void SendSettings(PhoneCameraSettings settings)
+    {
+        if (PhoneState is { } state) state.Settings = settings.Clone();
+        _current?.SendJson(new { cmd = "set", settings });
+    }
+
+    /// <summary>Ostrość i ekspozycja w punkcie obrazu (0–1, tak jak widać go na PC).</summary>
+    public void Focus(double x, double y) => _current?.SendJson(new { cmd = "focus", x, y });
+
+    private bool CaptureWanted => _camera.InUse || _previewActive;
+
+    private void UpdateCapture() => _current?.SendCommand(CaptureWanted ? "start" : "stop");
+
+    private void SendConsumer(Session? session)
+    {
+        if (session is null || _camera.ConsumerFormat is not { } f) return;
+        session.SendJson(new { cmd = "consumer", width = f.Width, height = f.Height, fps = f.Fps });
+    }
+
+    private void OnPhoneMessage(Session session, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("type", out var type) || type.GetString() != "state") return;
+            var state = doc.RootElement.Deserialize<PhoneCameraState>(PhoneCameraState.Json);
+            if (state is null || _current != session) return;
+            PhoneState = state;
+            PhoneStateChanged?.Invoke();
+        }
+        catch (JsonException) { /* nieznana wiadomość – pomijamy */ }
+    }
+
+    private void OfferPreview(byte[] nv12)
+    {
+        if (!_previewActive || PreviewFrame is null) return;
+        long now = Environment.TickCount64;
+        if (now - _lastPreviewTick < 30) return; // podgląd do ~30 kl./s
+        if (Interlocked.CompareExchange(ref _previewBusy, 1, 0) != 0) return; // okno jeszcze rysuje poprzednią
+        _lastPreviewTick = now;
+        PreviewConverter.Convert(nv12, _previewBuffer);
+        if (PreviewFrame is { } handler) handler(_previewBuffer);
+        else PreviewConsumed();
+    }
 
     /// <summary>Zmiana: telefon podłączył się / rozłączył (nazwa urządzenia albo null).</summary>
     public event Action<bool>? PhoneConnectionChanged;
@@ -45,7 +127,7 @@ public sealed class CameraLink
             return;
         }
 
-        var session = new Session(socket, _camera);
+        var session = new Session(socket, _camera, this);
         Session? previous;
         lock (_lock)
         {
@@ -57,16 +139,24 @@ public sealed class CameraLink
 
         try
         {
-            session.SendCommand(_camera.InUse ? "start" : "stop");
+            SendConsumer(session);
+            session.SendCommand(CaptureWanted ? "start" : "stop");
             await session.RunAsync(cancel);
         }
         finally
         {
+            bool wasCurrent;
             lock (_lock)
             {
-                if (_current == session) _current = null;
+                wasCurrent = _current == session;
+                if (wasCurrent) _current = null;
             }
             session.Dispose();
+            if (wasCurrent)
+            {
+                PhoneState = null;
+                PhoneStateChanged?.Invoke();
+            }
             PhoneConnectionChanged?.Invoke(PhoneConnected);
         }
     }
@@ -82,16 +172,18 @@ public sealed class CameraLink
 
         private readonly WebSocket _socket;
         private readonly VirtualCamera _camera;
+        private readonly CameraLink _link;
         private readonly Channel<byte[]> _frames = Channel.CreateBounded<byte[]>(
             new BoundedChannelOptions(6) { FullMode = BoundedChannelFullMode.Wait });
         private readonly SemaphoreSlim _sendLock = new(1, 1);
         private readonly CancellationTokenSource _abort = new();
         private volatile bool _waitForKeyframe = true;
 
-        public Session(WebSocket socket, VirtualCamera camera)
+        public Session(WebSocket socket, VirtualCamera camera, CameraLink link)
         {
             _socket = socket;
             _camera = camera;
+            _link = link;
         }
 
         public async Task RunAsync(CancellationToken cancel)
@@ -142,6 +234,10 @@ public sealed class CameraLink
                         SendCommand("keyframe");
                     }
                 }
+                else if (result.MessageType == WebSocketMessageType.Text)
+                {
+                    _link.OnPhoneMessage(this, Encoding.UTF8.GetString(message.Data, 0, message.Length));
+                }
                 message.Reset();
             }
         }
@@ -183,7 +279,11 @@ public sealed class CameraLink
                         continue;
                     }
                     errors = 0;
-                    if (got != 0) _camera.WriteLiveFrame(output);
+                    if (got != 0)
+                    {
+                        _camera.WriteLiveFrame(output);
+                        _link.OfferPreview(output);
+                    }
                 }
             }
             catch (OperationCanceledException) { }
@@ -193,9 +293,11 @@ public sealed class CameraLink
             }
         }
 
-        public void SendCommand(string cmd)
+        public void SendCommand(string cmd) => SendJson(new { cmd });
+
+        public void SendJson(object message)
         {
-            var json = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { cmd }));
+            var json = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message, PhoneCameraState.Json));
             _ = Task.Run(async () =>
             {
                 await _sendLock.WaitAsync();

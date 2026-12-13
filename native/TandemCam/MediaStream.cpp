@@ -20,24 +20,25 @@ HRESULT MediaStream::Initialize(IMFMediaSource* source, int index)
 
 	RETURN_IF_FAILED(MFCreateEventQueue(&_queue));
 
-	// set 1 here to force RGB32 only
-	auto types = wil::make_unique_cotaskmem_array<wil::com_ptr_nothrow<IMFMediaType>>(1);
+	// Tandem: formaty do wyboru dla aplikacji. Pierwszy = domyślny (tak jak dotąd 1080p30).
+	struct Mode { UINT32 width, height, fps; };
+	const Mode modes[] = { { 1920, 1080, 30 }, { 1920, 1080, 60 }, { 1280, 720, 30 }, { 1280, 720, 60 } };
+	auto types = wil::make_unique_cotaskmem_array<wil::com_ptr_nothrow<IMFMediaType>>(ARRAYSIZE(modes));
 
-#define NUM_IMAGE_COLS TANDEM_WIDTH
-#define NUM_IMAGE_ROWS TANDEM_HEIGHT
-
+	for (size_t i = 0; i < ARRAYSIZE(modes); i++)
 	{
+		const auto& m = modes[i];
 		wil::com_ptr_nothrow<IMFMediaType> nv12Type;
 		RETURN_IF_FAILED(MFCreateMediaType(&nv12Type));
 		nv12Type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
 		nv12Type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
 		nv12Type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
 		nv12Type->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE);
-		MFSetAttributeSize(nv12Type.get(), MF_MT_FRAME_SIZE, NUM_IMAGE_COLS, NUM_IMAGE_ROWS);
-		nv12Type->SetUINT32(MF_MT_DEFAULT_STRIDE, NUM_IMAGE_COLS);
-		MFSetAttributeRatio(nv12Type.get(), MF_MT_FRAME_RATE, TANDEM_FPS, 1);
+		MFSetAttributeSize(nv12Type.get(), MF_MT_FRAME_SIZE, m.width, m.height);
+		nv12Type->SetUINT32(MF_MT_DEFAULT_STRIDE, m.width);
+		MFSetAttributeRatio(nv12Type.get(), MF_MT_FRAME_RATE, m.fps, 1);
 		// frame size * pixel bit size * framerate
-		auto bitrate = (uint32_t)(NUM_IMAGE_COLS * 1.5 * NUM_IMAGE_ROWS * 8 * 30);
+		auto bitrate = (uint32_t)(m.width * 1.5 * m.height * 8 * m.fps);
 		nv12Type->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
 		MFSetAttributeRatio(nv12Type.get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
 		// Tandem: kolory HD (BT.709, zakres 16-235) – tak samo liczy Tandem.exe i koder iPhone'a.
@@ -45,7 +46,7 @@ HRESULT MediaStream::Initialize(IMFMediaSource* source, int index)
 		nv12Type->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
 		nv12Type->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
 		nv12Type->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
-		types[0] = nv12Type.detach();
+		types[i] = nv12Type.detach();
 	}
 
 	RETURN_IF_FAILED_MSG(MFCreateStreamDescriptor(_index, (DWORD)types.size(), types.get(), &_descriptor), "MFCreateStreamDescriptor failed");
@@ -62,15 +63,20 @@ HRESULT MediaStream::Start(IMFMediaType* type)
 {
 	RETURN_HR_IF(MF_E_SHUTDOWN, !_queue || !_allocator);
 
+	LOG_IF_FAILED(_generator.EnsureRenderTarget(TANDEM_WIDTH, TANDEM_HEIGHT));
 	if (type)
 	{
 		RETURN_IF_FAILED(type->GetGUID(MF_MT_SUBTYPE, &_format));
 		WINTRACE(L"MediaStream::Start format: %s", GUID_ToStringW(_format).c_str());
-	}
 
-	// at this point, set D3D manager may have not been called
-	// so we want to create a D2D1 renter target anyway
-	LOG_IF_FAILED(_generator.EnsureRenderTarget(NUM_IMAGE_COLS, NUM_IMAGE_ROWS));
+		// Tandem: rozmiar i liczba klatek wybrane przez aplikację.
+		UINT32 width = 0, height = 0, num = 0, den = 0;
+		if (FAILED(MFGetAttributeSize(type, MF_MT_FRAME_SIZE, &width, &height))) { width = TANDEM_WIDTH; height = TANDEM_HEIGHT; }
+		if (FAILED(MFGetAttributeRatio(type, MF_MT_FRAME_RATE, &num, &den)) || !den || !num) { num = TANDEM_FPS; den = 1; }
+		UINT32 fps = (num + den / 2) / den;
+		_generator.SetOutputFormat(width, height, fps);
+		_sampleDuration = (LONGLONG)10000000 * den / num;
+	}
 
 	RETURN_IF_FAILED(_allocator->InitializeSampleAllocator(10, type));
 	RETURN_IF_FAILED(_queue->QueueEventParamVar(MEStreamStarted, GUID_NULL, S_OK, nullptr));
@@ -199,7 +205,7 @@ STDMETHODIMP MediaStream::RequestSample(IUnknown* pToken)
 	wil::com_ptr_nothrow<IMFSample> sample;
 	RETURN_IF_FAILED(_allocator->AllocateSample(&sample));
 	RETURN_IF_FAILED(sample->SetSampleTime(MFGetSystemTime()));
-	RETURN_IF_FAILED(sample->SetSampleDuration(333333));
+	RETURN_IF_FAILED(sample->SetSampleDuration(_sampleDuration));
 
 	// generate frame
 	wil::com_ptr_nothrow<IMFSample> outSample;

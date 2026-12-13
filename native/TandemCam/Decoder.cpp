@@ -3,6 +3,7 @@
 // wyjście = NV12 1920x1080 (z przeskalowaniem, jeśli telefon przysłał inny rozmiar).
 #include "pch.h"
 #include <codecapi.h>
+#include "NV12Scale.h"
 
 #pragma comment(lib, "mfplat")
 #pragma comment(lib, "mfuuid")
@@ -54,7 +55,7 @@ namespace
 		}
 	}
 
-	// Kopiuje (albo skaluje metodą najbliższego sąsiada) klatkę NV12 do 1920x1080 z ciasnym wierszem.
+	// Kopiuje (albo skaluje dwuliniowo) klatkę NV12 do 1920x1080 z ciasnym wierszem.
 	void CopyToTarget(const TandemDecoder* d, const BYTE* src, LONG pitch, BYTE* dst, UINT32 dstW, UINT32 dstH)
 	{
 		const BYTE* srcUV = src + (size_t)pitch * d->height;
@@ -70,24 +71,7 @@ namespace
 			return;
 		}
 
-		for (UINT32 y = 0; y < dstH; y++)
-		{
-			auto srow = src + (size_t)(y * sh / dstH) * pitch;
-			auto drow = dst + (size_t)y * dstW;
-			for (UINT32 x = 0; x < dstW; x++)
-				drow[x] = srow[x * sw / dstW];
-		}
-		for (UINT32 y = 0; y < dstH / 2; y++)
-		{
-			auto srow = srcUV + (size_t)(y * (sh / 2) / (dstH / 2)) * pitch;
-			auto drow = dstUV + (size_t)y * dstW;
-			for (UINT32 x = 0; x < dstW / 2; x++)
-			{
-				auto sx = (x * (sw / 2) / (dstW / 2)) * 2;
-				drow[x * 2] = srow[sx];
-				drow[x * 2 + 1] = srow[sx + 1];
-			}
-		}
+		NV12Scale::Scale(src, srcUV, pitch, sw, sh, dst, dstUV, (LONG)dstW, dstW, dstH);
 	}
 
 	HRESULT CopySample(TandemDecoder* d, IMFSample* sample, BYTE* out, int outLen)

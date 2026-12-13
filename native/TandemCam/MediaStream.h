@@ -57,4 +57,5 @@ private:
 	wil::com_ptr_nothrow<IMFMediaSource> _source;
 	wil::com_ptr_nothrow<IMFVideoSampleAllocatorEx> _allocator;
 	int _index;
+	LONGLONG _sampleDuration = 333333; // 100 ns; zgodnie z kl./s wybranymi przez aplikację
 };

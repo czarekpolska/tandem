@@ -5,7 +5,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Tandem.Theme;
 
@@ -17,6 +19,13 @@ public partial class SettingsWindow : Window
     private readonly Config _config;
     private bool _loading;
     private int _transferLimit = 20;
+
+    // Kamera: kopia ustawień telefonu edytowana w oknie (null = telefon niepodłączony).
+    private PhoneCameraSettings? _cam;
+    private bool _camLoading;
+    private readonly DispatcherTimer _camSendTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private WriteableBitmap? _previewBitmap;
+    private string _lensKey = "";
 
     private enum Tone { Ok, Wait, Error, Neutral }
 
@@ -30,6 +39,31 @@ public partial class SettingsWindow : Window
         Refresh();
         RefreshClipboardHistory();
         RefreshTransfers();
+
+        _camSendTimer.Tick += (_, _) =>
+        {
+            _camSendTimer.Stop();
+            if (_cam is not null) App.Current.CameraLink?.SendSettings(_cam);
+        };
+        if (App.Current.CameraLink is { } link)
+        {
+            link.PhoneStateChanged += OnPhoneCameraState;
+            link.PreviewFrame += OnPreviewFrame;
+        }
+        App.Current.Camera.ConsumerFormatChanged += OnPhoneCameraState;
+        IsVisibleChanged += (_, _) => UpdatePreviewActive();
+        StateChanged += (_, _) => UpdatePreviewActive();
+        Closed += (_, _) =>
+        {
+            if (App.Current.CameraLink is { } l)
+            {
+                l.PhoneStateChanged -= OnPhoneCameraState;
+                l.PreviewFrame -= OnPreviewFrame;
+                l.PreviewActive = false;
+            }
+            App.Current.Camera.ConsumerFormatChanged -= OnPhoneCameraState;
+        };
+        RefreshCamera();
     }
 
     /// <summary>Odświeża widok po zmianach z zewnątrz (np. telefon właśnie się sparował, ktoś włączył kamerę).</summary>
@@ -39,7 +73,9 @@ public partial class SettingsWindow : Window
 
         // Telefon
         var app = App.Current;
-        bool connected = app.CameraLink?.PhoneConnected == true;
+        bool connected = app.CameraLink?.PhoneConnected == true || app.PhoneLink?.Connected == true;
+        GalleryPage.OnConnectionChanged();
+        ContactsPage.OnConnectionChanged();
         if (_config.PairedDeviceName is { } name)
         {
             DeviceName.Text = name;
@@ -65,6 +101,7 @@ public partial class SettingsWindow : Window
         SetStatus(HomeCameraDot, HomeCameraStatus, tone, status);
         CameraHint.Text = hint;
         CameraHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
+        RefreshCamera();
 
         // Przełączniki (każdy jest w dwóch miejscach: Główna + swoja strona)
         HomeHeicBox.IsChecked = FilesHeicBox.IsChecked = _config.ConvertHeic;
@@ -115,11 +152,16 @@ public partial class SettingsWindow : Window
     {
         if (Pages is null) return; // jeszcze w InitializeComponent
         var page = sender == NavFiles ? FilesPage
+                 : sender == NavGallery ? GalleryPage
+                 : sender == NavContacts ? ContactsPage
                  : sender == NavCamera ? CameraPage
                  : sender == NavClipboard ? ClipboardPage
                  : sender == NavGeneral ? GeneralPage
                  : (FrameworkElement)HomePage;
         foreach (FrameworkElement p in Pages.Children) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePreviewActive();
+        if (page == GalleryPage) GalleryPage.Activate();
+        if (page == ContactsPage) ContactsPage.Activate();
 
         // 12px w lewo + przenikanie, 300 ms (duration-slow).
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -341,7 +383,7 @@ public partial class SettingsWindow : Window
     // ---------------------------------------------------------------- pomocnicze
 
     /// <summary>Komunikat na dole okna: pojawia się (120 ms), wisi 1,6 s, znika (300 ms).</summary>
-    private void ShowToast(string text)
+    internal void ShowToast(string text)
     {
         ToastText.Text = text;
         var fade = new DoubleAnimationUsingKeyFrames();
@@ -367,5 +409,232 @@ public partial class SettingsWindow : Window
         for (var cur = d; cur is not null; cur = VisualTreeHelper.GetParent(cur) ?? LogicalTreeHelper.GetParent(cur))
             if (cur is T t) return t;
         return null;
+    }
+
+    // ---------------------------------------------------------------- kamera: podgląd i ustawienia
+
+    private void OnPhoneCameraState() => Dispatcher.BeginInvoke(RefreshCamera);
+
+    /// <summary>Podgląd działa tylko, gdy jest włączony, strona Kamera jest na wierzchu, a okno nie jest zminimalizowane.</summary>
+    private void UpdatePreviewActive()
+    {
+        if (App.Current.CameraLink is not { } link) return;
+        link.PreviewActive = PreviewToggle.IsChecked == true && CameraPage.Visibility == Visibility.Visible
+                             && IsVisible && WindowState != WindowState.Minimized;
+        if (link.PreviewActive) App.Current.WakePhoneCamera();
+        RefreshCamera();
+    }
+
+    private void Preview_Changed(object sender, RoutedEventArgs e) => UpdatePreviewActive();
+
+    private void PreviewOn_Click(object sender, RoutedEventArgs e) => PreviewToggle.IsChecked = true;
+
+    /// <summary>Klatka od dekodera (jego wątek) – rysujemy w oknie i oddajemy bufor.</summary>
+    private void OnPreviewFrame(byte[] bgra)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        {
+            try
+            {
+                _previewBitmap ??= new WriteableBitmap(PreviewConverter.Width, PreviewConverter.Height, 96, 96, PixelFormats.Bgr32, null);
+                _previewBitmap.WritePixels(new Int32Rect(0, 0, PreviewConverter.Width, PreviewConverter.Height),
+                    bgra, PreviewConverter.Width * 4, 0);
+                if (PreviewImage.Source != _previewBitmap) PreviewImage.Source = _previewBitmap;
+            }
+            finally
+            {
+                App.Current.CameraLink?.PreviewConsumed();
+            }
+        });
+    }
+
+    /// <summary>Kliknięcie w podgląd: ostrość i ekspozycja w tym miejscu (jak stuknięcie w Aparacie).</summary>
+    private void Preview_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (PreviewImage.ActualWidth < 1 || PreviewImage.ActualHeight < 1) return;
+        var p = e.GetPosition(PreviewImage);
+        double x = Math.Clamp(p.X / PreviewImage.ActualWidth, 0, 1), y = Math.Clamp(p.Y / PreviewImage.ActualHeight, 0, 1);
+        App.Current.CameraLink?.Focus(x, y);
+        if (_cam is { Locked: true })
+        {
+            _cam.Locked = false; // iPhone sam zdejmuje blokadę przy ustawianiu ostrości
+            _camLoading = true;
+            LockBox.IsChecked = false;
+            _camLoading = false;
+        }
+
+        var at = e.GetPosition(PreviewArea);
+        Canvas.SetLeft(FocusRing, at.X - FocusRing.Width / 2);
+        Canvas.SetTop(FocusRing, at.Y - FocusRing.Height / 2);
+        var fade = new DoubleAnimationUsingKeyFrames();
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(900))));
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1200))));
+        FocusRing.BeginAnimation(OpacityProperty, fade);
+        var scale = new ScaleTransform(1.3, 1.3, FocusRing.Width / 2, FocusRing.Height / 2);
+        FocusRing.RenderTransform = scale;
+        var shrink = new DoubleAnimation(1.3, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+    }
+
+    private void RefreshCamera()
+    {
+        var link = App.Current.CameraLink;
+        var state = link?.PhoneState;
+        bool connected = state is not null;
+        bool previewOn = link?.PreviewActive == true;
+        bool live = state?.Stats.Live == true;
+
+        // Podgląd: plansza zamiast obrazu, dopóki nie ma klatek.
+        bool showImage = connected && previewOn && live && _previewBitmap is not null;
+        PreviewImage.Visibility = showImage ? Visibility.Visible : Visibility.Hidden;
+        PreviewOverlay.Visibility = showImage ? Visibility.Collapsed : Visibility.Visible;
+        PreviewOnButton.Visibility = Visibility.Collapsed;
+        if (App.Current.Camera.DecoderLibrary == IntPtr.Zero)
+            SetOverlay("\uE722", "Kamera nie jest gotowa", "Zainstaluj Tandem ponownie instalatorem – podgląd korzysta z Tandem Camera.");
+        else if (!connected)
+            SetOverlay("\uE8EA", "iPhone niepodłączony", "Otwórz Tandem na iPhonie i przejdź do karty Kamera.");
+        else if (PreviewToggle.IsChecked != true)
+        {
+            SetOverlay("\uE714", "Podgląd jest wyłączony", "Włączenie obudzi aparat iPhone'a, nawet gdy żadna aplikacja nie używa kamery.");
+            PreviewOnButton.Visibility = Visibility.Visible;
+        }
+        else if (!live || _previewBitmap is null)
+            SetOverlay("\uE895", "Czekam na obraz…", "iPhone włącza aparat.");
+
+        // Statystyki
+        if (connected && live)
+        {
+            var st = state!.Stats;
+            CameraStatsText.Text = $"Na żywo · {st.Width}×{st.Height} · {st.Fps:0} kl./s · {st.Megabits:0.0} Mb/s"
+                                   + (previewOn ? " · kliknij w obraz, aby ustawić ostrość" : "");
+        }
+        else if (connected)
+            CameraStatsText.Text = "Aparat śpi – włączy się, gdy aplikacja użyje kamery albo włączysz podgląd.";
+        else
+            CameraStatsText.Text = "Brak połączenia z kamerą iPhone'a.";
+        CameraHotText.Visibility = connected && live && state!.Stats.Hot ? Visibility.Visible : Visibility.Collapsed;
+
+        // Opisy trybu „Auto” – co teraz wybrała aplikacja.
+        var consumer = App.Current.Camera.InUse ? App.Current.Camera.ConsumerFormat : null;
+        ResDesc.Text = consumer is { } c
+            ? $"Auto = tyle, ile chce aplikacja – teraz {c.Width}×{c.Height}."
+            : "Auto = tyle, ile chce aplikacja (zwykle 1080p). 720p oszczędza baterię.";
+        FpsDesc.Text = consumer is { } c2
+            ? $"Auto = tyle, ile chce aplikacja – teraz {c2.Fps} kl./s."
+            : "60 kl./s jest płynniej, ale telefon bardziej się grzeje.";
+
+        // Sterowanie
+        CameraControlsPanel.IsEnabled = connected;
+        CameraControlsHint.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+        if (!connected)
+        {
+            _cam = null;
+            return;
+        }
+        if (_camSendTimer.IsEnabled || Mouse.Captured is System.Windows.Controls.Primitives.Thumb) return; // użytkownik właśnie coś zmienia – nie nadpisujemy
+
+        _cam = state!.Settings.Clone();
+        var info = state.Info;
+        _camLoading = true;
+        try
+        {
+            Check(new[] { ResAuto, Res720, Res1080 }, _cam.Resolution);
+            Check(new[] { FpsAuto, Fps24, Fps30, Fps60 }, _cam.Fps.ToString());
+            Check(new[] { QLow, QMedium, QHigh, QMax }, _cam.Quality);
+
+            var lensKey = string.Join(",", info.Lenses.Select(l => l.Id + ":" + l.Label));
+            if (lensKey != _lensKey)
+            {
+                _lensKey = lensKey;
+                LensPanel.Children.Clear();
+                foreach (var lens in info.Lenses)
+                {
+                    var rb = new RadioButton { GroupName = "Lens", Content = lens.Label, Tag = lens.Id, Style = (Style)FindResource("Segment") };
+                    rb.Checked += Lens_Checked;
+                    LensPanel.Children.Add(rb);
+                }
+            }
+            Check(LensPanel.Children.OfType<RadioButton>(), _cam.Lens);
+
+            ZoomSlider.Maximum = Math.Max(1.01, info.MaxZoom);
+            ZoomSlider.Value = _cam.Zoom;
+            ExposureSlider.Minimum = Math.Max(-2, info.MinBias);
+            ExposureSlider.Maximum = Math.Min(2, info.MaxBias);
+            ExposureSlider.Value = _cam.ExposureBias;
+            TorchRow.Visibility = info.HasTorch ? Visibility.Visible : Visibility.Collapsed;
+            TorchSlider.Value = _cam.Torch;
+            LockBox.IsChecked = _cam.Locked;
+            MirrorBox.IsChecked = _cam.Mirrored;
+            StabilizationBox.IsChecked = _cam.Stabilization;
+            UpdateSliderLabels();
+        }
+        finally
+        {
+            _camLoading = false;
+        }
+
+        void SetOverlay(string glyph, string title, string text)
+        {
+            PreviewOverlayIcon.Text = glyph;
+            PreviewOverlayTitle.Text = title;
+            PreviewOverlayText.Text = text;
+        }
+    }
+
+    private static void Check(IEnumerable<RadioButton> buttons, string value)
+    {
+        foreach (var b in buttons) b.IsChecked = (string)b.Tag == value;
+    }
+
+    private void UpdateSliderLabels()
+    {
+        ZoomText.Text = $"{ZoomSlider.Value:0.0}×";
+        ExposureText.Text = $"{ExposureSlider.Value:+0.0;-0.0;0.0}";
+        TorchText.Text = TorchSlider.Value < 0.03 ? "wył." : $"{TorchSlider.Value * 100:0}%";
+    }
+
+    /// <summary>Zmiana z okna: od razu w kopii, do telefonu z lekkim opóźnieniem (suwaki nie zalewają sieci).</summary>
+    private void ChangeCamera(Action<PhoneCameraSettings> change, bool immediate = true)
+    {
+        if (_camLoading || _cam is null) return;
+        change(_cam);
+        _camSendTimer.Stop();
+        if (immediate) App.Current.CameraLink?.SendSettings(_cam);
+        else _camSendTimer.Start();
+    }
+
+    private void Res_Checked(object sender, RoutedEventArgs e) => ChangeCamera(c => c.Resolution = (string)((FrameworkElement)sender).Tag);
+    private void Fps_Checked(object sender, RoutedEventArgs e) => ChangeCamera(c => c.Fps = int.Parse((string)((FrameworkElement)sender).Tag));
+    private void Quality_Checked(object sender, RoutedEventArgs e) => ChangeCamera(c => c.Quality = (string)((FrameworkElement)sender).Tag);
+
+    private void Lens_Checked(object sender, RoutedEventArgs e)
+    {
+        ChangeCamera(c => { c.Lens = (string)((FrameworkElement)sender).Tag; c.Zoom = 1; });
+        if (!_camLoading)
+        {
+            _camLoading = true;
+            ZoomSlider.Value = 1;
+            _camLoading = false;
+            UpdateSliderLabels();
+        }
+    }
+
+    private void CameraSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (ZoomText is null || TorchText is null) return; // jeszcze w InitializeComponent
+        UpdateSliderLabels();
+        if (sender == ZoomSlider) ChangeCamera(c => c.Zoom = Math.Round(ZoomSlider.Value, 2), immediate: false);
+        else if (sender == ExposureSlider) ChangeCamera(c => c.ExposureBias = Math.Round(ExposureSlider.Value, 1), immediate: false);
+        else if (sender == TorchSlider) ChangeCamera(c => c.Torch = TorchSlider.Value < 0.03 ? 0 : Math.Round(TorchSlider.Value, 2), immediate: false);
+    }
+
+    private void CameraToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        bool on = ((CheckBox)sender).IsChecked == true;
+        if (sender == LockBox) ChangeCamera(c => c.Locked = on);
+        else if (sender == MirrorBox) ChangeCamera(c => c.Mirrored = on);
+        else if (sender == StabilizationBox) ChangeCamera(c => c.Stabilization = on);
     }
 }

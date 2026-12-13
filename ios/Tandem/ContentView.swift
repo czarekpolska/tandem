@@ -36,7 +36,93 @@ struct ContentView: View {
         }
         // Za każdym razem, gdy wracasz do aplikacji: połączenie + świeży schowek z PC.
         .onChange(of: scenePhase) { phase in
-            if phase == .active { Task { await store.connect() } }
+            if phase == .active {
+                Task { await store.connect() }
+                LinkClient.shared.start(store.pairing)
+            } else if phase == .background {
+                LinkClient.shared.stop()
+            }
+        }
+        .onChange(of: store.pairing) { pairing in
+            LinkClient.shared.start(pairing)
+        }
+        .onAppear { LinkClient.shared.start(store.pairing) }
+    }
+}
+
+// MARK: - Galeria i kontakty na PC
+
+/// Zgody, których potrzebuje okno Tandem na PC (Galeria, Kontakty).
+private struct PhoneAccessCard: View {
+    @ObservedObject private var link = LinkClient.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var photos = LinkPermissions.photosGranted
+    @State private var contacts = LinkPermissions.contactsGranted
+
+    var body: some View {
+        Card {
+            HStack(spacing: 12) {
+                IconTile(systemName: "photo.on.rectangle.angled")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Galeria i kontakty na PC").font(.headline)
+                    HStack(spacing: 6) {
+                        Circle().fill(link.connected ? Theme.success : Theme.inkMuted.opacity(0.6)).frame(width: 8, height: 8)
+                        Text(link.connected ? "Komputer może przeglądać" : "Czeka na połączenie")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            Divider()
+            row(icon: "photo", title: "Zdjęcia i filmy", granted: photos, asked: LinkPermissions.photosAsked) {
+                await LinkPermissions.requestPhotos()
+            }
+            row(icon: "person.crop.circle", title: "Kontakty", granted: contacts, asked: LinkPermissions.contactsAsked) {
+                await LinkPermissions.requestContacts()
+            }
+            Text("Otwórz Tandem na komputerze → **Galeria** albo **Kontakty**. Działa, gdy ta aplikacja jest otwarta.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { refresh() }
+        }
+    }
+
+    private func refresh() {
+        photos = LinkPermissions.photosGranted
+        contacts = LinkPermissions.contactsGranted
+    }
+
+    @ViewBuilder
+    private func row(icon: String, title: String, granted: Bool, asked: Bool, request: @escaping () async -> Void) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.body)
+                .foregroundStyle(Theme.inkMuted)
+                .frame(width: 24)
+            Text(title).font(.subheadline.weight(.medium))
+            Spacer()
+            if granted {
+                Label("Dostęp", systemImage: "checkmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.success)
+            } else {
+                Button(asked ? "Ustawienia" : "Zezwól") {
+                    if asked {
+                        LinkPermissions.openSettings()
+                    } else {
+                        Task {
+                            await request()
+                            refresh()
+                        }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+            }
         }
     }
 }
@@ -47,6 +133,8 @@ private struct HomeView: View {
     @EnvironmentObject private var store: PairingStore
     let pairing: Pairing
     @State private var showUnpairConfirm = false
+    @State private var showCamera = false
+    @ObservedObject private var link = LinkClient.shared
 
     var body: some View {
         ScrollView {
@@ -54,10 +142,11 @@ private struct HomeView: View {
                 ComputerCard(pairing: pairing)
                 ClipboardCard()
                 FilesCard()
-                NavigationLink {
-                    CameraView(pairing: pairing)
+                PhoneAccessCard()
+                Button {
+                    showCamera = true
                 } label: {
-                    GuideRow(icon: "video.fill", colors: [.purple, .indigo],
+                    GuideRow(icon: "video.fill",
                              title: "Kamera dla PC",
                              subtitle: "iPhone jako kamerka w Zoomie, Teams i Discordzie")
                 }
@@ -65,7 +154,7 @@ private struct HomeView: View {
                 NavigationLink {
                     BackTapGuideView()
                 } label: {
-                    GuideRow(icon: "hand.tap.fill", colors: [.green, .mint],
+                    GuideRow(icon: "hand.tap.fill",
                              title: "Wysyłaj stuknięciem",
                              subtitle: "Stuknij 2× w tył iPhone'a, a schowek poleci na PC")
                 }
@@ -73,7 +162,7 @@ private struct HomeView: View {
                 NavigationLink {
                     ShareGuideView()
                 } label: {
-                    GuideRow(icon: "square.and.arrow.up.fill", colors: [.teal, .blue],
+                    GuideRow(icon: "square.and.arrow.up.fill",
                              title: "Wysyłaj z menu Udostępnij",
                              subtitle: "Zdjęcia i pliki na PC prosto ze Zdjęć, Safari i Plików")
                 }
@@ -81,7 +170,7 @@ private struct HomeView: View {
             }
             .padding()
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Theme.window.ignoresSafeArea())
         .navigationTitle("Tandem")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -103,12 +192,19 @@ private struct HomeView: View {
         } message: {
             Text("Aby połączyć ponownie, zeskanujesz kod QR z komputera.")
         }
+        .navigationDestination(isPresented: $showCamera) {
+            CameraView(pairing: pairing)
+        }
+        // PC potrzebuje obrazu (Zoom/Teams albo podgląd w oknie Tandem) – sam otwieramy Kamerę.
+        .onChange(of: link.cameraRequests) { _ in
+            showCamera = true
+        }
         .refreshable { await store.connect() }
         .task { await store.connect() }
     }
 }
 
-/// Biała karta z zaokrąglonymi rogami.
+/// Karta: powierzchnia z cienką ramką (jak karty w aplikacji na PC).
 private struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -116,28 +212,42 @@ private struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             content
         }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
     }
 }
 
-/// Ikona w kolorowym, zaokrąglonym kwadracie.
+/// Ikona na miękkim tle akcentu – jednobarwna, jak na PC (gradient tylko w logo).
 private struct IconTile: View {
     let systemName: String
-    let colors: [Color]
     var size: CGFloat = 40
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(Theme.accentText)
             .frame(width: size, height: size)
-            .background(
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            )
+            .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+    }
+}
+
+/// Logo Tandem: dwa splecione pierścienie na gradiencie.
+private struct TandemMark: View {
+    var size: CGFloat = 96
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .fill(Theme.markGradient)
+            HStack(spacing: -size * 0.12) {
+                Circle().strokeBorder(Color.white, lineWidth: size * 0.075)
+                Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: size * 0.075)
+            }
+            .frame(width: size * 0.62, height: size * 0.36)
+        }
+        .frame(width: size, height: size)
     }
 }
 
@@ -148,7 +258,7 @@ private struct ComputerCard: View {
     var body: some View {
         Card {
             HStack(spacing: 14) {
-                IconTile(systemName: "desktopcomputer", colors: [.indigo, .purple], size: 52)
+                IconTile(systemName: "desktopcomputer", size: 52)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(pairing.pcName)
                         .font(.title3.bold())
@@ -183,11 +293,11 @@ private struct StatusLine: View {
                 Text("Łączenie…").font(.subheadline).foregroundStyle(.secondary)
             }
         case .connected:
-            dot(.green, "Połączono")
+            dot(Theme.success, "Połączono")
         case .failed(let message):
             Text(message)
                 .font(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(Theme.danger)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -206,7 +316,7 @@ private struct ClipboardCard: View {
     var body: some View {
         Card {
             HStack(spacing: 12) {
-                IconTile(systemName: "doc.on.clipboard", colors: [.blue, .cyan])
+                IconTile(systemName: "doc.on.clipboard")
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Schowek").font(.headline)
                     Text("Kopiuj na jednym, wklejaj na drugim")
@@ -259,8 +369,7 @@ private struct ClipboardCard: View {
                     .lineLimit(3)
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.tertiarySystemFill),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Theme.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
     }
@@ -274,7 +383,7 @@ private struct FilesCard: View {
     var body: some View {
         Card {
             HStack(spacing: 12) {
-                IconTile(systemName: "folder.fill", colors: [.orange, .pink])
+                IconTile(systemName: "folder.fill")
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Pliki").font(.headline)
                     Text("Zdjęcia i dokumenty w obie strony")
@@ -363,7 +472,7 @@ private struct TransferProgressView: View {
             }
         }
         .padding(12)
-        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -426,14 +535,13 @@ private struct InboxRow: View {
 
 private struct GuideRow: View {
     let icon: String
-    let colors: [Color]
     let title: String
     let subtitle: String
 
     var body: some View {
         Card {
             HStack(spacing: 12) {
-                IconTile(systemName: icon, colors: colors)
+                IconTile(systemName: icon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline)
                     Text(subtitle)
@@ -534,7 +642,7 @@ private struct Step: View {
                 .font(.footnote.bold())
                 .foregroundStyle(.white)
                 .frame(width: 24, height: 24)
-                .background(Color.indigo, in: Circle())
+                .background(Theme.accent, in: Circle())
             Text(text)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -552,8 +660,8 @@ private struct NotPairedView: View {
     var body: some View {
         VStack(spacing: 22) {
             Spacer()
-            IconTile(systemName: "link", colors: [.indigo, .purple], size: 96)
-                .shadow(color: .indigo.opacity(0.35), radius: 20, y: 10)
+            TandemMark(size: 96)
+                .shadow(color: Theme.accent.opacity(0.3), radius: 20, y: 10)
             VStack(spacing: 8) {
                 Text("Witaj w Tandem")
                     .font(.largeTitle.bold())
@@ -576,12 +684,14 @@ private struct NotPairedView: View {
             .padding(.horizontal, 32)
 
             if case .failed(let message) = store.status {
-                Text(message).font(.footnote).foregroundStyle(.red)
+                Text(message).font(.footnote).foregroundStyle(Theme.danger)
             }
             Spacer()
             Spacer()
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.window.ignoresSafeArea())
     }
 }
 
@@ -594,7 +704,7 @@ private struct BannerView: View {
         HStack(spacing: 10) {
             Image(systemName: banner.icon)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(banner.isError ? Color.red : Color.accentColor)
+                .foregroundStyle(banner.isError ? Theme.danger : Theme.accentText)
             Text(banner.text)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(2)

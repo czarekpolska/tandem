@@ -18,6 +18,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     public VirtualCamera Camera { get; } = new();
     public CameraLink CameraLink { get; private set; } = null!;
+    public PhoneLink PhoneLink { get; } = new();
 
     // Pliki z telefonu zbieramy przez chwilę, żeby przy 10 zdjęciach pokazać jedno powiadomienie.
     private readonly List<string> _receivedBatch = [];
@@ -66,9 +67,15 @@ public partial class App : Application
 
         CameraLink = new CameraLink(Camera);
         CameraLink.PhoneConnectionChanged += _ => Dispatcher.Invoke(() => _settingsWindow?.Refresh());
-        _server = new Server(Config, _clipboard, Outbox, Dispatcher) { CameraHandler = CameraLink.HandleAsync };
+        _server = new Server(Config, _clipboard, Outbox, Dispatcher) { CameraHandler = CameraLink.HandleAsync, LinkHandler = PhoneLink.HandleAsync };
+        PhoneLink.ConnectionChanged += () =>
+        {
+            Dispatcher.BeginInvoke(() => _settingsWindow?.Refresh());
+            if (Camera.InUse || CameraLink.PreviewActive) WakePhoneCamera();
+        };
+        Camera.InUseChanged += inUse => { if (inUse) WakePhoneCamera(); };
         _server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
-        _server.FileReceived += path => Dispatcher.Invoke(() => OnFileReceived(path));
+        _server.FileReceived += (path, quiet) => Dispatcher.Invoke(() => OnFileReceived(path, quiet));
         _server.OutboxAdded += added => Dispatcher.Invoke(() => AnnounceOutbox(added));
         _server.ClipboardFetched += ClipboardHistory.MarkOnPhone;
         _server.OutboxDelivered += TransferHistory.MarkDelivered;
@@ -273,9 +280,10 @@ public partial class App : Application
             ShowBalloon("Skopiowano z iPhone'a", Preview(item.Text));
     }
 
-    private void OnFileReceived(string path)
+    private void OnFileReceived(string path, bool quiet)
     {
         TransferHistory.AddReceived(path);
+        if (quiet) return; // zamówione z okna (galeria) – okno samo pokazuje postęp
         _receivedBatch.Add(path);
         if (_receivedTimer is null)
         {
@@ -305,6 +313,20 @@ public partial class App : Application
             ShowBalloon("Odebrano z iPhone'a", $"{FileNames.Count(files.Count)} — kliknij, aby otworzyć folder",
                 () => WindowsShell.OpenFolder(folder));
         }
+    }
+
+    /// <summary>
+    /// Kamera potrzebna (aplikacja na PC albo podgląd), a iPhone ma otwarty Tandem, ale nie ekran Kamery:
+    /// prosimy telefon, żeby sam go otworzył.
+    /// </summary>
+    public void WakePhoneCamera()
+    {
+        if (CameraLink is null || CameraLink.PhoneConnected || !PhoneLink.Connected) return;
+        _ = Task.Run(async () =>
+        {
+            try { await PhoneLink.RequestAsync("camera.open", timeout: TimeSpan.FromSeconds(5)); }
+            catch (PhoneLinkException) { /* starsza wersja na iPhonie albo telefon zajęty */ }
+        });
     }
 
     // --- PC -> telefon ---

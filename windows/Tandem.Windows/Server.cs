@@ -20,6 +20,8 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
 {
     public const string TokenHeader = "X-Tandem-Token";
     public const string FilenameHeader = "X-Tandem-Filename";
+    /// <summary>"1" = plik zamówiony z okna PC (galeria) – bez dymka z powiadomieniem.</summary>
+    public const string QuietHeader = "X-Tandem-Quiet";
 
     private WebApplication? _app;
 
@@ -29,8 +31,11 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
     /// <summary>Telefon się przywitał (nazwa urządzenia). Wywoływane z wątku serwera.</summary>
     public event Action<string>? DeviceHello;
 
-    /// <summary>Zapisano plik z telefonu (pełna ścieżka). Wywoływane z wątku serwera.</summary>
-    public event Action<string>? FileReceived;
+    /// <summary>Zapisano plik z telefonu (pełna ścieżka, true = bez powiadomienia). Wywoływane z wątku serwera.</summary>
+    public event Action<string, bool>? FileReceived;
+
+    /// <summary>Stałe połączenie z aplikacją na iPhonie (WebSocket /api/link) – galeria, kontakty.</summary>
+    public Func<System.Net.WebSockets.WebSocket, CancellationToken, Task>? LinkHandler { get; set; }
 
     /// <summary>iPhone pobrał schowek PC (id wpisu). Wątek serwera.</summary>
     public event Action<string>? ClipboardFetched;
@@ -81,6 +86,17 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             }
             using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
             await CameraHandler(socket, ctx.RequestAborted);
+        });
+
+        app.Map("/api/link", async (HttpContext ctx) =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest || LinkHandler is null)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+            using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            await LinkHandler(socket, ctx.RequestAborted);
         });
 
         app.MapPost("/api/hello", (HelloRequest req) =>
@@ -136,7 +152,7 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
                 && await HeicConverter.ConvertAsync(target) is { } jpg)
                 target = jpg;
 
-            FileReceived?.Invoke(target);
+            FileReceived?.Invoke(target, ctx.Request.Headers[QuietHeader] == "1");
             return Results.Ok(new { savedAs = Path.GetFileName(target) });
         });
 

@@ -229,6 +229,7 @@
     <ClInclude Include="pch.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="Tools.h" />
+    <ClInclude Include="NV12Scale.h" />
     <ClInclude Include="Undocumented.h" />
     <ClInclude Include="WinTrace.h" />
   </ItemGroup>

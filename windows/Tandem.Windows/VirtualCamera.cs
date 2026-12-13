@@ -25,6 +25,7 @@ public sealed class VirtualCamera : IDisposable
     private const int FrameSize = Width * Height * 3 / 2;
     private const int MappingSize = HeaderSize + 2 * FrameSize;
     private const int OffConsumerTick = 16, OffProducerTick = 24, OffFrameSeq = 32, OffReadySlot = 36;
+    private const int OffVersion = 4, OffConsumerWidth = 40, OffConsumerHeight = 44, OffConsumerFps = 48;
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Unicode)]
     private delegate int StartFn(string friendlyName);
@@ -57,6 +58,12 @@ public sealed class VirtualCamera : IDisposable
 
     /// <summary>Zmiana "ktoś używa kamery" – w etapie 2 iPhone dostaje sygnał start/stop (oszczędzanie baterii).</summary>
     public event Action<bool>? InUseChanged;
+
+    /// <summary>Format wybrany przez aplikację (np. 1280×720, 60 kl./s); null = nieznany (stara DLL albo nikt jeszcze nie otworzył kamery).</summary>
+    public (int Width, int Height, int Fps)? ConsumerFormat { get; private set; }
+
+    /// <summary>Aplikacja wybrała inny format. Wątek zegara.</summary>
+    public event Action? ConsumerFormatChanged;
 
     /// <summary>Ścieżka zarejestrowanej TandemCam.dll (null = kamera nie jest zainstalowana).</summary>
     public static string? RegisteredDllPath()
@@ -106,6 +113,17 @@ public sealed class VirtualCamera : IDisposable
         {
             if (_view is null && !TryOpenMapping()) return;
             var view = _view!;
+
+            if (view.ReadUInt32(OffVersion) >= 2)
+            {
+                int w = view.ReadInt32(OffConsumerWidth), h = view.ReadInt32(OffConsumerHeight), fps = view.ReadInt32(OffConsumerFps);
+                (int, int, int)? format = w > 0 && h > 0 && fps > 0 ? (w, h, fps) : null;
+                if (format != ConsumerFormat)
+                {
+                    ConsumerFormat = format;
+                    ConsumerFormatChanged?.Invoke();
+                }
+            }
 
             long consumer = view.ReadInt64(OffConsumerTick);
             bool inUse = consumer != 0 && Environment.TickCount64 - consumer < 2000;

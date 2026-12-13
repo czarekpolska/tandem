@@ -8,7 +8,7 @@ struct TandemApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
-                .tint(.indigo)
+                .tint(Theme.accent)
                 // Kod QR zeskanowany zwykłym Aparatem otwiera link tandem://pair?...
                 .onOpenURL { url in
                     store.pair(with: url)

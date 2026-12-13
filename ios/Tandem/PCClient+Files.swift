@@ -24,6 +24,8 @@ final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate {
 
 extension PCClient {
     static let filenameHeader = "X-Tandem-Filename"
+    /// "1" = plik zamówiony z okna PC (galeria) – PC nie pokazuje dymka.
+    static let quietHeader = "X-Tandem-Quiet"
 
     /// Długie połączenia na pliki (duże filmy) - osobna sesja z luźnymi limitami czasu.
     private static let transferSession: URLSession = {
@@ -41,8 +43,10 @@ extension PCClient {
     }
 
     /// Wysyła plik prosto z dysku (strumieniowo - nie ładuje całości do pamięci).
-    static func upload(fileURL: URL, name: String, ip: String, pairing: Pairing,
-                       progress: ((Double) -> Void)? = nil) async throws {
+    /// Zwraca nazwę, pod jaką PC zapisał plik (może się różnić, np. "zdjęcie (2).jpg").
+    @discardableResult
+    static func upload(fileURL: URL, name: String, ip: String, pairing: Pairing, quiet: Bool = false,
+                       progress: ((Double) -> Void)? = nil) async throws -> String? {
         guard let url = URL(string: "http://\(ip):\(pairing.port)/api/files") else { throw PCClientError.unreachable }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -51,12 +55,15 @@ extension PCClient {
         // Nagłówki HTTP muszą być w ASCII - polskie znaki kodujemy jak w adresie URL.
         let encodedName = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "plik"
         request.setValue(encodedName, forHTTPHeaderField: filenameHeader)
+        if quiet { request.setValue("1", forHTTPHeaderField: quietHeader) }
 
         let delegate = UploadProgressDelegate(onProgress: progress)
-        let (_, response) = try await transferSession.upload(for: request, fromFile: fileURL, delegate: delegate)
+        let (data, response) = try await transferSession.upload(for: request, fromFile: fileURL, delegate: delegate)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw PCClientError.unauthorized }
         guard status == 200 else { throw PCClientError.badResponse(status) }
+        struct Saved: Decodable { let savedAs: String }
+        return (try? JSONDecoder().decode(Saved.self, from: data))?.savedAs
     }
 
     static func outbox(_ pairing: Pairing) async throws -> (ip: String, entries: [OutboxEntry]) {
