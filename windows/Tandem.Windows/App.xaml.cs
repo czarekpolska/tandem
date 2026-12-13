@@ -39,10 +39,11 @@ public partial class App : Application
         {
             // Tandem już działa - przekazujemy mu pliki z "Wyślij do" i kończymy.
             if (filesToSend is not null) await ForwardToRunningInstance(filesToSend);
-            else if (!background) MessageBox.Show("Tandem już działa — szukaj ikony obok zegara.", "Tandem");
+            else if (!background) SignalRunningInstance();
             Shutdown();
             return;
         }
+        ListenForShowRequests();
 
         Config = Config.Load();
         Outbox = new Outbox();
@@ -92,6 +93,44 @@ public partial class App : Application
         int i = Array.IndexOf(args, WindowsShell.SendArg);
         return i < 0 ? null : args.Skip(i + 1).ToList();
     }
+
+    // --- Drugie uruchomienie (np. skrót z pulpitu, gdy Tandem już działa) otwiera okno działającej instancji ---
+
+    private const string ShowEventName = "Tandem.ShowWindow";
+    private EventWaitHandle? _showEvent;
+
+    private void ListenForShowRequests()
+    {
+        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        var thread = new Thread(() =>
+        {
+            while (_showEvent.WaitOne())
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (Config.PairedDeviceName is null) ShowPairWindow();
+                    else ShowSettingsWindow();
+                });
+        }) { IsBackground = true, Name = "Tandem show requests" };
+        thread.Start();
+    }
+
+    private static void SignalRunningInstance()
+    {
+        // Ten proces uruchomił użytkownik, więc może oddać prawo do wysunięcia okna na wierzch.
+        AllowSetForegroundWindow(-1);
+        try
+        {
+            using var ev = EventWaitHandle.OpenExisting(ShowEventName);
+            ev.Set();
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            // Stara wersja Tandem bez nasłuchu – nic nie robimy.
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     private static async Task ForwardToRunningInstance(List<string> files)
     {
@@ -157,6 +196,7 @@ public partial class App : Application
     {
         if (_pairWindow is { IsLoaded: true })
         {
+            if (_pairWindow.WindowState == WindowState.Minimized) _pairWindow.WindowState = WindowState.Normal;
             _pairWindow.Activate();
             return;
         }
@@ -169,6 +209,7 @@ public partial class App : Application
     {
         if (_settingsWindow is { IsLoaded: true })
         {
+            if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
             _settingsWindow.Activate();
             return;
         }
