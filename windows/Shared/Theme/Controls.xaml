@@ -177,6 +177,27 @@
         <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
 
+    <!-- Mały przycisk z samą ikoną (np. w wierszu historii). Content = znak Segoe Fluent Icons, ToolTip = opis. -->
+    <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+        <Setter Property="MinWidth" Value="32" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+        <Setter Property="FontSize" Value="16" />
+    </Style>
+
+    <!-- Wiersz listy (historia): bez ramki między wierszami, podświetlenie po najechaniu. -->
+    <Style x:Key="ListRow" TargetType="Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="8" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource BgControlHoverBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- Przyciski paska tytułu (minimalizuj / zamknij) -->
     <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="46" />

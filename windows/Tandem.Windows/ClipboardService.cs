@@ -31,6 +31,9 @@ public sealed class ClipboardService : IDisposable
     /// <summary>Telefon przysłał tekst i jest już w schowku Windowsa.</summary>
     public event Action<ClipboardItem>? ReceivedFromPhone;
 
+    /// <summary>Na PC skopiowano nowy tekst (bez haseł z menedżerów haseł).</summary>
+    public event Action<ClipboardItem>? CopiedOnPc;
+
     public ClipboardService()
     {
         // Niewidzialne okno "tylko na wiadomości" - przez nie Windows mówi nam o zmianach schowka.
@@ -73,7 +76,19 @@ public sealed class ClipboardService : IDisposable
         if (string.IsNullOrEmpty(text)) return;
         if (_current?.Text == text) return; // to samo (np. tekst, który właśnie przyszedł z telefonu)
 
-        _current = new ClipboardItem(NewId(), text, "pc", DateTimeOffset.Now);
+        var item = new ClipboardItem(NewId(), text, "pc", DateTimeOffset.Now);
+        _current = item;
+        CopiedOnPc?.Invoke(item);
+    }
+
+    /// <summary>Wstawia tekst do schowka Windowsa (np. „Kopiuj” w historii). Nasłuch potraktuje to jak zwykłą kopię na PC.</summary>
+    public static void Copy(string text)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { Clipboard.SetDataObject(text, copy: true); return; }
+            catch (COMException) when (attempt < 10) { Thread.Sleep(50); }
+        }
     }
 
     /// <summary>Wstawia tekst z telefonu do schowka Windowsa.</summary>

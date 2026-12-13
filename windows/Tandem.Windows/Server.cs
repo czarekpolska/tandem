@@ -32,6 +32,14 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
     /// <summary>Zapisano plik z telefonu (pełna ścieżka). Wywoływane z wątku serwera.</summary>
     public event Action<string>? FileReceived;
 
+    /// <summary>iPhone pobrał schowek PC (id wpisu). Wątek serwera.</summary>
+    public event Action<string>? ClipboardFetched;
+
+    /// <summary>iPhone zdjął plik z kolejki: (id w outbox, true = najpierw go pobrał, false = odrzucił). Wątek serwera.</summary>
+    public event Action<string, bool>? OutboxDelivered;
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _downloaded = new();
+
     /// <summary>Drugie uruchomienie Tandem (np. "Wyślij do → iPhone") przekazało pliki. Wątek serwera.</summary>
     public event Action<List<OutboxItem>>? OutboxAdded;
 
@@ -85,9 +93,11 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
 
         // PC -> telefon. 204 = nic do pobrania (pusto albo udostępnianie wyłączone).
         app.MapGet("/api/clipboard", () =>
-            config.ShareClipboard && clipboard.Current is { } item
-                ? Results.Ok(item)
-                : Results.NoContent());
+        {
+            if (!config.ShareClipboard || clipboard.Current is not { } item) return Results.NoContent();
+            ClipboardFetched?.Invoke(item.Id);
+            return Results.Ok(item);
+        });
 
         // Telefon -> PC.
         app.MapPost("/api/clipboard", async (ClipboardPush push) =>
@@ -138,12 +148,13 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         {
             var item = outbox.Get(id);
             if (item is null || !File.Exists(item.Path)) return Results.NotFound();
+            _downloaded[id] = true;
             return Results.File(item.Path, "application/octet-stream", item.Name, enableRangeProcessing: true);
         });
 
         app.MapDelete("/api/outbox/{id}", (string id) =>
         {
-            outbox.Remove(id);
+            if (outbox.Remove(id)) OutboxDelivered?.Invoke(id, _downloaded.TryRemove(id, out _));
             return Results.Ok();
         });
 

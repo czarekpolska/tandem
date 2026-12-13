@@ -24,6 +24,8 @@ public partial class App : Application
     private DispatcherTimer? _receivedTimer;
 
     public Config Config { get; private set; } = null!;
+    public ClipboardHistory ClipboardHistory { get; } = new();
+    public TransferHistory TransferHistory { get; } = new();
     public Outbox Outbox { get; private set; } = null!;
 
     public static new App Current => (App)Application.Current;
@@ -54,6 +56,13 @@ public partial class App : Application
 
         _clipboard = new ClipboardService();
         _clipboard.ReceivedFromPhone += OnClipboardFromPhone;
+        _clipboard.CopiedOnPc += item =>
+        {
+            // Do wspólnej historii trafia tylko to, co PC udostępnia telefonowi.
+            if (Config.ShareClipboard) ClipboardHistory.Add(item.Text, "pc", item.Id);
+        };
+        ClipboardHistory.Changed += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshClipboardHistory());
+        TransferHistory.Changed += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshTransfers());
 
         CameraLink = new CameraLink(Camera);
         CameraLink.PhoneConnectionChanged += _ => Dispatcher.Invoke(() => _settingsWindow?.Refresh());
@@ -61,6 +70,8 @@ public partial class App : Application
         _server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
         _server.FileReceived += path => Dispatcher.Invoke(() => OnFileReceived(path));
         _server.OutboxAdded += added => Dispatcher.Invoke(() => AnnounceOutbox(added));
+        _server.ClipboardFetched += ClipboardHistory.MarkOnPhone;
+        _server.OutboxDelivered += TransferHistory.MarkDelivered;
         try
         {
             await _server.StartAsync();
@@ -250,6 +261,7 @@ public partial class App : Application
 
     private void OnClipboardFromPhone(ClipboardItem item)
     {
+        ClipboardHistory.Add(item.Text, "phone", item.Id);
         var text = item.Text.Trim();
         bool isLink = !text.Any(char.IsWhiteSpace)
                       && Uri.TryCreate(text, UriKind.Absolute, out var uri)
@@ -263,6 +275,7 @@ public partial class App : Application
 
     private void OnFileReceived(string path)
     {
+        TransferHistory.AddReceived(path);
         _receivedBatch.Add(path);
         if (_receivedTimer is null)
         {
@@ -313,6 +326,7 @@ public partial class App : Application
             ShowBalloon("Nic nie dodano", "Tandem wysyła pojedyncze pliki (foldery pomija), a te pliki już czekają.");
             return;
         }
+        TransferHistory.AddSent(added);
         var what = added.Count == 1 ? added[0].Name : FileNames.Count(added.Count);
         ShowBalloon("Czeka na iPhonie 📱", $"{what} — otwórz Tandem na telefonie, aby pobrać.");
     }
