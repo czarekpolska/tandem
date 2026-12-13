@@ -3,11 +3,12 @@
 // wyjście = NV12 1920x1080 (z przeskalowaniem, jeśli telefon przysłał inny rozmiar).
 #include "pch.h"
 #include <codecapi.h>
-#include <wmcodecdsp.h>
 
 #pragma comment(lib, "mfplat")
 #pragma comment(lib, "mfuuid")
-#pragma comment(lib, "wmcodecdspuuid")
+
+// CLSID_CMSH264DecoderMFT z wmcodecdsp.h – wpisany ręcznie, bo ten nagłówek gryzie się z uuids.h (DirectDraw).
+static const GUID Tandem_CLSID_H264Decoder = { 0x62CE7E72, 0x4C71, 0x4D20, { 0xB1, 0x5D, 0x45, 0x28, 0x31, 0xA8, 0x7D, 0x9D } };
 
 namespace
 {
@@ -173,7 +174,7 @@ extern "C" void* __stdcall TandemCam_DecoderOpen(int width, int height)
 	if (!d) return nullptr;
 
 	auto fail = [d]() -> void* { delete d; return nullptr; };
-	if (FAILED(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d->mft)))) return fail();
+	if (FAILED(CoCreateInstance(Tandem_CLSID_H264Decoder, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d->mft)))) return fail();
 
 	// Małe opóźnienie: dekoder oddaje klatkę od razu, bez kolejki.
 	wil::com_ptr_nothrow<IMFAttributes> attrs;
