@@ -1,0 +1,74 @@
+# Buduje instalator Tandem dla Windows: TandemCam.dll (C++) + Tandem (.NET 11, self-contained) → TandemSetup.exe.
+# Startuje sam po zmianach w windows/, native/ albo tools/build-setup.ps1, albo ręcznie: Actions → "Windows (instalator)" → Run workflow.
+# Stałe linki:
+#   https://github.com/czarekpolska/tandem/releases/download/windows/TandemSetup.exe
+#   https://github.com/czarekpolska/tandem/releases/download/camera/TandemCam.dll   (sama kamera, jak dawniej)
+name: Windows (instalator)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - "native/**"
+      - "tools/build-setup.ps1"
+      - ".github/workflows/windows.yml"
+
+concurrency:
+  group: windows-build
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          dotnet-quality: preview
+
+      - name: Pobierz paczki NuGet dla kamery (WIL, C++/WinRT)
+        shell: pwsh
+        run: nuget restore native/TandemCam/packages.config -PackagesDirectory native/packages
+
+      - name: Zbuduj TandemCam.dll (Release x64)
+        shell: pwsh
+        run: |
+          # Projekt jest pod VS 2026 (v145); na starszym obrazie używamy narzędzi, które są.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationVersion
+          $toolset = if ([int]($vs.Split('.')[0]) -ge 18) { 'v145' } else { 'v143' }
+          Write-Host "Visual Studio $vs -> $toolset"
+          msbuild native/TandemCam/TandemCam.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$toolset /p:OutDir="$PWD\native-out\" /m /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Zbuduj instalator
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File tools\build-setup.ps1 -CameraDll "$PWD\native-out\TandemCam.dll"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Wrzuć do Releases ("windows" i "camera")
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Build #${{ github.run_number }} z commita ${GITHUB_SHA::7}: $(git log -1 --pretty=%s)"
+          publish() { # tag, tytuł, plik
+            if gh release view "$1" >/dev/null 2>&1; then
+              gh release edit "$1" --title "$2" --notes "$NOTES"
+            else
+              gh release create "$1" --target "$GITHUB_SHA" --title "$2" --notes "$NOTES"
+            fi
+            gh release upload "$1" "$3" --clobber
+          }
+          publish windows "Tandem dla Windows (build #${{ github.run_number }})" out/TandemSetup.exe
+          publish camera "Tandem Camera (build #${{ github.run_number }})" native-out/TandemCam.dll

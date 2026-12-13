@@ -16,3 +16,6 @@ Payload/
 native/packages/
 native/bin/
 native/**/x64/
+
+# Instalator (tools/build-setup.ps1)
+out/

@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Instalator Tandem. .NET Framework 4.8 jest wbudowany w Windows 10/11, więc sam instalator jest mały,
+    a w środku niesie paczkę (payload.zip: Tandem self-contained + TandemCam.dll + Uninstall.exe).
+      Instalator:   dotnet build -c Release -p:PayloadZip=ścieżka\payload.zip
+      Odinstalator: dotnet build -c Release -p:Uninstaller=true   (bez paczki → tryb odinstalowania)
+    Całość buduje .github/workflows/windows.yml albo tools\build-setup.ps1.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Tandem.Setup</RootNamespace>
+    <AssemblyName>TandemSetup</AssemblyName>
+    <Version>0.6.0</Version>
+    <ApplicationIcon>..\Tandem.Windows\Assets\tandem.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Product>Tandem</Product>
+    <Description>Instalator Tandem</Description>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Uninstaller)' == 'true'">
+    <AssemblyName>Uninstall</AssemblyName>
+    <Description>Odinstalowanie Tandem</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Wspólny motyw (te same pliki co w aplikacji Tandem). -->
+    <Page Include="..\Shared\Theme\*.xaml" Link="Theme\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Theme\*.cs" Link="Theme\%(Filename)%(Extension)" />
+    <Resource Include="..\Tandem.Windows\Assets\tandem.ico" Link="Assets\tandem.ico" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PayloadZip)' != '' And '$(Uninstaller)' != 'true'">
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+
+</Project>
