@@ -55,6 +55,14 @@ private struct HomeView: View {
                 ClipboardCard()
                 FilesCard()
                 NavigationLink {
+                    CameraView(pairing: pairing)
+                } label: {
+                    GuideRow(icon: "video.fill", colors: [.purple, .indigo],
+                             title: "Kamera dla PC",
+                             subtitle: "iPhone jako kamerka w Zoomie, Teams i Discordzie")
+                }
+                .buttonStyle(.plain)
+                NavigationLink {
                     BackTapGuideView()
                 } label: {
                     GuideRow(icon: "hand.tap.fill", colors: [.green, .mint],

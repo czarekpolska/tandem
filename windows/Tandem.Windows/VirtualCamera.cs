@@ -32,6 +32,9 @@ public sealed class VirtualCamera : IDisposable
     private delegate int StopFn();
 
     private IntPtr _library;
+
+    /// <summary>Uchwyt załadowanej TandemCam.dll (dekoder H.264 dla CameraLink); 0 = brak kamery.</summary>
+    public IntPtr DecoderLibrary => State == CameraState.Ready ? _library : IntPtr.Zero;
     private StopFn? _stop;
     private MemoryMappedFile? _mapping;
     private MemoryMappedViewAccessor? _view;

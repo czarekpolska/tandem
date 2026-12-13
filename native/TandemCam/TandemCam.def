@@ -6,3 +6,6 @@ DllRegisterServer	PRIVATE
 DllUnregisterServer	PRIVATE
 TandemCam_Start
 TandemCam_Stop
+TandemCam_DecoderOpen
+TandemCam_DecoderDecode
+TandemCam_DecoderClose

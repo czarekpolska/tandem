@@ -28,6 +28,9 @@ public partial class SettingsWindow : Window
         var camera = App.Current.Camera;
         (CameraText.Text, CameraHint.Text) = camera.State switch
         {
+            VirtualCamera.CameraState.Ready when App.Current.CameraLink?.PhoneConnected == true =>
+                (camera.InUse ? "🎥  iPhone nadaje obraz" : "📱  iPhone gotowy (aparat uśpiony)",
+                 camera.InUse ? "Obraz z iPhone'a trafia do Tandem Camera." : "Aparat włączy się, gdy jakaś aplikacja wybierze Tandem Camera."),
             VirtualCamera.CameraState.Ready when camera.InUse =>
                 ("🎥  Tandem Camera – w użyciu", "Jakaś aplikacja pobiera teraz obraz z kamery."),
             VirtualCamera.CameraState.Ready =>

@@ -17,6 +17,7 @@ public partial class App : Application
     private PairWindow? _pairWindow;
     private SettingsWindow? _settingsWindow;
     public VirtualCamera Camera { get; } = new();
+    public CameraLink CameraLink { get; private set; } = null!;
 
     // Pliki z telefonu zbieramy przez chwilę, żeby przy 10 zdjęciach pokazać jedno powiadomienie.
     private readonly List<string> _receivedBatch = [];
@@ -52,7 +53,9 @@ public partial class App : Application
         _clipboard = new ClipboardService();
         _clipboard.ReceivedFromPhone += OnClipboardFromPhone;
 
-        _server = new Server(Config, _clipboard, Outbox, Dispatcher);
+        CameraLink = new CameraLink(Camera);
+        CameraLink.PhoneConnectionChanged += _ => Dispatcher.Invoke(() => _settingsWindow?.Refresh());
+        _server = new Server(Config, _clipboard, Outbox, Dispatcher) { CameraHandler = CameraLink.HandleAsync };
         _server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
         _server.FileReceived += path => Dispatcher.Invoke(() => OnFileReceived(path));
         _server.OutboxAdded += added => Dispatcher.Invoke(() => AnnounceOutbox(added));
@@ -272,7 +275,7 @@ public partial class App : Application
     {
         _settingsWindow?.Refresh();
         // Etap 2: tu iPhone dostanie sygnał "nadawaj" / "uśpij aparat".
-        if (inUse)
+        if (inUse && !CameraLink.PhoneConnected)
             ShowBalloon("Aplikacja używa Tandem Camera 🎥", "Otwórz Tandem na iPhonie i wybierz kartę Kamera.");
     }
 

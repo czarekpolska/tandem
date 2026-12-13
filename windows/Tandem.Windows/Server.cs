@@ -23,6 +23,9 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
 
     private WebApplication? _app;
 
+    /// <summary>Obsługa strumienia z kamery iPhone'a (WebSocket /api/camera).</summary>
+    public Func<System.Net.WebSockets.WebSocket, CancellationToken, Task>? CameraHandler { get; set; }
+
     /// <summary>Telefon się przywitał (nazwa urządzenia). Wywoływane z wątku serwera.</summary>
     public event Action<string>? DeviceHello;
 
@@ -56,7 +59,21 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             await next();
         });
 
+        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(5) });
+
         app.MapGet("/api/ping", () => Results.Ok());
+
+        // --- Kamera: iPhone nadaje klatki H.264, PC odsyła start/stop ---
+        app.Map("/api/camera", async (HttpContext ctx) =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest || CameraHandler is null)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+            using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            await CameraHandler(socket, ctx.RequestAborted);
+        });
 
         app.MapPost("/api/hello", (HelloRequest req) =>
         {

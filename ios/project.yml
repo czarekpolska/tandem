@@ -10,8 +10,8 @@ settings:
   base:
     # Tryb Swift 5 (jak w Privault) - bez ścisłej współbieżności Swift 6.
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "4"
 
 targets:
   Tandem:
@@ -23,7 +23,7 @@ targets:
       path: Tandem/Info.plist
       properties:
         CFBundleDisplayName: Tandem
-        NSCameraUsageDescription: Aparat jest potrzebny tylko do zeskanowania kodu QR z komputera.
+        NSCameraUsageDescription: Aparat skanuje kod QR z komputera i działa jako kamerka „Tandem Camera” dla PC.
         NSLocalNetworkUsageDescription: Tandem łączy się z Twoim komputerem w domowej sieci Wi-Fi.
         NSPhotoLibraryAddUsageDescription: Tandem zapisuje w Zdjęciach zdjęcia i filmy przysłane z komputera.
         # Folder "Tandem" w aplikacji Pliki (Na moim iPhonie) - tam lądują pliki z PC.
