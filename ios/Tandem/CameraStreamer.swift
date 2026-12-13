@@ -43,6 +43,17 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private let urlSession = URLSession(configuration: .default)
     private let videoOutput = AVCaptureVideoDataOutput()
     private var device: AVCaptureDevice?
+    private var activeLens: CameraLens = .wide
+    private var videoOrientation: AVCaptureVideoOrientation = .landscapeRight
+    /// sessionQueue
+    private var settings = CameraSettings.load()
+
+    /// Wywoływane na wątku głównym.
+    var onDeviceInfo: ((DeviceInfo) -> Void)?
+    var onSettingsChanged: ((CameraSettings) -> Void)?
+
+    /// Ustawienia zapisane (do pokazania w interfejsie przed włączeniem aparatu).
+    var initialSettings: CameraSettings { CameraSettings.load() }
 
     // sessionQueue
     private var configured = false
@@ -127,6 +138,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         default: return // w pionie zostaje ostatni poziomy układ (Tandem Camera jest 16:9)
         }
         sessionQueue.async {
+            self.videoOrientation = video
             if let connection = self.videoOutput.connection(with: .video),
                connection.isVideoOrientationSupported,
                connection.videoOrientation != video {
@@ -216,7 +228,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             self.captureWanted = on
             if on {
                 self.configureIfNeeded()
-                if !self.session.isRunning { self.session.startRunning() }
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                    self.applyDeviceSettings(resetZoom: false) // latarka gaśnie razem z sesją
+                }
             } else if self.session.isRunning {
                 self.session.stopRunning()
             }
@@ -228,17 +243,11 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
-        // Na razie główny aparat (najlepsza jakość). Wybór obiektywu – etap 3.
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input)
-        else {
+        session.sessionPreset = .hd1920x1080
+        guard attachInput(for: settings.lens) || attachInput(for: .wide) else {
             state = .failed("Nie mogę włączyć aparatu")
             return
         }
-        session.sessionPreset = .hd1920x1080
-        session.addInput(input)
-        self.device = device
 
         videoOutput.videoSettings = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
@@ -248,13 +257,149 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         guard session.canAddOutput(videoOutput) else { return }
         session.addOutput(videoOutput)
 
-        if let connection = videoOutput.connection(with: .video) {
-            if connection.isVideoOrientationSupported { connection.videoOrientation = .landscapeRight }
-            // Stabilizacja dodaje opóźnienie – na rozmowy wideo wyłączona.
-            if connection.isVideoStabilizationSupported { connection.preferredVideoStabilizationMode = .off }
-        }
         configured = true
+        applyConnectionSettings()
         applyFrameRate()
+        applyDeviceSettings(resetZoom: false)
+    }
+
+    /// Podpina obiektyw (w trakcie beginConfiguration/commitConfiguration).
+    private func attachInput(for lens: CameraLens) -> Bool {
+        guard let device = lens.device(), let input = try? AVCaptureDeviceInput(device: device) else { return false }
+        if let current = session.inputs.first { session.removeInput(current) }
+        guard session.canAddInput(input) else { return false }
+        session.addInput(input)
+        // Nie każdy obiektyw ma tryb 1080p – wtedy najlepszy dostępny.
+        if !session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .high }
+        else { session.sessionPreset = .hd1920x1080 }
+        self.device = device
+        activeLens = lens
+        reportDeviceInfo()
+        return true
+    }
+
+    /// Orientacja, lustro i stabilizacja strumienia wysyłanego na PC.
+    private func applyConnectionSettings() {
+        guard let connection = videoOutput.connection(with: .video) else { return }
+        if connection.isVideoOrientationSupported { connection.videoOrientation = videoOrientation }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = settings.mirrored
+        }
+        if connection.isVideoStabilizationSupported {
+            // Stabilizacja dodaje opóźnienie – domyślnie wyłączona.
+            connection.preferredVideoStabilizationMode = settings.stabilization ? .standard : .off
+        }
+    }
+
+    /// Zoom, ostrość/ekspozycja (blokada), jasność i latarka.
+    private func applyDeviceSettings(resetZoom: Bool) {
+        guard let device, (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+
+        if resetZoom { settings.zoom = 1 }
+        let maxZoom = min(device.maxAvailableVideoZoomFactor, 10)
+        device.videoZoomFactor = CGFloat(min(max(settings.zoom, 1), Double(maxZoom)))
+
+        if settings.locked {
+            if device.isFocusModeSupported(.locked) { device.focusMode = .locked }
+            if device.isExposureModeSupported(.locked) { device.exposureMode = .locked }
+            if device.isWhiteBalanceModeSupported(.locked) { device.whiteBalanceMode = .locked }
+        } else {
+            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+            if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { device.whiteBalanceMode = .continuousAutoWhiteBalance }
+        }
+
+        let bias = Float(min(max(settings.exposureBias, Double(device.minExposureTargetBias)), Double(device.maxExposureTargetBias)))
+        device.setExposureTargetBias(bias, completionHandler: nil)
+
+        if device.hasTorch {
+            if settings.torch > 0.01, session.isRunning, device.isTorchModeSupported(.on) {
+                try? device.setTorchModeOn(level: Float(min(max(settings.torch, 0.05), 1)))
+            } else if device.torchMode != .off {
+                device.torchMode = .off
+            }
+        }
+    }
+
+    private func reportDeviceInfo() {
+        guard let device else { return }
+        let info = DeviceInfo(lens: activeLens,
+                              maxZoom: Double(min(device.maxAvailableVideoZoomFactor, 10)),
+                              hasTorch: device.hasTorch,
+                              minBias: Double(device.minExposureTargetBias),
+                              maxBias: Double(device.maxExposureTargetBias))
+        DispatchQueue.main.async { self.onDeviceInfo?(info) }
+    }
+
+    // MARK: - Sterowanie z interfejsu (wątek główny)
+
+    struct DeviceInfo: Equatable {
+        var lens: CameraLens
+        var maxZoom: Double
+        var hasTorch: Bool
+        var minBias: Double
+        var maxBias: Double
+    }
+
+    /// Zmiana ustawień: zapisuje je i od razu stosuje (albo przy następnym włączeniu aparatu).
+    func update(_ change: @escaping (inout CameraSettings) -> Void) {
+        sessionQueue.async {
+            let old = self.settings
+            change(&self.settings)
+            let new = self.settings
+            guard new != old else { return }
+            new.save()
+            guard self.configured else { return }
+
+            if new.lens != old.lens {
+                self.session.beginConfiguration()
+                if !self.attachInput(for: new.lens) { _ = self.attachInput(for: old.lens) }
+                self.session.commitConfiguration()
+                self.applyConnectionSettings()
+                self.applyFrameRate()
+                self.applyDeviceSettings(resetZoom: true)
+                self.settings.save()
+                let settings = self.settings
+                DispatchQueue.main.async { self.onSettingsChanged?(settings) }
+                self.videoQueue.async { self.forceKeyframe = true }
+                return
+            }
+            if new.mirrored != old.mirrored || new.stabilization != old.stabilization {
+                self.applyConnectionSettings()
+            }
+            self.applyDeviceSettings(resetZoom: false)
+        }
+    }
+
+    /// Ostrość i ekspozycja w punkcie (współrzędne aparatu 0…1). Odblokowuje blokadę.
+    func focus(at point: CGPoint) {
+        sessionQueue.async {
+            guard let device = self.device, (try? device.lockForConfiguration()) != nil else { return }
+            defer { device.unlockForConfiguration() }
+            if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
+                device.focusPointOfInterest = point
+                device.focusMode = .autoFocus
+            }
+            if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.autoExpose) {
+                device.exposurePointOfInterest = point
+                device.exposureMode = .autoExpose
+            }
+            if self.settings.locked {
+                self.settings.locked = false
+                self.settings.save()
+                let settings = self.settings
+                DispatchQueue.main.async { self.onSettingsChanged?(settings) }
+            }
+        }
+    }
+
+    /// Systemowe efekty wideo iOS (Portret, Oświetlenie studyjne) z Centrum sterowania.
+    func showSystemEffects() {
+        if #available(iOS 15.0, *) {
+            AVCaptureDevice.showSystemUserInterface(.videoEffects)
+        }
     }
 
     private func applyFrameRate() {

@@ -8,6 +8,9 @@ final class CameraModel: ObservableObject {
     @Published var state: CameraStreamer.State = .connecting
     @Published var stats = CameraStreamer.Stats()
     @Published var dimmed = false
+    @Published var settings = CameraSettings.load()
+    @Published var info: CameraStreamer.DeviceInfo?
+    let lenses = CameraLens.available
 
     let streamer: CameraStreamer
     private var lastTouch = Date()
@@ -19,6 +22,35 @@ final class CameraModel: ObservableObject {
         streamer = CameraStreamer(pairing: pairing)
         streamer.onState = { [weak self] state in self?.state = state }
         streamer.onStats = { [weak self] stats in self?.stats = stats }
+        streamer.onDeviceInfo = { [weak self] info in self?.info = info }
+        streamer.onSettingsChanged = { [weak self] settings in self?.settings = settings }
+    }
+
+    /// Zmiana ustawienia z interfejsu: od razu w widoku, a aparat dostaje ją w tle.
+    func change(_ change: @escaping (inout CameraSettings) -> Void) {
+        touched()
+        change(&settings)
+        streamer.update(change)
+    }
+
+    func selectLens(_ lens: CameraLens) {
+        guard lens != settings.lens else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        change { $0.lens = lens; $0.zoom = 1 }
+    }
+
+    func setZoom(_ zoom: Double) {
+        let maxZoom = info?.maxZoom ?? 5
+        let clamped = min(max(zoom, 1), maxZoom)
+        guard abs(clamped - settings.zoom) > 0.01 else { return }
+        change { $0.zoom = clamped }
+    }
+
+    func focus(at point: CGPoint) {
+        touched()
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        settings.locked = false
+        streamer.focus(at: point)
     }
 
     func appear() {
@@ -86,28 +118,28 @@ struct CameraView: View {
             Color.black.ignoresSafeArea()
 
             if !model.dimmed {
-                CameraPreview(session: model.streamer.session)
+                CameraPreview(session: model.streamer.session,
+                              zoom: model.settings.zoom,
+                              onFocus: { model.focus(at: $0) },
+                              onZoom: { model.setZoom($0) })
                     .ignoresSafeArea()
                     .opacity(model.state == .live ? 1 : 0)
 
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
+                    StatusPill(state: model.state, stats: model.stats)
+                        .padding(.top, 8)
                     Spacer()
                     if model.state != .live { WaitingInfo(state: model.state) }
                     Spacer()
-                    StatusPill(state: model.state, stats: model.stats)
-                    Text("Połóż telefon poziomo – obraz w Tandem Camera jest panoramiczny (16:9).")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
+                    CameraControls(model: model)
                 }
-                .padding(.bottom, 24)
+                .padding(.bottom, 16)
             } else {
                 DimmedView(state: model.state)
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { model.touched() }
+        .simultaneousGesture(TapGesture().onEnded { model.touched() })
         .navigationTitle("Kamera")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(model.dimmed ? .hidden : .visible, for: .navigationBar)
@@ -240,21 +272,231 @@ private struct DimmedView: View {
 }
 
 /// Podgląd z aparatu (warstwa AVFoundation – rysuje GPU, bez kopiowania klatek).
+/// Stuknięcie = ostrość i ekspozycja w tym miejscu, szczypanie = zoom.
 private struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    let zoom: Double
+    let onFocus: (CGPoint) -> Void
+    let onZoom: (Double) -> Void
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     }
 
+    final class Coordinator: NSObject {
+        var parent: CameraPreview
+        private var pinchStartZoom = 1.0
+        private let focusRing = UIView()
+
+        init(parent: CameraPreview) {
+            self.parent = parent
+            super.init()
+            focusRing.frame = CGRect(x: 0, y: 0, width: 72, height: 72)
+            focusRing.layer.borderColor = UIColor.systemYellow.cgColor
+            focusRing.layer.borderWidth = 1.5
+            focusRing.layer.cornerRadius = 8
+            focusRing.alpha = 0
+            focusRing.isUserInteractionEnabled = false
+        }
+
+        @objc func tapped(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view as? PreviewView else { return }
+            let point = gesture.location(in: view)
+            parent.onFocus(view.previewLayer.captureDevicePointConverted(fromLayerPoint: point))
+
+            if focusRing.superview == nil { view.addSubview(focusRing) }
+            focusRing.center = point
+            focusRing.transform = CGAffineTransform(scaleX: 1.4, y: 1.4)
+            focusRing.alpha = 1
+            UIView.animate(withDuration: 0.25) { self.focusRing.transform = .identity }
+            UIView.animate(withDuration: 0.4, delay: 1.2, options: []) { self.focusRing.alpha = 0 }
+        }
+
+        @objc func pinched(_ gesture: UIPinchGestureRecognizer) {
+            switch gesture.state {
+            case .began: pinchStartZoom = parent.zoom
+            case .changed: parent.onZoom(pinchStartZoom * Double(gesture.scale))
+            default: break
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspect
         view.backgroundColor = .black
+        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator,
+                                                         action: #selector(Coordinator.tapped(_:))))
+        view.addGestureRecognizer(UIPinchGestureRecognizer(target: context.coordinator,
+                                                           action: #selector(Coordinator.pinched(_:))))
         return view
     }
 
-    func updateUIView(_ uiView: PreviewView, context: Context) {}
+    func updateUIView(_ uiView: PreviewView, context: Context) {
+        context.coordinator.parent = self
+    }
+}
+
+// MARK: - Sterowanie kamerą
+
+private struct CameraControls: View {
+    @ObservedObject var model: CameraModel
+    @State private var panel: Panel?
+
+    enum Panel { case exposure, torch }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if let panel {
+                SliderPanel(panel: panel, model: model)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            LensPicker(model: model)
+
+            HStack(spacing: 14) {
+                RoundButton(icon: model.settings.locked ? "lock.fill" : "lock.open.fill",
+                            active: model.settings.locked,
+                            label: "Blokada") {
+                    model.change { $0.locked.toggle() }
+                }
+                RoundButton(icon: "sun.max.fill",
+                            active: panel == .exposure || abs(model.settings.exposureBias) > 0.05,
+                            label: "Jasność") {
+                    toggle(.exposure)
+                }
+                if model.info?.hasTorch ?? (model.settings.lens != .front) {
+                    RoundButton(icon: model.settings.torch > 0.01 ? "flashlight.on.fill" : "flashlight.off.fill",
+                                active: panel == .torch || model.settings.torch > 0.01,
+                                label: "Światło") {
+                        toggle(.torch)
+                    }
+                }
+                RoundButton(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right",
+                            active: model.settings.mirrored,
+                            label: "Lustro") {
+                    model.change { $0.mirrored.toggle() }
+                }
+                RoundButton(icon: "hand.raised.fill",
+                            active: model.settings.stabilization,
+                            label: "Stabiliz.") {
+                    model.change { $0.stabilization.toggle() }
+                }
+                RoundButton(icon: "wand.and.stars", active: false, label: "Efekty") {
+                    model.touched()
+                    model.streamer.showSystemEffects()
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: panel)
+    }
+
+    private func toggle(_ value: Panel) {
+        model.touched()
+        panel = panel == value ? nil : value
+    }
+}
+
+/// Wybór obiektywu jak w aplikacji Aparat: 0,5× · 1× · 3× · Przód.
+private struct LensPicker: View {
+    @ObservedObject var model: CameraModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(model.lenses) { lens in
+                let selected = model.settings.lens == lens
+                Button {
+                    model.selectLens(lens)
+                } label: {
+                    Text(selected && model.settings.zoom > 1.05 ? zoomLabel(lens) : lens.label)
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(selected ? Color.yellow : .white)
+                        .frame(minWidth: 44, minHeight: 36)
+                        .padding(.horizontal, 4)
+                        .background(Circle().fill(.black.opacity(selected ? 0.55 : 0.3))
+                            .frame(width: selected ? 42 : 34, height: selected ? 42 : 34))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .background(.ultraThinMaterial, in: Capsule())
+    }
+
+    private func zoomLabel(_ lens: CameraLens) -> String {
+        let base: Double
+        switch lens {
+        case .ultraWide: base = 0.5
+        case .tele: base = Double(lens.label.replacingOccurrences(of: "×", with: "")
+            .replacingOccurrences(of: ",", with: ".")) ?? 2
+        default: base = 1
+        }
+        return String(format: "%.1f×", base * model.settings.zoom).replacingOccurrences(of: ".", with: ",")
+    }
+}
+
+private struct RoundButton: View {
+    let icon: String
+    let active: Bool
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(active ? Color.black : .white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(active ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(Material.ultraThinMaterial)))
+                Text(label)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Suwak jasności (EV) albo mocy latarki.
+private struct SliderPanel: View {
+    let panel: CameraControls.Panel
+    @ObservedObject var model: CameraModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: panel == .exposure ? "sun.min" : "flashlight.off.fill")
+            switch panel {
+            case .exposure:
+                Slider(value: Binding(
+                    get: { model.settings.exposureBias },
+                    set: { value in model.change { $0.exposureBias = (value * 10).rounded() / 10 } }
+                ), in: max(model.info?.minBias ?? -2, -2)...min(model.info?.maxBias ?? 2, 2))
+                Text(String(format: "%+.1f", model.settings.exposureBias))
+                    .font(.footnote.monospacedDigit())
+                    .frame(width: 36)
+            case .torch:
+                Slider(value: Binding(
+                    get: { model.settings.torch },
+                    set: { value in model.change { $0.torch = value < 0.03 ? 0 : value } }
+                ), in: 0...1)
+                Text(model.settings.torch < 0.01 ? "wył." : "\(Int(model.settings.torch * 100))%")
+                    .font(.footnote.monospacedDigit())
+                    .frame(width: 36)
+            }
+            Image(systemName: panel == .exposure ? "sun.max.fill" : "flashlight.on.fill")
+        }
+        .foregroundStyle(.white)
+        .tint(.yellow)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: Capsule())
+    }
 }
