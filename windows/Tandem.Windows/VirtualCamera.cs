@@ -34,7 +34,11 @@ public sealed class VirtualCamera : IDisposable
     private IntPtr _library;
 
     /// <summary>Uchwyt załadowanej TandemCam.dll (dekoder H.264 dla CameraLink); 0 = brak kamery.</summary>
-    public IntPtr DecoderLibrary => State == CameraState.Ready ? _library : IntPtr.Zero;
+    public IntPtr DecoderLibrary =>
+        State == CameraState.Ready && NativeLibrary.TryGetExport(_library, "TandemCam_DecoderOpen", out _) ? _library : IntPtr.Zero;
+
+    /// <summary>Kamera działa, ale DLL jest stara (bez dekodera) – trzeba pobrać nową i uruchomić install.ps1.</summary>
+    public bool NeedsUpdate => State == CameraState.Ready && DecoderLibrary == IntPtr.Zero;
     private StopFn? _stop;
     private MemoryMappedFile? _mapping;
     private MemoryMappedViewAccessor? _view;

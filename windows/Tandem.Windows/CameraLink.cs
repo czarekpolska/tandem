@@ -40,7 +40,8 @@ public sealed class CameraLink
     {
         if (_camera.DecoderLibrary == IntPtr.Zero)
         {
-            await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Kamera nie jest zainstalowana na PC", cancel);
+            await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation,
+                _camera.NeedsUpdate ? "Zaktualizuj TandemCam.dll na PC" : "Kamera nie jest zainstalowana na PC", cancel);
             return;
         }
 
@@ -146,6 +147,13 @@ public sealed class CameraLink
         }
 
         private void DecodeLoop(CancellationToken cancel)
+        {
+            // Błąd dekodera nigdy nie może zamknąć całego Tandem – najwyżej rozłączamy telefon.
+            try { DecodeLoopCore(cancel); }
+            catch { Abort(); }
+        }
+
+        private void DecodeLoopCore(CancellationToken cancel)
         {
             var lib = _camera.DecoderLibrary;
             var open = Marshal.GetDelegateForFunctionPointer<OpenFn>(NativeLibrary.GetExport(lib, "TandemCam_DecoderOpen"));
