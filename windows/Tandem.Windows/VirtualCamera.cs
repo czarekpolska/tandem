@@ -27,6 +27,13 @@ public sealed class VirtualCamera : IDisposable
     private const int OffConsumerTick = 16, OffProducerTick = 24, OffFrameSeq = 32, OffReadySlot = 36;
     private const int OffVersion = 4, OffConsumerWidth = 40, OffConsumerHeight = 44, OffConsumerFps = 48;
 
+    // Zegar wspólny z TandemCam.dll (GetTickCount64 – liczy też czas uśpienia komputera).
+    // NIE Environment.TickCount64: w .NET 11 pomija czas uśpienia, więc po pierwszym uśpieniu PC
+    // rozjeżdża się z zegarem DLL i ta uznaje każdą klatkę za nieaktualną (czarny obraz w Discordzie).
+    [DllImport("kernel32.dll")]
+    private static extern ulong GetTickCount64();
+    private static long SystemTick() => (long)GetTickCount64();
+
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Unicode)]
     private delegate int StartFn(string friendlyName);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
@@ -103,7 +110,7 @@ public sealed class VirtualCamera : IDisposable
     /// <summary>Klatka z telefonu (NV12 1920×1080). Etap 2.</summary>
     public void WriteLiveFrame(ReadOnlySpan<byte> nv12)
     {
-        _lastLiveFrameTick = Environment.TickCount64;
+        _lastLiveFrameTick = SystemTick();
         WriteFrame(nv12);
     }
 
@@ -126,7 +133,7 @@ public sealed class VirtualCamera : IDisposable
             }
 
             long consumer = view.ReadInt64(OffConsumerTick);
-            bool inUse = consumer != 0 && Environment.TickCount64 - consumer < 2000;
+            bool inUse = consumer != 0 && SystemTick() - consumer < 2000;
             if (inUse != _inUse)
             {
                 _inUse = inUse;
@@ -134,7 +141,7 @@ public sealed class VirtualCamera : IDisposable
             }
 
             // Bez obrazu z telefonu: ekran zastępczy (odświeżany, żeby DLL nie uznała go za nieaktualny).
-            bool liveRecently = Environment.TickCount64 - _lastLiveFrameTick < 1000;
+            bool liveRecently = SystemTick() - _lastLiveFrameTick < 1000;
             if (inUse && !liveRecently && _placeholder is not null)
                 WriteFrame(_placeholder);
         }
@@ -183,7 +190,7 @@ public sealed class VirtualCamera : IDisposable
                 int target = ready ^ 1;
                 nv12[..FrameSize].CopyTo(new Span<byte>(basePtr + HeaderSize + (long)target * FrameSize, FrameSize));
                 Volatile.Write(ref *(int*)(basePtr + OffReadySlot), target);
-                Volatile.Write(ref *(long*)(basePtr + OffProducerTick), Environment.TickCount64);
+                Volatile.Write(ref *(long*)(basePtr + OffProducerTick), SystemTick());
                 Interlocked.Increment(ref *(int*)(basePtr + OffFrameSeq));
             }
             finally
