@@ -26,6 +26,18 @@ struct ClipboardItem: Decodable {
     let text: String
     /// "pc" - skopiowane na komputerze, "phone" - przysłane wcześniej z telefonu.
     let source: String
+    /// "text" albo "image" (starsza wersja na PC nie wysyła – wtedy tekst).
+    let kind: String
+
+    private enum CodingKeys: String, CodingKey { case id, text, source, kind }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        source = try c.decodeIfPresent(String.self, forKey: .source) ?? "pc"
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "text"
+    }
 }
 
 /// Rozmowa z aplikacją Tandem na Windowsie przez HTTP w sieci lokalnej.
@@ -95,12 +107,4 @@ enum PCClient {
         return (r.ip, try JSONDecoder().decode(ClipboardItem.self, from: r.data))
     }
 
-    /// Wysyła tekst do schowka PC. Zwraca adres, który zadziałał.
-    @discardableResult
-    static func sendClipboard(_ pairing: Pairing, text: String) async throws -> String {
-        let body = try JSONEncoder().encode(["text": text])
-        let r = try await request(pairing, method: "POST", path: "/api/clipboard", body: body)
-        guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
-        return r.ip
-    }
 }

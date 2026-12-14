@@ -43,6 +43,7 @@ final class PairingStore: ObservableObject {
 
     init() {
         pairing = Pairing.loadSaved()
+        ActivityStore.shared.store = self
     }
 
     var isConnected: Bool {
@@ -67,6 +68,7 @@ final class PairingStore: ObservableObject {
     }
 
     func unpair() {
+        ActivityStore.shared.clearCache()
         pairing = nil
         status = .idle
         inbox = []
@@ -86,8 +88,11 @@ final class PairingStore: ObservableObject {
             status = .failed(error.localizedDescription)
             return
         }
+        // Najpierw to, co skopiowano na iPhonie (żeby nie zginęło), potem nowości z PC.
+        await ActivityStore.shared.captureOnActivate()
         await fetchClipboard(automatic: true)
         await refreshInbox()
+        await ActivityStore.shared.refresh()
     }
 
     // MARK: - Schowek
@@ -109,17 +114,25 @@ final class PairingStore: ObservableObject {
             }
 
             let lastApplied = UserDefaults.standard.string(forKey: lastAppliedKey)
-            if automatic && (item.id == lastApplied || item.source == "phone") {
+            let autoCopy = UserDefaults.standard.bool(forKey: AppSettings.autoCopyFromPC)
+            if automatic && (item.id == lastApplied || item.source == "phone" || !autoCopy) {
                 // Nic nowego albo to tekst, który sami wysłaliśmy z telefonu.
                 UserDefaults.standard.set(item.id, forKey: lastAppliedKey)
                 return
             }
 
-            UIPasteboard.general.string = item.text
+            if item.kind == "image" {
+                guard let data = try? await PCClient.clipboardImage(current, id: item.id),
+                      let image = UIImage(data: data) else { return }
+                UIPasteboard.general.image = image
+            } else {
+                UIPasteboard.general.string = item.text
+            }
+            ActivityStore.shared.notePasteboardWritten()
             UserDefaults.standard.set(item.id, forKey: lastAppliedKey)
             lastClipboardText = item.text
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            show("arrow.down.doc.on.clipboard", "Skopiowano z PC: \(preview(item.text))")
+            show("arrow.down.doc.on.clipboard", item.kind == "image" ? "Obraz z PC jest w schowku" : "Skopiowano z PC: \(preview(item.text))")
         } catch {
             if !automatic { showError(error) }
         }
@@ -136,8 +149,9 @@ final class PairingStore: ObservableObject {
         defer { clipboardBusy = false }
 
         do {
-            let ip = try await PCClient.sendClipboard(current, text: text)
+            let (ip, _) = try await PCClient.sendClipboard(current, text: text, force: true)
             remember(ip: ip)
+            ActivityStore.shared.notePasteboardWritten()
             lastClipboardText = text
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             show("arrow.up.doc.on.clipboard", "Wysłano na PC: \(preview(text))")

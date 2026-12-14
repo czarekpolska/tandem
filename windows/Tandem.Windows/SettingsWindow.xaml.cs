@@ -107,6 +107,13 @@ public partial class SettingsWindow : Window
         HomeHeicBox.IsChecked = FilesHeicBox.IsChecked = _config.ConvertHeic;
         HomeClipboardBox.IsChecked = ClipboardBox.IsChecked = _config.ShareClipboard;
         HomeAutoStartBox.IsChecked = AutoStartBox.IsChecked = _config.AutoStart;
+        AutoApplyBox.IsChecked = _config.AutoApplyPhoneClipboard;
+        (_config.LivePhotoMode switch
+        {
+            LiveModes.Separate => LiveSeparate,
+            LiveModes.Still => LiveStill,
+            _ => LiveMotion,
+        }).IsChecked = true;
 
         _loading = false;
     }
@@ -241,6 +248,20 @@ public partial class SettingsWindow : Window
         Refresh();
     }
 
+    private void AutoApply_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.AutoApplyPhoneClipboard = AutoApplyBox.IsChecked == true;
+        _config.Save();
+    }
+
+    private void LiveMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton { Tag: string mode }) return;
+        _config.LivePhotoMode = mode;
+        _config.Save();
+    }
+
     private void AutoStart_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -272,8 +293,40 @@ public partial class SettingsWindow : Window
 
     private void CopyClip_Click(object sender, RoutedEventArgs e)
     {
-        ClipboardService.Copy(EntryOf(sender).Text);
+        var entry = EntryOf(sender);
+        if (entry.ImagePath is { } path)
+        {
+            if (App.Current.Clipboard?.CopyImage(path) != true)
+            {
+                ShowToast("Tego obrazu już nie ma");
+                return;
+            }
+        }
+        else ClipboardService.Copy(entry.Text);
         ShowToast("Skopiowano do schowka");
+    }
+
+    /// <summary>Wymusza wpis w schowku iPhone'a (gdy Tandem jest otwarty na telefonie).</summary>
+    private async void SendClip_Click(object sender, RoutedEventArgs e)
+    {
+        var entry = EntryOf(sender);
+        var link = App.Current.PhoneLink;
+        if (!link.Connected)
+        {
+            ShowToast("Otwórz Tandem na iPhonie");
+            return;
+        }
+        try
+        {
+            var args = new System.Text.Json.Nodes.JsonObject { ["entryId"] = entry.Id, ["kind"] = entry.Kind };
+            if (!entry.IsImage) args["text"] = entry.Text;
+            await link.RequestAsync("clipboard.set", args, TimeSpan.FromSeconds(20));
+            ShowToast("Jest w schowku iPhone'a");
+        }
+        catch (PhoneLinkException ex)
+        {
+            ShowToast(ex.Code == "unknown" ? "Zaktualizuj Tandem na iPhonie" : ex.Message);
+        }
     }
 
     private void PinClip_Click(object sender, RoutedEventArgs e) => App.Current.ClipboardHistory.TogglePin(EntryOf(sender).Id);
@@ -284,10 +337,35 @@ public partial class SettingsWindow : Window
     {
         public ClipboardEntry Entry { get; } = entry;
         /// <summary>Do 400 znaków i bez pustych linii – wiersz ma max 3 linie.</summary>
-        public string Text { get; } = Shorten(entry.Text);
+        public string Text { get; } = entry.IsImage ? "" : Shorten(entry.Text);
+        public Visibility TextVisibility => Entry.IsImage ? Visibility.Collapsed : Visibility.Visible;
+        public Visibility ImageVisibility => Entry.IsImage ? Visibility.Visible : Visibility.Collapsed;
+        /// <summary>Podgląd obrazu (zmniejszony przy wczytaniu – historia może mieć wiele zrzutów ekranu).</summary>
+        public ImageSource? Image { get; } = entry.ImagePath is { } p ? LoadPreview(p) : null;
         public string SourceGlyph => Entry.Source == "phone" ? "\uE8EA" : "\uE7F8"; // telefon / laptop
         public string Detail => (Entry.Source == "phone" ? "Z iPhone'a" : Entry.OnPhone ? "Z komputera · iPhone pobrał" : "Z komputera")
-                                + " · " + When(Entry.At);
+                                + (Entry.IsImage ? " · obraz" : "") + " · " + When(Entry.At);
+
+        private static ImageSource? LoadPreview(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return null;
+                var image = new System.Windows.Media.Imaging.BitmapImage();
+                image.BeginInit();
+                image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                image.DecodePixelHeight = 240;
+                image.UriSource = new Uri(path);
+                image.EndInit();
+                image.Freeze();
+                return image;
+            }
+            catch (Exception ex) when (ex is NotSupportedException or IOException or ArgumentException
+                                           or System.Runtime.InteropServices.COMException)
+            {
+                return null;
+            }
+        }
         public string PinGlyph => Entry.Pinned ? "\uE841" : "\uE718";
         public string PinTip => Entry.Pinned ? "Odepnij" : "Przypnij (nie znika przy czyszczeniu)";
         public Brush PinBrush => (Brush)owner.FindResource(Entry.Pinned ? "AccentTextBrush" : "InkBrush");

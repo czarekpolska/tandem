@@ -178,7 +178,7 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                    <Border Style="{StaticResource GroupCard}">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
                             <CheckBox x:Name="FilesHeicBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
@@ -186,6 +186,26 @@
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Zamieniaj zdjęcia HEIC na JPG" Style="{StaticResource RowTitle}" />
                                 <TextBlock Text="JPG otworzy każdy program. Oryginał HEIC jest usuwany po udanej konwersji." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE714;" />
+                            <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="LiveMotion" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Motion Photo" Tag="motion"
+                                                 Checked="LiveMode_Checked" ToolTip="Jeden plik: zdjęcie z doklejonym filmem" />
+                                    <RadioButton x:Name="LiveSeparate" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Osobno" Tag="separate"
+                                                 Checked="LiveMode_Checked" ToolTip="Zdjęcie i film jako dwa pliki" />
+                                    <RadioButton x:Name="LiveStill" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Zdjęcie" Tag="still"
+                                                 Checked="LiveMode_Checked" ToolTip="Samo zdjęcie, bez ruchu" />
+                                </StackPanel>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Live Photo z galerii iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Motion Photo – zdjęcie z doklejonym filmem, jak we Flicku (Galeria Windows i Android odtwarzają ruch). Zdjęcie zostaje w HEIC, bez utraty jakości."
+                                           Style="{StaticResource RowDesc}" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -484,12 +504,24 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                    <Border Style="{StaticResource GroupCard}">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
+                            <CheckBox x:Name="AutoApplyBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="AutoApply_Changed" Unchecked="AutoApply_Changed" />
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Z iPhone'a na komputer" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="W Tandem na iPhonie stuknij „Wklej” albo ustaw skrót „Wyślij na PC” pod stuknięcie w tył telefonu. Linki otworzysz z powiadomienia."
+                                <TextBlock Text="Automatycznie wklejaj schowek z iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="To, co iPhone przyśle, od razu trafia do schowka komputera. Wyłączone – tylko do historii poniżej (na iPhonie możesz wtedy wymusić „Wklej na PC”)."
+                                           Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Teksty i obrazy w obie strony" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Tandem na iPhonie sam czyta schowek telefonu, gdy go otworzysz, i dokłada go do wspólnej historii. Linki z iPhone'a otworzysz z powiadomienia."
                                            Style="{StaticResource RowDesc}" />
                             </StackPanel>
                         </DockPanel>
@@ -503,7 +535,7 @@
                     <Border Style="{StaticResource Card}" Padding="8">
                         <StackPanel>
                             <TextBlock x:Name="ClipsEmpty" Style="{StaticResource Caption}" Margin="8"
-                                       Text="Tu pojawią się teksty wysłane z iPhone'a i skopiowane na komputerze (gdy udostępnianie schowka jest włączone)." />
+                                       Text="Tu pojawią się teksty i obrazy z iPhone'a i skopiowane na komputerze (gdy udostępnianie schowka jest włączone)." />
                             <ItemsControl x:Name="ClipsList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -513,14 +545,20 @@
                                                 <TextBlock Style="{StaticResource Icon}" Text="{Binding SourceGlyph}" FontSize="20" Width="20"
                                                            VerticalAlignment="Top" Margin="4,2,16,0" Foreground="{DynamicResource InkMutedBrush}" />
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource IconButton}" Content="&#xE8EA;" ToolTip="Wyślij do schowka iPhone'a" Click="SendClip_Click" Tag="{Binding}" />
                                                     <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Kopiuj" Click="CopyClip_Click" Tag="{Binding}" />
                                                     <Button Style="{StaticResource IconButton}" Content="{Binding PinGlyph}" ToolTip="{Binding PinTip}"
                                                             Click="PinClip_Click" Tag="{Binding}" Foreground="{Binding PinBrush}" />
                                                     <Button Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Usuń" Click="RemoveClip_Click" Tag="{Binding}" />
                                                 </StackPanel>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="60" />
-                                                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" Margin="0,2,0,0" />
+                                                    <Border Visibility="{Binding ImageVisibility}" HorizontalAlignment="Left" CornerRadius="4" ClipToBounds="True"
+                                                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" MaxWidth="320">
+                                                        <Image Source="{Binding Image}" MaxHeight="120" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="60"
+                                                               Visibility="{Binding TextVisibility}" />
+                                                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" Margin="0,4,0,0" />
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>

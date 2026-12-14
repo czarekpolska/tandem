@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -13,59 +15,98 @@ using System.Windows.Media.Imaging;
 namespace Tandem;
 
 /// <summary>
-/// Galeria iPhone'a: siatka miniatur wczytywana porcjami przez <see cref="PhoneLink"/>.
-/// Klik = zaznacz, podwójny klik = pobierz i otwórz. Oryginały telefon wysyła zwykłym /api/files,
-/// więc trafiają do folderu odbioru i do historii plików.
+/// Galeria iPhone'a: zdjęcia z nagłówkami miesięcy, albumy, filtr (Live, filmy…), sortowanie.
+/// Klik = zaznacz, podwójny klik = pobierz i otwórz, przeciągnięcie = pliki na pulpit / do innej aplikacji.
+/// Live Photo PC zamienia wg ustawienia (domyślnie w Motion Photo, jak Flick). Pliki upuszczone na okno
+/// (albo „Dodaj do Zdjęć…”) trafiają do aplikacji Zdjęcia na iPhonie – Motion Photo jako Live Photo.
 /// </summary>
 public partial class GalleryPage : UserControl
 {
     private const int PageSize = 120;
     private const int ThumbPixels = 224; // 112 px × 2 (ekrany HiDPI)
+    private const int CoverPixels = 328;
+    /// <summary>Zaznaczone zdjęcia pobierają się w tle do pamięci podręcznej (szybkie przeciąganie) – do tylu sztuk.</summary>
+    private const int PrefetchLimit = 12;
 
     private readonly ObservableCollection<AssetTile> _tiles = [];
     private readonly HashSet<string> _known = [];
+    private readonly ListCollectionView _view;
     private string _filter = "all";
+    private string _sort = "newest";
+    private string _mode = "photos";
+    private PhoneAlbum? _album;
+    private List<AlbumTile> _albums = [];
+    private bool _albumsLoaded;
     private int _total = -1;
     private bool _loading;
-    private bool _downloading;
+    private bool _busy;
     private int _generation; // zmiana filtra/odświeżenie unieważnia wczytywanie w toku
     private string? _lastFolder;
     private string? _lastError;
 
+    // Przeciąganie
+    private Point _dragStart;
+    private AssetTile? _pressed;
+    private bool _dragging;
+    private bool _dragHandled;
+
+    /// <summary>Id zasobu → gotowe pliki w pamięci podręcznej (do przeciągania).</summary>
+    private readonly Dictionary<string, List<string>> _cache = [];
+    private readonly SemaphoreSlim _exportLock = new(1, 1);
+
     public GalleryPage()
     {
         InitializeComponent();
-        AssetsList.ItemsSource = _tiles;
+        _view = new ListCollectionView(_tiles);
+        _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(AssetTile.Month)));
+        AssetsList.ItemsSource = _view;
         UpdateChrome();
+        CleanCache();
     }
 
     private static PhoneLink? Link => (Application.Current as App)?.PhoneLink;
+    private SettingsWindow? Owner => Window.GetWindow(this) as SettingsWindow;
 
     /// <summary>Strona pokazana w oknie: wczytaj, jeśli jeszcze pusto.</summary>
     public void Activate()
     {
-        if (_total < 0 && !_loading) _ = LoadMoreAsync();
+        if (_mode == "albums" && _album is null)
+        {
+            if (!_albumsLoaded && !_loading) _ = LoadAlbumsAsync();
+            else UpdateChrome();
+        }
+        else if (_total < 0 && !_loading) _ = LoadMoreAsync();
         else UpdateChrome();
     }
 
     /// <summary>Telefon podłączył się albo rozłączył.</summary>
     public void OnConnectionChanged()
     {
-        if (Link?.Connected == true && IsVisible && (_total < 0 || _lastError is not null)) Reload();
+        bool connected = Link?.Connected == true;
+        if (connected && IsVisible && _lastError is not null) Reload();
+        else if (connected && IsVisible && (_mode == "albums" && _album is null ? !_albumsLoaded : _total < 0)) Reload();
         else UpdateChrome();
     }
 
     private void Reload()
     {
         _generation++;
+        _loading = false;
+        _lastError = null;
+        if (_mode == "albums" && _album is null)
+        {
+            _albumsLoaded = false;
+            _ = LoadAlbumsAsync();
+            return;
+        }
         _tiles.Clear();
         _known.Clear();
         _total = -1;
-        _loading = false;
-        _lastError = null;
         GridScroll.ScrollToTop();
         _ = LoadMoreAsync();
     }
+
+    // ---------------------------------------------------------------- wczytywanie
 
     private async Task LoadMoreAsync()
     {
@@ -83,7 +124,11 @@ public partial class GalleryPage : UserControl
         UpdateChrome();
         try
         {
-            var args = new JsonObject { ["offset"] = _tiles.Count, ["limit"] = PageSize, ["filter"] = _filter };
+            var args = new JsonObject
+            {
+                ["offset"] = _tiles.Count, ["limit"] = PageSize, ["filter"] = _filter, ["sort"] = _sort,
+            };
+            if (_album is not null) args["album"] = _album.Id;
             var result = await link.RequestAsync("photos.list", args);
             if (generation != _generation) return;
             var page = result.Deserialize<PhoneAssetPage>(PhoneCameraState.Json) ?? new PhoneAssetPage();
@@ -98,7 +143,8 @@ public partial class GalleryPage : UserControl
                 _tiles.Add(tile);
                 added.Add(tile);
             }
-            if (added.Count > 0) _ = LoadThumbsAsync(added, generation);
+            if (added.Count > 0) _ = LoadThumbsAsync(added.Select(t => (t.Asset.Id, (Action<ImageSource>)(img => t.Thumb = img))).ToList(),
+                ThumbPixels, generation);
         }
         catch (PhoneLinkException ex)
         {
@@ -116,27 +162,64 @@ public partial class GalleryPage : UserControl
         }
     }
 
-    private async Task LoadThumbsAsync(List<AssetTile> tiles, int generation)
+    private async Task LoadAlbumsAsync()
+    {
+        var link = Link;
+        if (_loading || link is null) return;
+        if (!link.Connected)
+        {
+            UpdateChrome();
+            return;
+        }
+        _loading = true;
+        int generation = _generation;
+        UpdateChrome();
+        try
+        {
+            var result = await link.RequestAsync("photos.albums", timeout: TimeSpan.FromSeconds(60));
+            if (generation != _generation) return;
+            var list = result.Deserialize<PhoneAlbumList>(PhoneCameraState.Json) ?? new PhoneAlbumList();
+            _albums = list.Items.Select(a => new AlbumTile(a)).ToList();
+            AlbumsList.ItemsSource = _albums;
+            _albumsLoaded = true;
+            _lastError = null;
+            var covers = _albums.Where(a => a.Album.CoverId is not null)
+                .Select(a => (a.Album.CoverId!, (Action<ImageSource>)(img => a.Cover = img))).ToList();
+            _ = LoadThumbsAsync(covers, CoverPixels, generation);
+        }
+        catch (PhoneLinkException ex)
+        {
+            if (generation == _generation) _lastError = ex.Code;
+        }
+        finally
+        {
+            if (generation == _generation)
+            {
+                _loading = false;
+                UpdateChrome();
+            }
+        }
+    }
+
+    private async Task LoadThumbsAsync(List<(string Id, Action<ImageSource> Set)> targets, int size, int generation)
     {
         var link = Link;
         if (link is null) return;
         // Po 40 – pierwsze miniatury pojawiają się szybko, a telefon nie dławi się jednym wielkim zleceniem.
-        for (int start = 0; start < tiles.Count; start += 40)
+        for (int start = 0; start < targets.Count; start += 40)
         {
             if (generation != _generation) return;
-            var chunk = tiles.Skip(start).Take(40).ToList();
-            var ids = new JsonArray(chunk.Select(t => (JsonNode)t.Asset.Id).ToArray());
+            var chunk = targets.Skip(start).Take(40).ToList();
+            var ids = new JsonArray(chunk.Select(t => (JsonNode)t.Id).ToArray());
             try
             {
-                await link.RequestAsync("photos.thumbs", new JsonObject { ["ids"] = ids, ["size"] = ThumbPixels },
+                await link.RequestAsync("photos.thumbs", new JsonObject { ["ids"] = ids, ["size"] = size },
                     timeout: TimeSpan.FromSeconds(60),
                     onBinary: (index, jpeg) =>
                     {
-                        if (index < 0 || index >= chunk.Count) return;
-                        var image = Decode(jpeg);
-                        if (image is null) return;
-                        var tile = chunk[index];
-                        Dispatcher.BeginInvoke(() => tile.Thumb = image);
+                        if (index < 0 || index >= chunk.Count || Decode(jpeg) is not { } image) return;
+                        var set = chunk[index].Set;
+                        Dispatcher.BeginInvoke(() => set(image));
                     });
             }
             catch (PhoneLinkException)
@@ -166,12 +249,14 @@ public partial class GalleryPage : UserControl
 
     private void MaybeLoadMore()
     {
-        if (GridScroll.ScrollableHeight - GridScroll.VerticalOffset < 600) _ = LoadMoreAsync();
+        if (GridScroll.Visibility == Visibility.Visible && GridScroll.ScrollableHeight - GridScroll.VerticalOffset < 600) _ = LoadMoreAsync();
     }
 
     private void GridScroll_ScrollChanged(object sender, ScrollChangedEventArgs e) => MaybeLoadMore();
 
     // ---------------------------------------------------------------- wygląd
+
+    private bool ShowingAlbumList => _mode == "albums" && _album is null;
 
     private void UpdateChrome()
     {
@@ -179,22 +264,36 @@ public partial class GalleryPage : UserControl
         bool connected = link?.Connected == true;
         int selected = _tiles.Count(t => t.IsSelected);
 
-        if (_total > 0)
+        TitleText.Text = _album?.Name ?? (ShowingAlbumList ? "Albumy" : "Galeria");
+        BackButton.Visibility = _album is not null ? Visibility.Visible : Visibility.Collapsed;
+        FilterRow.Visibility = ShowingAlbumList ? Visibility.Collapsed : Visibility.Visible;
+        AlbumsScroll.Visibility = ShowingAlbumList ? Visibility.Visible : Visibility.Collapsed;
+        GridScroll.Visibility = ShowingAlbumList ? Visibility.Collapsed : Visibility.Visible;
+        SortText.Text = _sort == "newest" ? "Od najnowszych" : "Od najstarszych";
+
+        if (ShowingAlbumList)
+            CountText.Text = _albumsLoaded ? Count(_albums.Count, "album", "albumy", "albumów") + (connected ? "" : " · iPhone rozłączony")
+                : connected ? "Albumy z iPhone'a" : "iPhone niepołączony";
+        else if (_total > 0)
             CountText.Text = _filter switch
             {
                 "videos" => Count(_total, "film", "filmy", "filmów"),
                 "favorites" => Count(_total, "ulubiony", "ulubione", "ulubionych"),
+                "live" => Count(_total, "Live Photo", "Live Photo", "Live Photo"),
+                "photos" => Count(_total, "zdjęcie", "zdjęcia", "zdjęć"),
                 _ => Count(_total, "element", "elementy", "elementów"),
             } + (connected ? "" : " · iPhone rozłączony");
         else
             CountText.Text = connected ? "Zdjęcia i filmy z iPhone'a" : "iPhone niepołączony";
 
-        LoadingText.Visibility = _loading && _tiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LoadingText.Visibility = _loading && _tiles.Count > 0 && !ShowingAlbumList ? Visibility.Visible : Visibility.Collapsed;
+        ImportButton.IsEnabled = connected && !_busy;
 
         // Pusto: brak połączenia / brak zgody / brak zdjęć / wczytywanie.
         string? title = null, text = null, icon = "";
         bool button = true;
-        if (_tiles.Count == 0)
+        bool empty = ShowingAlbumList ? !_albumsLoaded || _albums.Count == 0 : _tiles.Count == 0;
+        if (empty)
         {
             if (!connected)
             {
@@ -210,10 +309,14 @@ public partial class GalleryPage : UserControl
             else if (_lastError == "photos-denied")
                 (title, text, icon) = ("Brak dostępu do zdjęć",
                     "Na iPhonie: Ustawienia → Tandem → Zdjęcia → „Pełny dostęp”. Potem kliknij „Spróbuj ponownie”.", "");
+            else if (_lastError == "unknown")
+                (title, text) = ("Zaktualizuj Tandem na iPhonie", "Albumy wymagają nowszej wersji aplikacji na telefonie.");
             else if (_lastError is not null)
                 (title, text) = ("Nie udało się wczytać galerii", "iPhone nie odpowiedział. Upewnij się, że Tandem jest otwarty na telefonie.");
-            else if (_total == 0)
-                (title, text) = (_filter == "all" ? "Galeria jest pusta" : "Nic tu nie ma", "Na iPhonie nie ma zdjęć w tym widoku.");
+            else if (ShowingAlbumList && _albumsLoaded)
+                (title, text) = ("Brak albumów", "Na iPhonie nie ma albumów.");
+            else if (!ShowingAlbumList && _total == 0)
+                (title, text) = (_filter == "all" && _album is null ? "Galeria jest pusta" : "Nic tu nie ma", "Na iPhonie nie ma zdjęć w tym widoku.");
         }
         EmptyState.Visibility = title is null ? Visibility.Collapsed : Visibility.Visible;
         if (title is not null)
@@ -225,11 +328,13 @@ public partial class GalleryPage : UserControl
         }
 
         // Pasek zaznaczenia
-        if (_downloading) return;
-        bool showBar = selected > 0 || _lastFolder is not null;
+        if (_busy) return;
+        bool showBar = !ShowingAlbumList && (selected > 0 || _lastFolder is not null);
         SelectionBar.Visibility = showBar ? Visibility.Visible : Visibility.Collapsed;
         DownloadButton.Visibility = selected > 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearSelectionButton.Visibility = selected > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SelectAllButton.Visibility = selected > 0 && selected < _tiles.Count ? Visibility.Visible : Visibility.Collapsed;
+        SelectionHint.Visibility = selected > 0 ? Visibility.Visible : Visibility.Collapsed;
         OpenFolderButton.Visibility = selected == 0 && _lastFolder is not null ? Visibility.Visible : Visibility.Collapsed;
         DownloadButton.IsEnabled = connected;
         if (selected > 0) SelectionText.Text = "Zaznaczono: " + selected;
@@ -239,10 +344,77 @@ public partial class GalleryPage : UserControl
     {
         int last = n % 10, lastTwo = n % 100;
         var word = n == 1 ? one : last is >= 2 and <= 4 && lastTwo is < 12 or > 14 ? few : many;
-        return $"{n:N0} {word}".Replace(' ', ' ');
+        return $"{n:N0} {word}".Replace(' ', ' ');
     }
 
-    // ---------------------------------------------------------------- interakcje
+    /// <summary>Pasek na czas pobierania/wysyłania: tekst + postęp, bez przycisków.</summary>
+    private void ShowBusy(string text)
+    {
+        _busy = true;
+        SelectionBar.Visibility = Visibility.Visible;
+        DownloadButton.Visibility = ClearSelectionButton.Visibility = SelectAllButton.Visibility =
+            OpenFolderButton.Visibility = SelectionHint.Visibility = Visibility.Collapsed;
+        DownloadProgress.Visibility = Visibility.Visible;
+        DownloadProgress.Value = 0;
+        SelectionText.Text = text;
+        ImportButton.IsEnabled = false;
+    }
+
+    private void EndBusy(string? message)
+    {
+        _busy = false;
+        DownloadProgress.Visibility = Visibility.Collapsed;
+        UpdateChrome();
+        if (message is not null && _tiles.All(t => !t.IsSelected))
+        {
+            SelectionBar.Visibility = Visibility.Visible;
+            SelectionText.Text = message;
+        }
+    }
+
+    // ---------------------------------------------------------------- nawigacja
+
+    private void View_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized || sender is not RadioButton { Tag: string tag } || tag == _mode) return;
+        _mode = tag;
+        if (_album is not null)
+        {
+            _album = null;
+            ResetPhotos();
+        }
+        if (_mode == "albums") { if (!_albumsLoaded) _ = LoadAlbumsAsync(); else UpdateChrome(); }
+        else if (_total < 0) _ = LoadMoreAsync();
+        else UpdateChrome();
+    }
+
+    private void Album_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: AlbumTile album }) return;
+        _album = album.Album;
+        ResetPhotos();
+        _ = LoadMoreAsync();
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e)
+    {
+        _album = null;
+        ResetPhotos();
+        UpdateChrome();
+    }
+
+    /// <summary>Czyści siatkę (np. przejście do albumu) – kolejne wczytanie zacznie od początku.</summary>
+    private void ResetPhotos()
+    {
+        _generation++;
+        _loading = false;
+        _lastError = null;
+        _tiles.Clear();
+        _known.Clear();
+        _total = -1;
+        _lastFolder = null;
+        GridScroll.ScrollToTop();
+    }
 
     private void Filter_Checked(object sender, RoutedEventArgs e)
     {
@@ -251,27 +423,134 @@ public partial class GalleryPage : UserControl
         Reload();
     }
 
+    private void Sort_Click(object sender, RoutedEventArgs e)
+    {
+        _sort = _sort == "newest" ? "oldest" : "newest";
+        Reload();
+    }
+
     private void Refresh_Click(object sender, RoutedEventArgs e) => Reload();
+
+    // ---------------------------------------------------------------- zaznaczanie i przeciąganie
 
     private void Tile_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: AssetTile tile }) return;
+        e.Handled = true;
         if (e.ClickCount == 2)
         {
+            _pressed = null;
             _ = DownloadAsync([tile], openSingle: true);
+            return;
         }
-        else
+        _pressed = tile;
+        _dragHandled = false;
+        _dragStart = e.GetPosition(this);
+    }
+
+    private void Tile_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pressed is null || _dragHandled || sender is not FrameworkElement { Tag: AssetTile tile } || tile != _pressed) return;
+        _pressed = null;
+        tile.IsSelected = !tile.IsSelected;
+        _lastFolder = null;
+        UpdateChrome();
+        if (tile.IsSelected) _ = PrefetchAsync();
+    }
+
+    private void Grid_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressed is null || _dragHandled || e.LeftButton != MouseButtonState.Pressed) return;
+        var delta = e.GetPosition(this) - _dragStart;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance * 2
+            && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance * 2) return;
+        _dragHandled = true;
+        var pressed = _pressed;
+        _pressed = null;
+        if (!pressed.IsSelected)
         {
-            tile.IsSelected = !tile.IsSelected;
-            _lastFolder = null;
+            pressed.IsSelected = true;
             UpdateChrome();
         }
-        e.Handled = true;
+        _ = DragOutAsync(_tiles.Where(t => t.IsSelected).ToList());
+    }
+
+    /// <summary>Zaznaczone (do kilkunastu) pobierają się w tle, żeby przeciągnięcie ruszyło od razu.</summary>
+    private async Task PrefetchAsync()
+    {
+        await Task.Delay(350); // seria kliknięć – jedno zlecenie
+        var wanted = _tiles.Where(t => t.IsSelected && !_cache.ContainsKey(t.Asset.Id)).Take(PrefetchLimit).ToList();
+        if (wanted.Count == 0 || _busy || _tiles.Count(t => t.IsSelected) > PrefetchLimit) return;
+        try { await EnsureCachedAsync(wanted, null); }
+        catch (PhoneLinkException) { /* przy przeciąganiu spróbujemy jeszcze raz */ }
+    }
+
+    private async Task DragOutAsync(List<AssetTile> tiles)
+    {
+        if (tiles.Count == 0 || _busy) return;
+        List<string> files;
+        bool waited = tiles.Any(t => !_cache.ContainsKey(t.Asset.Id) || !_cache[t.Asset.Id].All(File.Exists));
+        if (waited)
+        {
+            ShowBusy(tiles.Count == 1 ? "Przygotowuję plik do przeciągnięcia…" : $"Przygotowuję {tiles.Count} pliki do przeciągnięcia…");
+            Mouse.OverrideCursor = Cursors.AppStarting;
+            try
+            {
+                files = await EnsureCachedAsync(tiles, (done, total) => DownloadProgress.Value = total > 0 ? (double)done / total : 0);
+            }
+            catch (PhoneLinkException ex)
+            {
+                Mouse.OverrideCursor = null;
+                EndBusy(ex.Message);
+                return;
+            }
+            Mouse.OverrideCursor = null;
+            EndBusy(null);
+        }
+        else files = tiles.SelectMany(t => _cache[t.Asset.Id]).ToList();
+
+        files = files.Where(File.Exists).ToList();
+        if (files.Count == 0) return;
+        if (Mouse.LeftButton != MouseButtonState.Pressed)
+        {
+            // Przycisk puszczony w trakcie pobierania – pliki są gotowe, następne przeciągnięcie ruszy od razu.
+            Owner?.ShowToast("Gotowe – przeciągnij jeszcze raz");
+            return;
+        }
+        var data = new DataObject(DataFormats.FileDrop, files.ToArray());
+        _dragging = true;
+        try { DragDrop.DoDragDrop(this, data, DragDropEffects.Copy); }
+        finally { _dragging = false; }
+    }
+
+    /// <summary>Pobiera brakujące zasoby do pamięci podręcznej; zwraca pliki wszystkich podanych (w kolejności).</summary>
+    private async Task<List<string>> EnsureCachedAsync(List<AssetTile> tiles, Action<int, int>? progress)
+    {
+        await _exportLock.WaitAsync();
+        try
+        {
+            var missing = tiles.Where(t => !_cache.TryGetValue(t.Asset.Id, out var f) || !f.All(File.Exists)).ToList();
+            if (missing.Count > 0)
+            {
+                var result = await ExportAsync(missing, toCache: true, progress);
+                foreach (var (id, paths) in result.ById) _cache[id] = paths;
+                // Stara wersja na iPhonie nie mówi, który plik jest czyj – wtedy wszystkie trafiają do pierwszego.
+                if (result.ById.Count == 0 && result.All.Count > 0) _cache[missing[0].Asset.Id] = result.All;
+            }
+            return tiles.SelectMany(t => _cache.TryGetValue(t.Asset.Id, out var f) ? f : []).Distinct().ToList();
+        }
+        finally { _exportLock.Release(); }
     }
 
     private void ClearSelection_Click(object sender, RoutedEventArgs e)
     {
         foreach (var t in _tiles) t.IsSelected = false;
+        UpdateChrome();
+    }
+
+    private void SelectAll_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var t in _tiles) t.IsSelected = true;
         UpdateChrome();
     }
 
@@ -283,66 +562,230 @@ public partial class GalleryPage : UserControl
         if (_lastFolder is not null) WindowsShell.OpenFolder(_lastFolder);
     }
 
+    // ---------------------------------------------------------------- pobieranie
+
     private async Task DownloadAsync(List<AssetTile> tiles, bool openSingle)
     {
-        var link = Link;
-        if (_downloading || link is null || tiles.Count == 0) return;
-        _downloading = true;
-        SelectionBar.Visibility = Visibility.Visible;
-        DownloadButton.Visibility = Visibility.Collapsed;
-        ClearSelectionButton.Visibility = Visibility.Collapsed;
-        OpenFolderButton.Visibility = Visibility.Collapsed;
-        DownloadProgress.Visibility = Visibility.Visible;
-        DownloadProgress.Value = 0;
-        SelectionText.Text = tiles.Count == 1 ? "Pobieram z iPhone'a…" : $"Pobieram 0 z {tiles.Count}…";
-
+        if (_busy || Link is null || tiles.Count == 0) return;
+        ShowBusy(tiles.Count == 1 ? "Pobieram z iPhone'a…" : $"Pobieram 0 z {tiles.Count}…");
         string folder = App.Current.Config.EffectiveReceiveFolder;
+        string? message;
+        await _exportLock.WaitAsync();
         try
         {
-            var ids = new JsonArray(tiles.Select(t => (JsonNode)t.Asset.Id).ToArray());
-            var result = await link.RequestAsync("photos.export", new JsonObject { ["ids"] = ids },
-                timeout: TimeSpan.FromMinutes(30),
-                onProgress: (done, total) => Dispatcher.BeginInvoke(() =>
-                {
-                    DownloadProgress.Value = total > 0 ? (double)done / total : 0;
-                    if (tiles.Count > 1) SelectionText.Text = $"Pobieram {done} z {total}…";
-                }));
-
-            var files = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("files", out var f)
-                ? f.EnumerateArray().Select(x => x.GetString()).OfType<string>().ToList()
-                : [];
+            var result = await ExportAsync(tiles, toCache: false, (done, total) =>
+            {
+                DownloadProgress.Value = total > 0 ? (double)done / total : 0;
+                if (tiles.Count > 1) SelectionText.Text = $"Pobieram {done} z {total}…";
+            });
             foreach (var t in tiles) t.IsSelected = false;
             _lastFolder = folder;
-            SelectionText.Text = files.Count == 1
-                ? $"Zapisano {files[0]} w {Path.GetFileName(folder.TrimEnd('\\'))}"
-                : $"Zapisano {FileNames.Count(files.Count)} w {Path.GetFileName(folder.TrimEnd('\\'))}";
+            var shortFolder = Path.GetFileName(folder.TrimEnd('\\'));
+            message = result.All.Count == 1
+                ? $"Zapisano {Path.GetFileName(result.All[0])} w {shortFolder}"
+                : $"Zapisano {FileNames.Count(result.All.Count)} w {shortFolder}";
+            if (result.LiveFailed > 0) message += $" · {result.LiveFailed} Live Photo bez łączenia (zdjęcie i film osobno)";
 
-            if (openSingle && files.Count == 1)
+            if (openSingle && result.All.Count >= 1)
             {
-                var path = Path.Combine(folder, files[0]);
+                // Live Photo rozdzielone – otwieramy zdjęcie.
+                var path = result.All.FirstOrDefault(p => !IsVideoFile(p)) ?? result.All[0];
                 if (File.Exists(path)) WindowsShell.OpenFile(path);
             }
         }
         catch (PhoneLinkException ex)
         {
             _lastFolder = null;
-            SelectionText.Text = ex.Message;
+            message = ex.Message;
+        }
+        finally { _exportLock.Release(); }
+        EndBusy(message);
+    }
+
+    private static bool IsVideoFile(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".mov" or ".mp4" or ".m4v";
+
+    private sealed record ExportResult(List<string> All, Dictionary<string, List<string>> ById, int LiveFailed);
+
+    /// <summary>
+    /// photos.export: telefon wysyła oryginały (do folderu odbioru albo pamięci podręcznej), PC składa Live Photo
+    /// wg ustawienia. Zwraca pełne ścieżki gotowych plików.
+    /// </summary>
+    private async Task<ExportResult> ExportAsync(List<AssetTile> tiles, bool toCache, Action<int, int>? progress)
+    {
+        var link = Link ?? throw new PhoneLinkException("offline", "Otwórz Tandem na iPhonie.");
+        var config = App.Current.Config;
+        string folder = toCache ? Server.GalleryCacheFolder : config.EffectiveReceiveFolder;
+        var ids = new JsonArray(tiles.Select(t => (JsonNode)t.Asset.Id).ToArray());
+        var args = new JsonObject { ["ids"] = ids, ["target"] = toCache ? "cache" : "folder", ["live"] = config.LivePhotoMode };
+        var result = await link.RequestAsync("photos.export", args, timeout: TimeSpan.FromMinutes(30),
+            onProgress: progress is null ? null : (done, total) => Dispatcher.BeginInvoke(() => progress(done, total)));
+        var reply = result.Deserialize<PhoneExportResult>(PhoneCameraState.Json) ?? new PhoneExportResult();
+
+        var byId = new Dictionary<string, List<string>>();
+        var all = new List<string>();
+        int liveFailed = 0;
+        foreach (var item in reply.Items)
+        {
+            if (item.Error is not null) continue;
+            var paths = item.Files.Select(f => Path.Combine(folder, f)).ToList();
+            if (item.LiveStill is { } stillName && item.LiveVideo is { } videoName)
+            {
+                var (final, ok) = await LivePhotoFiles.FinishAsync(Path.Combine(folder, stillName), Path.Combine(folder, videoName),
+                    item.StillTime, config, inHistory: !toCache);
+                if (!ok) liveFailed++;
+                paths = paths.Where(p => !p.Equals(Path.Combine(folder, stillName), StringComparison.OrdinalIgnoreCase)
+                                         && !p.Equals(Path.Combine(folder, videoName), StringComparison.OrdinalIgnoreCase))
+                    .Concat(final).ToList();
+            }
+            byId[item.Id] = paths;
+            all.AddRange(paths);
+        }
+        if (reply.Items.Count == 0) all.AddRange(reply.Files.Select(f => Path.Combine(folder, f)));
+        return new ExportResult(all, byId, liveFailed);
+    }
+
+    /// <summary>Stare pliki z pamięci podręcznej (przeciągnięte dzień temu) – precz.</summary>
+    private static void CleanCache()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var dir = new DirectoryInfo(Server.GalleryCacheFolder);
+                if (!dir.Exists) return;
+                foreach (var f in dir.EnumerateFiles())
+                    if (f.LastWriteTime < DateTime.Now.AddDays(-1))
+                        try { f.Delete(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+            catch (IOException) { }
+        });
+    }
+
+    // ---------------------------------------------------------------- do Zdjęć na iPhonie
+
+    private static readonly string[] ImportExtensions =
+        [".jpg", ".jpeg", ".heic", ".heif", ".png", ".gif", ".webp", ".tif", ".tiff", ".bmp", ".dng", ".mov", ".mp4", ".m4v", ".avif"];
+
+    private void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Dodaj do Zdjęć na iPhonie",
+            Multiselect = true,
+            Filter = "Zdjęcia i filmy|" + string.Join(";", ImportExtensions.Select(x => "*" + x)) + "|Wszystkie pliki|*.*",
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) _ = ImportAsync(dialog.FileNames.ToList());
+    }
+
+    private void Page_DragOver(object sender, DragEventArgs e)
+    {
+        bool ok = !_dragging && e.Data.GetDataPresent(DataFormats.FileDrop);
+        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        DropOverlay.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+        e.Handled = true;
+    }
+
+    private void Page_DragLeave(object sender, DragEventArgs e) => DropOverlay.Visibility = Visibility.Collapsed;
+
+    private void Page_Drop(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+        if (_dragging || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        var files = paths.SelectMany(p => Directory.Exists(p)
+            ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories) : [p]).ToList();
+        _ = ImportAsync(files);
+    }
+
+    private async Task ImportAsync(List<string> paths)
+    {
+        var link = Link;
+        paths = paths.Where(p => File.Exists(p) && ImportExtensions.Contains(Path.GetExtension(p).ToLowerInvariant())).ToList();
+        if (paths.Count == 0)
+        {
+            Owner?.ShowToast("To nie są zdjęcia ani filmy");
+            return;
+        }
+        if (link?.Connected != true)
+        {
+            Owner?.ShowToast("Otwórz Tandem na iPhonie");
+            return;
+        }
+        if (_busy) return;
+        ShowBusy(paths.Count == 1 ? "Wysyłam do Zdjęć na iPhonie…" : $"Wysyłam {paths.Count} do Zdjęć na iPhonie…");
+
+        // Motion Photo → zdjęcie + film (iPhone zapisze je jako Live Photo).
+        var tempFolder = Path.Combine(Config.CacheFolder, "Import");
+        var items = await Task.Run(() =>
+        {
+            var list = new List<OutboxItem>();
+            foreach (var path in paths)
+            {
+                (string Still, string Video, double StillTime)? split = null;
+                try { split = MotionPhoto.Split(path, tempFolder); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                if (split is { } s)
+                {
+                    var pair = Guid.NewGuid().ToString("N");
+                    var baseName = Path.GetFileNameWithoutExtension(path);
+                    list.Add(new OutboxItem { Path = s.Still, Name = baseName + Path.GetExtension(s.Still), PairId = pair, Role = "still", StillTime = s.StillTime, Temporary = true });
+                    list.Add(new OutboxItem { Path = s.Video, Name = baseName + Path.GetExtension(s.Video), PairId = pair, Role = "video", StillTime = s.StillTime, Temporary = true });
+                }
+                else list.Add(new OutboxItem { Path = path, Name = Path.GetFileName(path) });
+            }
+            return list;
+        });
+
+        var outbox = App.Current.Outbox;
+        var added = outbox.AddForPhotos(items);
+        string message;
+        try
+        {
+            var arr = new JsonArray(added.Select(i => (JsonNode)new JsonObject
+            {
+                ["id"] = i.Id, ["name"] = i.Name, ["size"] = i.Size,
+                ["pairId"] = i.PairId, ["role"] = i.Role, ["stillTime"] = i.StillTime,
+            }).ToArray());
+            var result = await link.RequestAsync("photos.import", new JsonObject { ["items"] = arr }, timeout: TimeSpan.FromMinutes(30),
+                onProgress: (done, total) => Dispatcher.BeginInvoke(() =>
+                {
+                    DownloadProgress.Value = total > 0 ? (double)done / total : 0;
+                    if (total > 1) SelectionText.Text = $"Wysyłam do Zdjęć {done} z {total}…";
+                }));
+            int saved = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("saved", out var s) ? s.GetInt32() : paths.Count;
+            int live = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("live", out var l) ? l.GetInt32() : 0;
+            message = $"Dodano do Zdjęć na iPhonie: {saved}" + (live > 0 ? $" (w tym Live Photo: {live})" : "");
+            if (saved > 0) _ = ReloadSoonAsync();
+        }
+        catch (PhoneLinkException ex)
+        {
+            message = ex.Code == "unknown" ? "Zaktualizuj Tandem na iPhonie, żeby dodawać do Zdjęć" : ex.Message;
         }
         finally
         {
-            _downloading = false;
-            DownloadProgress.Visibility = Visibility.Collapsed;
-            bool keepMessage = SelectionText.Text is { } msg && !msg.StartsWith("Zaznaczono");
-            UpdateChrome();
-            if (keepMessage && _tiles.All(t => !t.IsSelected)) SelectionBar.Visibility = Visibility.Visible;
+            foreach (var i in added) outbox.Remove(i.Id); // zostałe po błędzie (i pliki tymczasowe)
         }
+        EndBusy(message);
     }
 
-    // ---------------------------------------------------------------- kafelek
+    private async Task ReloadSoonAsync()
+    {
+        await Task.Delay(800);
+        if (!ShowingAlbumList && _sort == "newest") Reload();
+    }
+
+    // ---------------------------------------------------------------- kafelki
 
     public sealed class AssetTile(PhoneAsset asset) : INotifyPropertyChanged
     {
+        private static readonly CultureInfo Polish = CultureInfo.GetCultureInfo("pl-PL");
+
         public PhoneAsset Asset { get; } = asset;
+
+        /// <summary>Nagłówek grupy: „Grudzień 2026”.</summary>
+        public string Month { get; } = asset.Date is { } d
+            ? Polish.TextInfo.ToTitleCase(d.ToLocalTime().ToString("MMMM yyyy", Polish))
+            : "Bez daty";
 
         private ImageSource? _thumb;
         public ImageSource? Thumb
@@ -369,6 +812,7 @@ public partial class GalleryPage : UserControl
         public string PlaceholderGlyph => IsVideo ? "" : "";
         public Visibility BadgeVisibility => IsVideo || Asset.Favorite ? Visibility.Visible : Visibility.Collapsed;
         public Visibility FavoriteVisibility => Asset.Favorite ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility LiveVisibility => Asset.Live ? Visibility.Visible : Visibility.Collapsed;
 
         public string DurationText
         {
@@ -385,15 +829,91 @@ public partial class GalleryPage : UserControl
             get
             {
                 var parts = new List<string>();
-                if (Asset.Date is { } d) parts.Add(d.ToLocalTime().ToString("d MMMM yyyy, HH:mm"));
-                if (Asset.Width > 0) parts.Add($"{Asset.Width}×{Asset.Height}");
+                if (Asset.Date is { } d) parts.Add(d.ToLocalTime().ToString("d MMMM yyyy, HH:mm", Polish));
+                if (Asset.Width > 0) parts.Add($"{Asset.Width}×{Asset.Height}" + (Asset.Live ? " · Live Photo" : ""));
                 if (IsVideo) parts.Add("film " + DurationText);
-                parts.Add("Podwójny klik – pobierz i otwórz");
+                parts.Add("Klik – zaznacz · podwójny klik – otwórz · przeciągnij – na pulpit");
                 return string.Join("\n", parts);
             }
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
         private void Raise([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
+    public sealed class AlbumTile(PhoneAlbum album) : INotifyPropertyChanged
+    {
+        public PhoneAlbum Album { get; } = album;
+        public string Name => Album.Name;
+        public string CountText => Album.Count switch
+        {
+            1 => "1 element",
+            var n when n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 => $"{n:N0} elementy".Replace(' ', ' '),
+            var n => $"{n:N0} elementów".Replace(' ', ' '),
+        };
+
+        public string Glyph => Album.Kind switch
+        {
+            "favorites" => "",
+            "videos" or "slomo" or "timelapses" => "",
+            "selfies" => "",
+            "screenshots" => "",
+            "live" => "",
+            _ => "",
+        };
+
+        private ImageSource? _cover;
+        public ImageSource? Cover
+        {
+            get => _cover;
+            set { _cover = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Cover))); }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+}
+
+/// <summary>Live Photo pobrane z iPhone'a (zdjęcie + film, bez zmian) → wg ustawienia: Motion Photo / osobno / samo zdjęcie.</summary>
+public static class LivePhotoFiles
+{
+    /// <summary>Zwraca gotowe pliki i false, gdy łączenie się nie udało (wtedy zostają osobno).</summary>
+    public static async Task<(List<string> Files, bool Ok)> FinishAsync(string still, string video, double stillTime, Config config, bool inHistory)
+    {
+        var history = App.Current.TransferHistory;
+        switch (config.LivePhotoMode)
+        {
+            case LiveModes.Motion:
+                try
+                {
+                    var temp = still + ".motion";
+                    await Task.Run(() => MotionPhoto.Compose(still, video, temp, stillTime));
+                    File.Delete(video);
+                    File.Move(temp, still, overwrite: true);
+                    if (inHistory) history.ReplacePaths([still, video], still);
+                    return ([still], true);
+                }
+                catch (Exception ex) when (ex is MotionPhotoException or IOException or UnauthorizedAccessException)
+                {
+                    // Np. Live Photo w formacie, którego nie umiemy – zostawiamy obie części.
+                    return ([await ConvertStillAsync(still, config, inHistory), video], false);
+                }
+
+            case LiveModes.Still:
+                try { File.Delete(video); } catch (IOException) { }
+                if (inHistory) history.ReplacePaths([video], null);
+                return ([await ConvertStillAsync(still, config, inHistory)], true);
+
+            default:
+                return ([await ConvertStillAsync(still, config, inHistory), video], true);
+        }
+    }
+
+    /// <summary>Zdjęcie przyszło bez zmian (żeby dało się złożyć Motion Photo) – przy rozdzielaniu dochodzi zwykła zamiana HEIC na JPG.</summary>
+    private static async Task<string> ConvertStillAsync(string still, Config config, bool inHistory)
+    {
+        if (!config.ConvertHeic || !HeicConverter.IsHeic(still)) return still;
+        if (await HeicConverter.ConvertAsync(still) is not { } jpg) return still;
+        if (inHistory) App.Current.TransferHistory.ReplacePaths([still], jpg);
+        return jpg;
     }
 }

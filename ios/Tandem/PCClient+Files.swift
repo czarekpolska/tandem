@@ -26,6 +26,10 @@ extension PCClient {
     static let filenameHeader = "X-Tandem-Filename"
     /// "1" = plik zamówiony z okna PC (galeria) – PC nie pokazuje dymka.
     static let quietHeader = "X-Tandem-Quiet"
+    /// "cache" = do pamięci podręcznej PC (przeciąganie z galerii) – bez historii.
+    static let storeHeader = "X-Tandem-Store"
+    /// "1" = PC nie zmienia pliku (części Live Photo – PC sam je łączy).
+    static let rawHeader = "X-Tandem-Raw"
 
     /// Długie połączenia na pliki (duże filmy) - osobna sesja z luźnymi limitami czasu.
     private static let transferSession: URLSession = {
@@ -46,6 +50,7 @@ extension PCClient {
     /// Zwraca nazwę, pod jaką PC zapisał plik (może się różnić, np. "zdjęcie (2).jpg").
     @discardableResult
     static func upload(fileURL: URL, name: String, ip: String, pairing: Pairing, quiet: Bool = false,
+                       store: String? = nil, raw: Bool = false,
                        progress: ((Double) -> Void)? = nil) async throws -> String? {
         guard let url = URL(string: "http://\(ip):\(pairing.port)/api/files") else { throw PCClientError.unreachable }
         var request = URLRequest(url: url)
@@ -56,6 +61,8 @@ extension PCClient {
         let encodedName = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "plik"
         request.setValue(encodedName, forHTTPHeaderField: filenameHeader)
         if quiet { request.setValue("1", forHTTPHeaderField: quietHeader) }
+        if let store { request.setValue(store, forHTTPHeaderField: storeHeader) }
+        if raw { request.setValue("1", forHTTPHeaderField: rawHeader) }
 
         let delegate = UploadProgressDelegate(onProgress: progress)
         let (data, response) = try await transferSession.upload(for: request, fromFile: fileURL, delegate: delegate)

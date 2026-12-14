@@ -42,6 +42,32 @@ public static class ShellThumbnails
         });
     }
 
+    /// <summary>Miniaturka jako JPEG (dla iPhone'a – zakładka Aktywność). Null, gdy pliku nie ma.</summary>
+    public static async Task<byte[]?> GetJpegAsync(string path, int size)
+    {
+        if (await GetAsync(path, size) is not BitmapSource source) return null;
+        // WPF rysuje tylko na wątku STA – kodowanie na wątku okna (miniaturka jest mała).
+        return await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => EncodeJpeg(source));
+    }
+
+    private static byte[] EncodeJpeg(BitmapSource source)
+    {
+        // Przezroczystość (ikony) na białym tle – JPEG jej nie ma.
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new System.Windows.Rect(0, 0, source.PixelWidth, source.PixelHeight));
+            dc.DrawImage(source, new System.Windows.Rect(0, 0, source.PixelWidth, source.PixelHeight));
+        }
+        var target = new RenderTargetBitmap(source.PixelWidth, source.PixelHeight, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 82 };
+        encoder.Frames.Add(BitmapFrame.Create(target));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
+    }
+
     private static ImageSource? Load(string path, int size)
     {
         var iid = typeof(IShellItemImageFactory).GUID;

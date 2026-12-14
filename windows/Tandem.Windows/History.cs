@@ -14,6 +14,15 @@ public sealed class ClipboardEntry
     public bool Pinned { get; set; }
     /// <summary>Tekst z PC, który iPhone już pobrał.</summary>
     public bool OnPhone { get; set; }
+    /// <summary>"text" albo "image".</summary>
+    public string Kind { get; set; } = "text";
+    /// <summary>Dla obrazu: pełna ścieżka PNG w %APPDATA%\Tandem\clipboard.</summary>
+    public string? ImagePath { get; set; }
+    /// <summary>Dla obrazu: SHA-256 pliku (ten sam obraz nie dubluje się w historii).</summary>
+    public string? Hash { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsImage => Kind == "image";
 }
 
 /// <summary>Jeden wpis historii plików.</summary>
@@ -85,18 +94,50 @@ public sealed class ClipboardHistory() : JsonHistory<ClipboardEntry>("clipboard-
 {
     private const int MaxUnpinned = 100;
 
-    public void Add(string text, string source, string? id = null)
+    public void Add(string text, string source, string? id = null) =>
+        Add(new ClipboardItem(id ?? Guid.NewGuid().ToString("N"), text, source, DateTimeOffset.Now));
+
+    public void Add(ClipboardItem item)
     {
+        var removedImages = new List<string>();
         Mutate(items =>
         {
-            // Ten sam tekst wraca na górę zamiast się dublować.
-            var same = items.FirstOrDefault(e => e.Text == text);
+            // To samo (tekst albo obraz o tym samym hashu) wraca na górę zamiast się dublować.
+            var same = item.Kind == "image"
+                ? items.FirstOrDefault(e => e.IsImage && e.Hash is not null && e.Hash == item.Hash)
+                : items.FirstOrDefault(e => !e.IsImage && e.Text == item.Text);
             bool pinned = same?.Pinned ?? false;
-            if (same is not null) items.Remove(same);
-            items.Insert(0, new ClipboardEntry { Id = id ?? Guid.NewGuid().ToString("N"), Text = text, Source = source, Pinned = pinned });
+            if (same is not null)
+            {
+                items.Remove(same);
+                if (same.ImagePath is { } old && old != item.ImagePath) removedImages.Add(old);
+            }
+            items.Insert(0, new ClipboardEntry
+            {
+                Id = item.Id, Text = item.Text, Source = item.Source, Pinned = pinned,
+                Kind = item.Kind, ImagePath = item.ImagePath, Hash = item.Hash,
+            });
             var unpinned = items.Where(e => !e.Pinned).Skip(MaxUnpinned).ToList();
-            foreach (var e in unpinned) items.Remove(e);
+            foreach (var e in unpinned)
+            {
+                items.Remove(e);
+                if (e.ImagePath is { } p) removedImages.Add(p);
+            }
         });
+        DeleteFiles(removedImages);
+    }
+
+    public ClipboardEntry? Get(string id)
+    {
+        lock (Lock) return Items.FirstOrDefault(e => e.Id == id);
+    }
+
+    private static void DeleteFiles(IEnumerable<string> paths)
+    {
+        foreach (var p in paths)
+        {
+            try { File.Delete(p); } catch { /* plik w użyciu – zostanie */ }
+        }
     }
 
     public void MarkOnPhone(string id)
@@ -114,10 +155,28 @@ public sealed class ClipboardHistory() : JsonHistory<ClipboardEntry>("clipboard-
         if (items.FirstOrDefault(e => e.Id == id) is { } e) e.Pinned = !e.Pinned;
     });
 
-    public void Remove(string id) => Mutate(items => items.RemoveAll(e => e.Id == id));
+    public void Remove(string id)
+    {
+        var images = new List<string>();
+        Mutate(items =>
+        {
+            images.AddRange(items.Where(e => e.Id == id && e.ImagePath is not null).Select(e => e.ImagePath!));
+            items.RemoveAll(e => e.Id == id);
+        });
+        DeleteFiles(images);
+    }
 
     /// <summary>Czyści historię, przypięte zostają.</summary>
-    public void ClearUnpinned() => Mutate(items => items.RemoveAll(e => !e.Pinned));
+    public void ClearUnpinned()
+    {
+        var images = new List<string>();
+        Mutate(items =>
+        {
+            images.AddRange(items.Where(e => !e.Pinned && e.ImagePath is not null).Select(e => e.ImagePath!));
+            items.RemoveAll(e => !e.Pinned);
+        });
+        DeleteFiles(images);
+    }
 }
 
 /// <summary>Historia plików w obie strony.</summary>
@@ -148,6 +207,25 @@ public sealed class TransferHistory() : JsonHistory<TransferEntry>("transfers.js
             e.Dismissed = !downloaded;
         }
     });
+
+    /// <summary>Części (np. zdjęcie i film Live Photo) zastąpione jednym plikiem (Motion Photo) albo inną ścieżką.</summary>
+    public void ReplacePaths(IReadOnlyCollection<string> oldPaths, string? newPath) => Mutate(items =>
+    {
+        var matches = items.Where(e => e.Direction == "in" && oldPaths.Contains(e.Path, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (matches.Count == 0) return;
+        int index = items.IndexOf(matches[0]);
+        foreach (var m in matches) items.Remove(m);
+        if (newPath is null) return;
+        long size = 0;
+        try { size = new FileInfo(newPath).Length; } catch { }
+        items.Insert(Math.Min(index, items.Count),
+            new TransferEntry { Direction = "in", Name = System.IO.Path.GetFileName(newPath), Path = newPath, Size = size, At = matches[0].At });
+    });
+
+    public TransferEntry? Get(string id)
+    {
+        lock (Lock) return Items.FirstOrDefault(e => e.Id == id);
+    }
 
     public void Remove(string id) => Mutate(items => items.RemoveAll(e => e.Id == id));
 

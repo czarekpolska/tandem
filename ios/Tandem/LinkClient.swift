@@ -6,11 +6,14 @@ import UIKit
 /// Stałe połączenie z Tandem na PC (WebSocket /api/link), gdy aplikacja jest otwarta.
 /// Komputer pyta – telefon odpowiada: galeria (lista, miniatury, pobieranie oryginałów) i kontakty.
 ///
-/// PC → telefon: {"id":7,"cmd":"photos.list","offset":0,"limit":120,"filter":"all"|"videos"|"favorites"}
+/// PC → telefon: {"id":7,"cmd":"photos.list","offset":0,"limit":120,"filter":"all"|"photos"|"videos"|"live"|"favorites",
+///                "sort":"newest"|"oldest","album":"<id>"?}
 ///               {"id":8,"cmd":"photos.thumbs","ids":[…],"size":224}
-///               {"id":9,"cmd":"photos.export","ids":[…]}
-///               {"id":10,"cmd":"contacts.list"}
-///               {"id":11,"cmd":"camera.open"} – otwórz ekran Kamery (PC potrzebuje obrazu)
+///               {"id":9,"cmd":"photos.export","ids":[…],"target":"folder"|"cache","live":"motion"|"separate"|"still"}
+///               {"cmd":"photos.albums"} · {"cmd":"photos.import","items":[{id,name,size,pairId,role,stillTime}]}
+///               {"cmd":"contacts.list"} · {"cmd":"contacts.thumbs","ids":[…]} · {"cmd":"phone.call"|"phone.sms","number":"…"}
+///               {"cmd":"clipboard.set","text":"…"|"entryId":"…"} · {"id":11,"cmd":"camera.open"}
+///               {"event":"history"} – bez odpowiedzi: zmieniła się historia schowka/plików na PC
 /// telefon → PC: {"id":7,"ok":true,"result":{…}} | {"id":7,"ok":false,"code":"photos-denied","error":"…"}
 ///               {"type":"progress","id":9,"done":1,"total":3}
 ///               binarnie: [1 B typ=2][4 B id LE][4 B indeks LE][JPEG] – miniatury
@@ -21,6 +24,8 @@ final class LinkClient: ObservableObject {
     @Published private(set) var connected = false
     /// Rośnie, gdy PC prosi o otwarcie ekranu Kamery (aplikacja na PC chce obrazu albo włączono podgląd).
     @Published private(set) var cameraRequests = 0
+    /// Rośnie, gdy na PC zmieniła się historia schowka albo plików (odśwież Aktywność).
+    @Published private(set) var historyEvents = 0
 
     private let queue = DispatchQueue(label: "tandem.link")
     private let work = DispatchQueue(label: "tandem.link.work", qos: .userInitiated)
@@ -36,7 +41,7 @@ final class LinkClient: ObservableObject {
     private var retryDelay: TimeInterval = 1
 
     // work – lista zdjęć zapamiętana między porcjami (offset/limit)
-    private var fetchFilter: String?
+    private var fetchKey: String?
     private var fetchResult: PHFetchResult<PHAsset>?
     private let imageManager = PHCachingImageManager()
 
@@ -171,8 +176,12 @@ final class LinkClient: ObservableObject {
     private func handle(_ text: String) {
         guard let task = socket,
               let data = text.data(using: .utf8),
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let id = (json["id"] as? NSNumber)?.intValue,
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        if let event = json["event"] as? String {
+            if event == "history" { DispatchQueue.main.async { self.historyEvents += 1 } }
+            return
+        }
+        guard let id = (json["id"] as? NSNumber)?.intValue,
               let cmd = json["cmd"] as? String else { return }
         let ip = socketIP
         let pairing = self.pairing
@@ -185,8 +194,28 @@ final class LinkClient: ObservableObject {
         case "photos.export":
             guard let ip, let pairing else { return }
             withPhotos(id, task) { self.exportPhotos(id, json, ip: ip, pairing: pairing, task) }
+        case "photos.albums":
+            withPhotos(id, task) { self.listAlbums(id, task) }
+        case "photos.import":
+            guard let pairing else { return }
+            importPhotos(id, json, pairing: pairing, task)
         case "contacts.list":
             listContacts(id, task)
+        case "contacts.thumbs":
+            sendContactThumbs(id, json, task)
+        case "phone.call", "phone.sms":
+            openPhone(id, cmd: cmd, json, task)
+        case "clipboard.set":
+            let text = json["text"] as? String
+            let entryID = json["entryId"] as? String
+            Task { @MainActor in
+                let ok = await ActivityStore.shared.setFromPC(text: text, imageEntryID: entryID)
+                if ok {
+                    self.reply(id, [:] as [String: Any], on: task)
+                } else {
+                    self.fail(id, code: "failed", "Nie udało się ustawić schowka na iPhonie.", on: task)
+                }
+            }
         case "camera.open":
             DispatchQueue.main.async { self.cameraRequests += 1 }
             reply(id, [:] as [String: Any], on: task)
@@ -216,22 +245,35 @@ final class LinkClient: ObservableObject {
         }
     }
 
-    private func fetch(filter: String, reset: Bool) -> PHFetchResult<PHAsset> {
-        if !reset, filter == fetchFilter, let fetchResult { return fetchResult }
-        let options = PHFetchOptions()
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+    private static func predicate(for filter: String) -> NSPredicate {
+        let image = PHAssetMediaType.image.rawValue, video = PHAssetMediaType.video.rawValue
         switch filter {
         case "videos":
-            options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue)
+            return NSPredicate(format: "mediaType == %d", video)
+        case "photos":
+            return NSPredicate(format: "mediaType == %d", image)
+        case "live":
+            return NSPredicate(format: "mediaType == %d AND (mediaSubtypes & %d) != 0", image, PHAssetMediaSubtype.photoLive.rawValue)
         case "favorites":
-            options.predicate = NSPredicate(format: "favorite == YES AND (mediaType == %d OR mediaType == %d)",
-                                            PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+            return NSPredicate(format: "favorite == YES AND (mediaType == %d OR mediaType == %d)", image, video)
         default:
-            options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d",
-                                            PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+            return NSPredicate(format: "mediaType == %d OR mediaType == %d", image, video)
         }
-        let result = PHAsset.fetchAssets(with: options)
-        fetchFilter = filter
+    }
+
+    private func fetch(filter: String, sort: String, album: String?, reset: Bool) -> PHFetchResult<PHAsset> {
+        let key = "\(filter)|\(sort)|\(album ?? "")"
+        if !reset, key == fetchKey, let fetchResult { return fetchResult }
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: sort == "oldest")]
+        options.predicate = Self.predicate(for: filter)
+        let result: PHFetchResult<PHAsset>
+        if let album, let collection = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [album], options: nil).firstObject {
+            result = PHAsset.fetchAssets(in: collection, options: options)
+        } else {
+            result = PHAsset.fetchAssets(with: options)
+        }
+        fetchKey = key
         fetchResult = result
         return result
     }
@@ -242,7 +284,9 @@ final class LinkClient: ObservableObject {
         let offset = max(0, (json["offset"] as? NSNumber)?.intValue ?? 0)
         let limit = min(500, max(1, (json["limit"] as? NSNumber)?.intValue ?? 120))
         let filter = json["filter"] as? String ?? "all"
-        let result = fetch(filter: filter, reset: offset == 0)
+        let sort = json["sort"] as? String ?? "newest"
+        let album = json["album"] as? String
+        let result = fetch(filter: filter, sort: sort, album: album, reset: offset == 0)
 
         var items: [[String: Any]] = []
         if offset < result.count {
@@ -255,6 +299,7 @@ final class LinkClient: ObservableObject {
                     "height": asset.pixelHeight,
                     "duration": asset.duration,
                     "favorite": asset.isFavorite,
+                    "live": asset.mediaSubtypes.contains(.photoLive),
                 ]
                 if let date = asset.creationDate { item["date"] = Self.iso.string(from: date) }
                 items.append(item)
@@ -299,44 +344,123 @@ final class LinkClient: ObservableObject {
         }
     }
 
-    /// Oryginały (z edycjami) wysyłane zwykłym /api/files – trafiają do folderu odbioru i historii na PC.
+    // MARK: Albumy
+
+    private static let smartAlbums: [(PHAssetCollectionSubtype, String)] = [
+        (.smartAlbumFavorites, "favorites"),
+        (.smartAlbumVideos, "videos"),
+        (.smartAlbumSelfPortraits, "selfies"),
+        (.smartAlbumLivePhotos, "live"),
+        (.smartAlbumDepthEffect, "portrait"),
+        (.smartAlbumPanoramas, "panoramas"),
+        (.smartAlbumScreenshots, "screenshots"),
+        (.smartAlbumSlomoVideos, "slomo"),
+        (.smartAlbumTimelapses, "timelapses"),
+        (.smartAlbumBursts, "bursts"),
+        (.smartAlbumAnimated, "animated"),
+        (.smartAlbumLongExposures, "longexposure"),
+    ]
+
+    private func listAlbums(_ id: Int, _ task: URLSessionWebSocketTask) {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.predicate = Self.predicate(for: "all")
+
+        var items: [[String: Any]] = []
+        func add(_ collection: PHAssetCollection, smart: Bool, kind: String?) {
+            let assets = PHAsset.fetchAssets(in: collection, options: options)
+            guard assets.count > 0 else { return }
+            var item: [String: Any] = [
+                "id": collection.localIdentifier,
+                "name": collection.localizedTitle ?? "Album",
+                "count": assets.count,
+                "smart": smart,
+            ]
+            if let kind { item["kind"] = kind }
+            if let cover = assets.firstObject { item["coverId"] = cover.localIdentifier }
+            items.append(item)
+        }
+        for (subtype, kind) in Self.smartAlbums {
+            if let collection = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil).firstObject {
+                add(collection, smart: true, kind: kind)
+            }
+        }
+        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+        albums.enumerateObjects { collection, _, _ in add(collection, smart: false, kind: nil) }
+        reply(id, ["items": items], on: task)
+    }
+
+    // MARK: Pobieranie na PC
+
+    /// Oryginały (z edycjami) wysyłane zwykłym /api/files – do folderu odbioru (z historią) albo pamięci podręcznej PC
+    /// (przeciąganie z galerii). Live Photo: zdjęcie i film bez zmian, PC je łączy wg swojego ustawienia.
     private func exportPhotos(_ id: Int, _ json: [String: Any], ip: String, pairing: Pairing, _ task: URLSessionWebSocketTask) {
         let ids = json["ids"] as? [String] ?? []
+        let store = (json["target"] as? String) == "cache" ? "cache" : nil
+        // Starsza wersja na PC nie wysyła "live" – wtedy samo zdjęcie, jak dawniej.
+        let liveMode = json["live"] as? String ?? "still"
         let list = assets(for: ids).compactMap { $0 }
         Task {
             var files: [String] = []
+            var items: [[String: Any]] = []
             var lastError: Error?
             for (index, asset) in list.enumerated() {
+                var item: [String: Any] = ["id": asset.localIdentifier]
                 do {
-                    let (url, name) = try await LinkClient.writeOriginal(asset)
-                    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-                    let saved = try await PCClient.upload(fileURL: url, name: name, ip: ip, pairing: pairing, quiet: true)
-                    files.append(saved ?? name)
+                    if asset.mediaSubtypes.contains(.photoLive), liveMode != "still" {
+                        let (stillURL, stillName) = try await LinkClient.writeResource(asset, preferred: [.fullSizePhoto, .photo])
+                        defer { try? FileManager.default.removeItem(at: stillURL.deletingLastPathComponent()) }
+                        let (videoURL, videoName) = try await LinkClient.writeResource(asset, preferred: [.fullSizePairedVideo, .pairedVideo])
+                        defer { try? FileManager.default.removeItem(at: videoURL.deletingLastPathComponent()) }
+                        let still = try await PCClient.upload(fileURL: stillURL, name: stillName, ip: ip, pairing: pairing,
+                                                              quiet: true, store: store, raw: true) ?? stillName
+                        let video = try await PCClient.upload(fileURL: videoURL, name: videoName, ip: ip, pairing: pairing,
+                                                              quiet: true, store: store, raw: true) ?? videoName
+                        item["files"] = [still, video]
+                        item["liveStill"] = still
+                        item["liveVideo"] = video
+                        files += [still, video]
+                    } else {
+                        let (url, name) = try await LinkClient.writeOriginal(asset)
+                        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                        let saved = try await PCClient.upload(fileURL: url, name: name, ip: ip, pairing: pairing,
+                                                              quiet: true, store: store) ?? name
+                        item["files"] = [saved]
+                        files.append(saved)
+                    }
                 } catch {
                     lastError = error
+                    item["files"] = [] as [String]
+                    item["error"] = error.localizedDescription
                 }
+                items.append(item)
                 self.send(["type": "progress", "id": id, "done": index + 1, "total": list.count], on: task)
             }
             if files.isEmpty, let lastError {
                 self.fail(id, code: "failed", "Nie udało się pobrać: \(lastError.localizedDescription)", on: task)
             } else {
-                self.reply(id, ["files": files], on: task)
+                self.reply(id, ["files": files, "items": items], on: task)
             }
         }
     }
 
     private static func writeOriginal(_ asset: PHAsset) async throws -> (URL, String) {
-        let resources = PHAssetResource.assetResources(for: asset)
         let preferred: [PHAssetResourceType] = asset.mediaType == .video
             ? [.fullSizeVideo, .video]
             : [.fullSizePhoto, .photo]
+        return try await writeResource(asset, preferred: preferred)
+    }
+
+    private static func writeResource(_ asset: PHAsset, preferred: [PHAssetResourceType]) async throws -> (URL, String) {
+        let resources = PHAssetResource.assetResources(for: asset)
         guard let resource = preferred.lazy.compactMap({ type in resources.first { $0.type == type } }).first
-                ?? resources.first else {
+                ?? (preferred.contains(.pairedVideo) ? nil : resources.first) else {
             throw CocoaError(.fileNoSuchFile)
         }
         // Edytowane zdjęcie ma nazwę "FullSizeRender" – bierzemy nazwę oryginału z tym samym rozszerzeniem.
         var name = resource.originalFilename
-        if let original = resources.first(where: { $0.type == .photo || $0.type == .video })?.originalFilename,
+        let originalTypes: [PHAssetResourceType] = preferred.contains(.pairedVideo) ? [.pairedVideo] : [.photo, .video]
+        if let original = resources.first(where: { originalTypes.contains($0.type) })?.originalFilename,
            original != name {
             let ext = (name as NSString).pathExtension
             name = ((original as NSString).deletingPathExtension as NSString).appendingPathExtension(ext) ?? original
@@ -349,6 +473,120 @@ final class LinkClient: ObservableObject {
         options.isNetworkAccessAllowed = true
         try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
         return (url, name)
+    }
+
+    // MARK: Z PC do Zdjęć
+
+    /// Pliki z kolejki PC do aplikacji Zdjęcia. Pary (zdjęcie + film z jednego Motion Photo) jako Live Photo.
+    private func importPhotos(_ id: Int, _ json: [String: Any], pairing: Pairing, _ task: URLSessionWebSocketTask) {
+        let items = json["items"] as? [[String: Any]] ?? []
+        Task {
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else {
+                self.fail(id, code: "photos-denied",
+                          "Tandem nie może zapisywać w Zdjęciach. Na iPhonie: Ustawienia → Tandem → Zdjęcia.", on: task)
+                return
+            }
+            let ip: String
+            do { ip = try await PCClient.ping(pairing) } catch {
+                self.fail(id, code: "offline", error.localizedDescription, on: task)
+                return
+            }
+
+            // Pary razem, reszta pojedynczo (kolejność jak na PC).
+            var groups: [[[String: Any]]] = []
+            var pairIndex: [String: Int] = [:]
+            for item in items {
+                if let pair = item["pairId"] as? String, !pair.isEmpty {
+                    if let index = pairIndex[pair] {
+                        groups[index].append(item)
+                    } else {
+                        pairIndex[pair] = groups.count
+                        groups.append([item])
+                    }
+                } else {
+                    groups.append([item])
+                }
+            }
+
+            var saved = 0, live = 0, done = 0
+            var lastError: Error?
+            for group in groups {
+                var downloaded: [(role: String, url: URL)] = []
+                do {
+                    for item in group {
+                        guard let outboxID = item["id"] as? String, let name = item["name"] as? String else { continue }
+                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                        let url = try await PCClient.download(OutboxEntry(id: outboxID, name: name, size: size), ip: ip, pairing: pairing)
+                        downloaded.append((role: item["role"] as? String ?? "", url: url))
+                        try? await PCClient.removeFromOutbox(pairing, id: outboxID)
+                    }
+                    if let still = downloaded.first(where: { $0.role == "still" }),
+                       let video = downloaded.first(where: { $0.role == "video" }) {
+                        let stillTime = (group.first?["stillTime"] as? NSNumber)?.doubleValue ?? 0
+                        do {
+                            try await LivePhotoSaver.save(still: still.url, video: video.url, stillTime: stillTime)
+                            live += 1
+                        } catch {
+                            // Nie wyszło Live Photo – zapisujemy chociaż osobno.
+                            try await LinkClient.saveToPhotos(still.url)
+                            try await LinkClient.saveToPhotos(video.url)
+                        }
+                        saved += 1
+                    } else {
+                        for file in downloaded {
+                            try await LinkClient.saveToPhotos(file.url)
+                            saved += 1
+                        }
+                    }
+                } catch {
+                    lastError = error
+                }
+                for file in downloaded { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
+                done += group.count
+                self.send(["type": "progress", "id": id, "done": done, "total": items.count], on: task)
+            }
+            if saved == 0, let lastError {
+                self.fail(id, code: "failed", "Nie udało się zapisać: \(lastError.localizedDescription)", on: task)
+            } else {
+                self.reply(id, ["saved": saved, "live": live], on: task)
+                if saved > 0 {
+                    let text = live > 0 ? "Z PC do Zdjęć: \(saved) (Live Photo: \(live))" : "Z PC do Zdjęć: \(saved)"
+                    await MainActor.run { ActivityStore.shared.store?.show("checkmark.circle.fill", text) }
+                }
+            }
+        }
+    }
+
+    private static func saveToPhotos(_ file: URL) async throws {
+        let kind = MediaKind(fileName: file.lastPathComponent)
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCreationRequest.forAsset()
+            let options = PHAssetResourceCreationOptions()
+            options.originalFilename = file.lastPathComponent
+            request.addResource(with: kind == .video ? .video : .photo, fileURL: file, options: options)
+        }
+    }
+
+    // MARK: Telefon
+
+    /// Połączenie albo SMS z komputera: iOS pokazuje na iPhonie potwierdzenie.
+    private func openPhone(_ id: Int, cmd: String, _ json: [String: Any], _ task: URLSessionWebSocketTask) {
+        let raw = json["number"] as? String ?? ""
+        let number = String(raw.filter { "0123456789+*#".contains($0) })
+        guard !number.isEmpty, let url = URL(string: (cmd == "phone.call" ? "tel:" : "sms:") + number) else {
+            fail(id, code: "bad-number", "Niepoprawny numer telefonu.", on: task)
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { ok in
+                if ok {
+                    self.reply(id, [:] as [String: Any], on: task)
+                } else {
+                    self.fail(id, code: "failed", "iPhone nie otworzył połączenia.", on: task)
+                }
+            }
+        }
     }
 
     // MARK: Kontakty
@@ -365,9 +603,15 @@ final class LinkClient: ObservableObject {
                 }
                 let keys: [CNKeyDescriptor] = [
                     CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+                    CNContactGivenNameKey as CNKeyDescriptor,
+                    CNContactMiddleNameKey as CNKeyDescriptor,
+                    CNContactFamilyNameKey as CNKeyDescriptor,
+                    CNContactNicknameKey as CNKeyDescriptor,
+                    CNContactJobTitleKey as CNKeyDescriptor,
                     CNContactOrganizationNameKey as CNKeyDescriptor,
                     CNContactPhoneNumbersKey as CNKeyDescriptor,
                     CNContactEmailAddressesKey as CNKeyDescriptor,
+                    CNContactImageDataAvailableKey as CNKeyDescriptor,
                 ]
                 let request = CNContactFetchRequest(keysToFetch: keys)
                 request.sortOrder = .userDefault
@@ -381,6 +625,12 @@ final class LinkClient: ObservableObject {
                         items.append([
                             "id": contact.identifier,
                             "name": CNContactFormatter.string(from: contact, style: .fullName) ?? "",
+                            "given": contact.givenName,
+                            "middle": contact.middleName,
+                            "family": contact.familyName,
+                            "nickname": contact.nickname,
+                            "jobTitle": contact.jobTitle,
+                            "hasImage": contact.imageDataAvailable,
                             "org": contact.organizationName,
                             "phones": contact.phoneNumbers.map { ["label": label($0.label), "value": $0.value.stringValue] },
                             "emails": contact.emailAddresses.map { ["label": label($0.label), "value": $0.value as String] },
@@ -396,6 +646,30 @@ final class LinkClient: ObservableObject {
             store.requestAccess(for: .contacts) { _, _ in run() }
         } else {
             run()
+        }
+    }
+
+    /// Zdjęcia kontaktów (miniatury), binarnie jak miniatury galerii.
+    private func sendContactThumbs(_ id: Int, _ json: [String: Any], _ task: URLSessionWebSocketTask) {
+        let ids = json["ids"] as? [String] ?? []
+        work.async {
+            guard LinkPermissions.contactsGranted else {
+                self.fail(id, code: "contacts-denied", "Tandem nie ma dostępu do kontaktów.", on: task)
+                return
+            }
+            let keys = [CNContactThumbnailImageDataKey as CNKeyDescriptor]
+            let predicate = CNContact.predicateForContacts(withIdentifiers: ids)
+            let found = (try? CNContactStore().unifiedContacts(matching: predicate, keysToFetch: keys)) ?? []
+            var byID: [String: Data] = [:]
+            for contact in found {
+                if let data = contact.thumbnailImageData { byID[contact.identifier] = data }
+            }
+            for (index, contactID) in ids.enumerated() {
+                guard let data = byID[contactID], let image = UIImage(data: data),
+                      let jpeg = image.jpegData(compressionQuality: 0.8) else { continue }
+                self.sendBinary(id: id, index: index, payload: jpeg, on: task)
+            }
+            self.reply(id, ["count": ids.count], on: task)
         }
     }
 }

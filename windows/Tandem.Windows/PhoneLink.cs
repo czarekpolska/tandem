@@ -93,6 +93,24 @@ public sealed class PhoneLink
         }
     }
 
+    /// <summary>
+    /// Zdarzenie bez odpowiedzi, np. {"event":"history"} – telefon odświeża historię schowka i plików.
+    /// Starsze wersje na iPhonie je pomijają.
+    /// </summary>
+    public void Notify(string name, JsonObject? data = null)
+    {
+        var session = _current;
+        if (session is null) return;
+        var message = data ?? new JsonObject();
+        message["event"] = name;
+        var json = message.ToJsonString();
+        _ = Task.Run(async () =>
+        {
+            try { await session.SendAsync(json); }
+            catch (PhoneLinkException) { /* telefon się rozłączył */ }
+        });
+    }
+
     private sealed class Pending(Action<int, byte[]>? onBinary, Action<int, int>? onProgress)
     {
         public readonly TaskCompletionSource<JsonElement> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -215,6 +233,44 @@ public sealed class PhoneAsset
     public int Height { get; set; }
     public double Duration { get; set; }
     public bool Favorite { get; set; }
+    /// <summary>Live Photo (zdjęcie + krótki film).</summary>
+    public bool Live { get; set; }
+}
+
+public sealed class PhoneAlbum
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int Count { get; set; }
+    /// <summary>Album systemowy (Ulubione, Selfie, Zrzuty ekranu…).</summary>
+    public bool Smart { get; set; }
+    /// <summary>Rodzaj albumu systemowego: favorites, videos, selfies, live, portrait, panoramas, screenshots…</summary>
+    public string? Kind { get; set; }
+    /// <summary>Zdjęcie na okładkę (id zasobu).</summary>
+    public string? CoverId { get; set; }
+}
+
+public sealed class PhoneAlbumList
+{
+    public List<PhoneAlbum> Items { get; set; } = [];
+}
+
+/// <summary>Wynik photos.export: jakie pliki powstały dla każdego zasobu.</summary>
+public sealed class PhoneExportItem
+{
+    public string Id { get; set; } = "";
+    public List<string> Files { get; set; } = [];
+    /// <summary>Live Photo: nazwa zdjęcia i filmu (zapisane bez zmian, PC je łączy).</summary>
+    public string? LiveStill { get; set; }
+    public string? LiveVideo { get; set; }
+    public double StillTime { get; set; }
+    public string? Error { get; set; }
+}
+
+public sealed class PhoneExportResult
+{
+    public List<string> Files { get; set; } = [];
+    public List<PhoneExportItem> Items { get; set; } = [];
 }
 
 public sealed class PhoneAssetPage
@@ -234,6 +290,12 @@ public sealed class PhoneContact
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Org { get; set; } = "";
+    public string? Given { get; set; }
+    public string? Middle { get; set; }
+    public string? Family { get; set; }
+    public string? Nickname { get; set; }
+    public string? JobTitle { get; set; }
+    public bool HasImage { get; set; }
     public List<PhoneContactValue> Phones { get; set; } = [];
     public List<PhoneContactValue> Emails { get; set; } = [];
 }

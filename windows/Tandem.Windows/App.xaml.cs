@@ -19,6 +19,8 @@ public partial class App : Application
     public VirtualCamera Camera { get; } = new();
     public CameraLink CameraLink { get; private set; } = null!;
     public PhoneLink PhoneLink { get; } = new();
+    /// <summary>Schowek Windowsa (null przed startem).</summary>
+    public ClipboardService? Clipboard => _clipboard;
 
     // Pliki z telefonu zbieramy przez chwilę, żeby przy 10 zdjęciach pokazać jedno powiadomienie.
     private readonly List<string> _receivedBatch = [];
@@ -60,14 +62,22 @@ public partial class App : Application
         _clipboard.CopiedOnPc += item =>
         {
             // Do wspólnej historii trafia tylko to, co PC udostępnia telefonowi.
-            if (Config.ShareClipboard) ClipboardHistory.Add(item.Text, "pc", item.Id);
+            if (Config.ShareClipboard) ClipboardHistory.Add(item);
         };
-        ClipboardHistory.Changed += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshClipboardHistory());
-        TransferHistory.Changed += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshTransfers());
+        ClipboardHistory.Changed += () =>
+        {
+            Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshClipboardHistory());
+            NotifyPhoneHistory();
+        };
+        TransferHistory.Changed += () =>
+        {
+            Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshTransfers());
+            NotifyPhoneHistory();
+        };
 
         CameraLink = new CameraLink(Camera);
         CameraLink.PhoneConnectionChanged += _ => Dispatcher.Invoke(() => _settingsWindow?.Refresh());
-        _server = new Server(Config, _clipboard, Outbox, Dispatcher) { CameraHandler = CameraLink.HandleAsync, LinkHandler = PhoneLink.HandleAsync };
+        _server = new Server(Config, _clipboard, Outbox, Dispatcher, ClipboardHistory, TransferHistory) { CameraHandler = CameraLink.HandleAsync, LinkHandler = PhoneLink.HandleAsync };
         PhoneLink.ConnectionChanged += () =>
         {
             Dispatcher.BeginInvoke(() => _settingsWindow?.Refresh());
@@ -266,9 +276,16 @@ public partial class App : Application
         _settingsWindow?.Refresh();
     }
 
-    private void OnClipboardFromPhone(ClipboardItem item)
+    private void OnClipboardFromPhone(ClipboardItem item, bool applied)
     {
-        ClipboardHistory.Add(item.Text, "phone", item.Id);
+        ClipboardHistory.Add(item);
+        // Tylko do historii (automatyczne wklejanie wyłączone) – bez dymka, iPhone sam to pokazał.
+        if (!applied) return;
+        if (item.Kind == "image")
+        {
+            ShowBalloon("Obraz z iPhone'a w schowku", "Wklej go (Ctrl+V) w dowolnym programie.");
+            return;
+        }
         var text = item.Text.Trim();
         bool isLink = !text.Any(char.IsWhiteSpace)
                       && Uri.TryCreate(text, UriKind.Absolute, out var uri)
@@ -313,6 +330,15 @@ public partial class App : Application
             ShowBalloon("Odebrano z iPhone'a", $"{FileNames.Count(files.Count)} — kliknij, aby otworzyć folder",
                 () => WindowsShell.OpenFolder(folder));
         }
+    }
+
+    // Zmiany historii przychodzą seriami (np. 10 zdjęć) – telefon dostaje jedno zdarzenie.
+    private Timer? _historyTimer;
+
+    private void NotifyPhoneHistory()
+    {
+        _historyTimer ??= new Timer(_ => PhoneLink.Notify("history"));
+        _historyTimer.Change(400, Timeout.Infinite);
     }
 
     /// <summary>

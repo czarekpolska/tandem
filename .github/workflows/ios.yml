@@ -28,6 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Najnowszy Xcode 26 (pasek Liquid Glass na iOS 26), jeśli jest na maszynie; inaczej domyślny.
+      - name: Wybierz Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC/Contents/Developer"; fi
+          xcodebuild -version
+
       - name: Zainstaluj XcodeGen
         run: |
           export HOMEBREW_NO_AUTO_UPDATE=1

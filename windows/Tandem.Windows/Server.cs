@@ -12,16 +12,25 @@ namespace Tandem;
 
 public record HelloRequest(string DeviceName);
 public record HelloResponse(string PcName, string Version);
-public record ClipboardPush(string Text);
+/// <summary>Tekst z telefonu. Force = „wklej na PC” (zawsze do schowka Windowsa, niezależnie od ustawienia).</summary>
+public record ClipboardPush(string Text, bool? Force);
 public record LocalSendRequest(List<string> Paths);
 
 /// <summary>Serwer HTTP w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
-public sealed class Server(Config config, ClipboardService clipboard, Outbox outbox, Dispatcher ui)
+public sealed class Server(Config config, ClipboardService clipboard, Outbox outbox, Dispatcher ui,
+    ClipboardHistory clipboardHistory, TransferHistory transferHistory)
 {
     public const string TokenHeader = "X-Tandem-Token";
     public const string FilenameHeader = "X-Tandem-Filename";
     /// <summary>"1" = plik zamówiony z okna PC (galeria) – bez dymka z powiadomieniem.</summary>
     public const string QuietHeader = "X-Tandem-Quiet";
+    /// <summary>"cache" = plik do pamięci podręcznej (przeciąganie z galerii) – bez historii i bez dymka.</summary>
+    public const string StoreHeader = "X-Tandem-Store";
+    /// <summary>"1" = nie zmieniaj pliku (np. HEIC z Live Photo – PC sam złoży Motion Photo).</summary>
+    public const string RawHeader = "X-Tandem-Raw";
+
+    /// <summary>Folder plików zamówionych do przeciągania z galerii.</summary>
+    public static string GalleryCacheFolder => Path.Combine(Config.CacheFolder, "Gallery");
 
     private WebApplication? _app;
 
@@ -115,12 +124,82 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             return Results.Ok(item);
         });
 
-        // Telefon -> PC.
+        // Telefon -> PC: tekst. Do historii zawsze, do schowka Windowsa wg ustawienia albo gdy telefon wymusza.
         app.MapPost("/api/clipboard", async (ClipboardPush push) =>
         {
             if (string.IsNullOrEmpty(push.Text)) return Results.BadRequest();
-            await ui.InvokeAsync(() => clipboard.SetFromPhone(push.Text));
+            bool apply = push.Force == true || config.AutoApplyPhoneClipboard;
+            await ui.InvokeAsync(() => clipboard.SetFromPhone(push.Text, apply));
+            return Results.Ok(new { applied = apply });
+        });
+
+        // Telefon -> PC: obraz (surowe bajty PNG/JPEG/HEIC). ?force=1 = wklej na PC.
+        app.MapPost("/api/clipboard/image", async (HttpContext ctx) =>
+        {
+            using var ms = new MemoryStream();
+            await ctx.Request.Body.CopyToAsync(ms, ctx.RequestAborted);
+            if (ms.Length == 0 || ms.Length > 50L * 1024 * 1024) return Results.BadRequest();
+            bool apply = ctx.Request.Query["force"] == "1" || config.AutoApplyPhoneClipboard;
+            bool ok = await ui.InvokeAsync(() => clipboard.SetImageFromPhone(ms.ToArray(), apply));
+            return ok ? Results.Ok(new { applied = apply }) : Results.BadRequest();
+        });
+
+        // Wspólna historia schowka (telefon pokazuje ją u siebie).
+        app.MapGet("/api/clipboard/history", () =>
+            clipboardHistory.Snapshot()
+                .Where(e => config.ShareClipboard || e.Source == "phone")
+                .Select(e => new { e.Id, e.Kind, e.Text, e.Source, e.At, e.Pinned }));
+
+        app.MapGet("/api/clipboard/{id}/image", (string id) =>
+        {
+            var entry = clipboardHistory.Get(id);
+            if (entry?.ImagePath is not { } path || !File.Exists(path)) return Results.NotFound();
+            if (entry.Source == "pc" && !config.ShareClipboard) return Results.NotFound();
+            return Results.File(path, "image/png");
+        });
+
+        app.MapPost("/api/clipboard/{id}/pin", (string id) =>
+        {
+            clipboardHistory.TogglePin(id);
             return Results.Ok();
+        });
+
+        app.MapDelete("/api/clipboard/{id}", (string id) =>
+        {
+            clipboardHistory.Remove(id);
+            return Results.Ok();
+        });
+
+        // Telefon: „Wklej na PC” dla wpisu z historii.
+        app.MapPost("/api/clipboard/{id}/apply", async (string id) =>
+        {
+            var entry = clipboardHistory.Get(id);
+            if (entry is null) return Results.NotFound();
+            bool ok = await ui.InvokeAsync(() =>
+            {
+                if (entry.ImagePath is { } path) return clipboard.CopyImage(path);
+                ClipboardService.Copy(entry.Text);
+                return true;
+            });
+            return ok ? Results.Ok() : Results.NotFound();
+        });
+
+        // --- Historia plików (zakładka Aktywność na iPhonie) ---
+        app.MapGet("/api/transfers", () =>
+            transferHistory.Snapshot().Take(60).Select(e => new
+            {
+                e.Id, e.Direction, e.Name, e.Size, e.At, e.Delivered, e.Dismissed,
+                Exists = File.Exists(e.Path),
+                Waiting = e.Direction == "out" && !e.Delivered && !e.Dismissed && e.OutboxId is { } oid && outbox.Get(oid) is not null,
+                e.OutboxId,
+            }));
+
+        app.MapGet("/api/transfers/{id}/thumb", async (string id) =>
+        {
+            var entry = transferHistory.Get(id);
+            if (entry is null || !File.Exists(entry.Path)) return Results.NotFound();
+            var jpeg = await ShellThumbnails.GetJpegAsync(entry.Path, 160);
+            return jpeg is null ? Results.NotFound() : Results.File(jpeg, "image/jpeg");
         });
 
         // --- Pliki telefon -> PC ---
@@ -129,7 +208,9 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         {
             var rawName = ctx.Request.Headers[FilenameHeader].ToString();
             var name = FileNames.Sanitize(Uri.UnescapeDataString(rawName));
-            var folder = config.EffectiveReceiveFolder;
+            bool toCache = ctx.Request.Headers[StoreHeader] == "cache";
+            bool raw = ctx.Request.Headers[RawHeader] == "1";
+            var folder = toCache ? GalleryCacheFolder : config.EffectiveReceiveFolder;
             Directory.CreateDirectory(folder);
 
             var (target, part) = FileNames.ReserveUnique(folder, name);
@@ -148,11 +229,11 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
                 throw;
             }
 
-            if (config.ConvertHeic && HeicConverter.IsHeic(target)
+            if (!raw && config.ConvertHeic && HeicConverter.IsHeic(target)
                 && await HeicConverter.ConvertAsync(target) is { } jpg)
                 target = jpg;
 
-            FileReceived?.Invoke(target, ctx.Request.Headers[QuietHeader] == "1");
+            if (!toCache) FileReceived?.Invoke(target, ctx.Request.Headers[QuietHeader] == "1");
             return Results.Ok(new { savedAs = Path.GetFileName(target) });
         });
 

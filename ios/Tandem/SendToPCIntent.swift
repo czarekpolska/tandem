@@ -32,7 +32,7 @@ struct SendToPCIntent: AppIntent {
         }
         guard let message = candidate, !message.isEmpty else { throw SendToPCError.emptyClipboard }
 
-        let ip = try await PCClient.sendClipboard(pairing, text: message)
+        let (ip, _) = try await PCClient.sendClipboard(pairing, text: message, force: true)
         pairing.lastGoodIP = ip
         pairing.save()
 

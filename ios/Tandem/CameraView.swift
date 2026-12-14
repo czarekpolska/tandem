@@ -148,8 +148,11 @@ struct CameraView: View {
             }
         }
         .toolbar(model.dimmed ? .hidden : .visible, for: .navigationBar)
+        // Kamera jest zakładką – po wygaszeniu znika też pasek zakładek (czarny ekran OLED).
+        .toolbar(model.dimmed ? .hidden : .visible, for: .tabBar)
+        .toolbarColorScheme(.dark, for: .navigationBar, .tabBar)
         .statusBarHidden(model.dimmed)
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
         .animation(.easeInOut(duration: 0.4), value: model.dimmed)
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }

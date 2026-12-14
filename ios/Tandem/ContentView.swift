@@ -1,6 +1,4 @@
-import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var store: PairingStore
@@ -8,11 +6,11 @@ struct ContentView: View {
     @State private var showScanner = false
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let pairing = store.pairing {
-                    HomeView(pairing: pairing)
-                } else {
+        Group {
+            if let pairing = store.pairing {
+                MainTabs(pairing: pairing)
+            } else {
+                NavigationStack {
                     NotPairedView(showScanner: $showScanner)
                 }
             }
@@ -34,7 +32,7 @@ struct ContentView: View {
                 }
             }
         }
-        // Za każdym razem, gdy wracasz do aplikacji: połączenie + świeży schowek z PC.
+        // Za każdym razem, gdy wracasz do aplikacji: połączenie, schowek iPhone'a do historii, świeże dane z PC.
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 Task { await store.connect() }
@@ -47,13 +45,14 @@ struct ContentView: View {
             LinkClient.shared.start(pairing)
         }
         .onAppear { LinkClient.shared.start(store.pairing) }
+        .task { await store.connect() }
     }
 }
 
 // MARK: - Galeria i kontakty na PC
 
 /// Zgody, których potrzebuje okno Tandem na PC (Galeria, Kontakty).
-private struct PhoneAccessCard: View {
+struct PhoneAccessCard: View {
     @ObservedObject private var link = LinkClient.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var photos = LinkPermissions.photosGranted
@@ -127,85 +126,10 @@ private struct PhoneAccessCard: View {
     }
 }
 
-// MARK: - Ekran główny
-
-private struct HomeView: View {
-    @EnvironmentObject private var store: PairingStore
-    let pairing: Pairing
-    @State private var showUnpairConfirm = false
-    @State private var showCamera = false
-    @ObservedObject private var link = LinkClient.shared
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                ComputerCard(pairing: pairing)
-                ClipboardCard()
-                FilesCard()
-                PhoneAccessCard()
-                Button {
-                    showCamera = true
-                } label: {
-                    GuideRow(icon: "video.fill",
-                             title: "Kamera dla PC",
-                             subtitle: "iPhone jako kamerka w Zoomie, Teams i Discordzie")
-                }
-                .buttonStyle(.plain)
-                NavigationLink {
-                    BackTapGuideView()
-                } label: {
-                    GuideRow(icon: "hand.tap.fill",
-                             title: "Wysyłaj stuknięciem",
-                             subtitle: "Stuknij 2× w tył iPhone'a, a schowek poleci na PC")
-                }
-                .buttonStyle(.plain)
-                NavigationLink {
-                    ShareGuideView()
-                } label: {
-                    GuideRow(icon: "square.and.arrow.up.fill",
-                             title: "Wysyłaj z menu Udostępnij",
-                             subtitle: "Zdjęcia i pliki na PC prosto ze Zdjęć, Safari i Plików")
-                }
-                .buttonStyle(.plain)
-            }
-            .padding()
-        }
-        .background(Theme.window.ignoresSafeArea())
-        .navigationTitle("Tandem")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Menu {
-                    Button(role: .destructive) {
-                        showUnpairConfirm = true
-                    } label: {
-                        Label("Rozłącz komputer", systemImage: "xmark.circle")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
-        .confirmationDialog("Rozłączyć \(pairing.pcName)?",
-                            isPresented: $showUnpairConfirm,
-                            titleVisibility: .visible) {
-            Button("Rozłącz", role: .destructive) { store.unpair() }
-        } message: {
-            Text("Aby połączyć ponownie, zeskanujesz kod QR z komputera.")
-        }
-        .navigationDestination(isPresented: $showCamera) {
-            CameraView(pairing: pairing)
-        }
-        // PC potrzebuje obrazu (Zoom/Teams albo podgląd w oknie Tandem) – sam otwieramy Kamerę.
-        .onChange(of: link.cameraRequests) { _ in
-            showCamera = true
-        }
-        .refreshable { await store.connect() }
-        .task { await store.connect() }
-    }
-}
+// MARK: - Wspólne elementy
 
 /// Karta: powierzchnia z cienką ramką (jak karty w aplikacji na PC).
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -220,7 +144,7 @@ private struct Card<Content: View>: View {
 }
 
 /// Ikona na miękkim tle akcentu – jednobarwna, jak na PC (gradient tylko w logo).
-private struct IconTile: View {
+struct IconTile: View {
     let systemName: String
     var size: CGFloat = 40
 
@@ -234,7 +158,7 @@ private struct IconTile: View {
 }
 
 /// Logo Tandem: dwa splecione pierścienie na gradiencie.
-private struct TandemMark: View {
+struct TandemMark: View {
     var size: CGFloat = 96
 
     var body: some View {
@@ -251,36 +175,7 @@ private struct TandemMark: View {
     }
 }
 
-private struct ComputerCard: View {
-    @EnvironmentObject private var store: PairingStore
-    let pairing: Pairing
-
-    var body: some View {
-        Card {
-            HStack(spacing: 14) {
-                IconTile(systemName: "desktopcomputer", size: 52)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(pairing.pcName)
-                        .font(.title3.bold())
-                        .lineLimit(1)
-                    StatusLine(status: store.status)
-                }
-                Spacer(minLength: 0)
-                Button {
-                    Task { await store.connect() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 36, height: 36)
-                        .background(Color(.tertiarySystemFill), in: Circle())
-                }
-                .disabled(store.status == .connecting)
-            }
-        }
-    }
-}
-
-private struct StatusLine: View {
+struct StatusLine: View {
     let status: PairingStore.Status
 
     var body: some View {
@@ -310,142 +205,7 @@ private struct StatusLine: View {
     }
 }
 
-private struct ClipboardCard: View {
-    @EnvironmentObject private var store: PairingStore
-
-    var body: some View {
-        Card {
-            HStack(spacing: 12) {
-                IconTile(systemName: "doc.on.clipboard")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Schowek").font(.headline)
-                    Text("Kopiuj na jednym, wklejaj na drugim")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if store.clipboardBusy { ProgressView() }
-            }
-
-            Divider()
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("iPhone → PC").font(.subheadline.weight(.semibold))
-                    Text("Wyślij to, co masz skopiowane")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                // Systemowy przycisk "Wklej" - iOS nie pyta wtedy o zgodę na wklejanie.
-                PasteButton(payloadType: String.self) { strings in
-                    let text = strings.joined(separator: "\n")
-                    Task { await store.sendToPC(text: text) }
-                }
-                .buttonBorderShape(.capsule)
-                .labelStyle(.titleAndIcon)
-                .disabled(store.clipboardBusy)
-            }
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("PC → iPhone").font(.subheadline.weight(.semibold))
-                    Text("Pobierz to, co skopiowałeś na PC")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    Task { await store.fetchClipboard(automatic: false) }
-                } label: {
-                    Label("Pobierz", systemImage: "arrow.down")
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .disabled(store.clipboardBusy)
-            }
-
-            if let last = store.lastClipboardText {
-                Text(last)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-        }
-    }
-}
-
-private struct FilesCard: View {
-    @EnvironmentObject private var store: PairingStore
-    @State private var photoItems: [PhotosPickerItem] = []
-    @State private var showFileImporter = false
-
-    var body: some View {
-        Card {
-            HStack(spacing: 12) {
-                IconTile(systemName: "folder.fill")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Pliki").font(.headline)
-                    Text("Zdjęcia i dokumenty w obie strony")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-
-            Divider()
-
-            Text("iPhone → PC").font(.subheadline.weight(.semibold))
-            HStack(spacing: 10) {
-                PhotosPicker(selection: $photoItems, matching: .any(of: [.images, .videos])) {
-                    Label("Zdjęcia", systemImage: "photo.on.rectangle")
-                        .frame(maxWidth: .infinity)
-                }
-                Button {
-                    showFileImporter = true
-                } label: {
-                    Label("Pliki", systemImage: "doc")
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .disabled(store.transfer != nil)
-
-            if let transfer = store.transfer {
-                TransferProgressView(transfer: transfer)
-            }
-
-            Divider()
-
-            Text("PC → iPhone").font(.subheadline.weight(.semibold))
-            if store.inbox.isEmpty {
-                Text("Na komputerze kliknij plik prawym przyciskiem → **Wyślij do** → **iPhone (Tandem)**. Pojawi się tutaj.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ForEach(store.inbox) { entry in
-                    InboxRow(entry: entry)
-                }
-            }
-        }
-        .onChange(of: photoItems) { items in
-            guard !items.isEmpty else { return }
-            photoItems = []
-            Task { await store.uploadPhotos(items) }
-        }
-        .fileImporter(isPresented: $showFileImporter,
-                      allowedContentTypes: [.item],
-                      allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result, !urls.isEmpty {
-                Task { await store.uploadFiles(urls, securityScoped: true) }
-            }
-        }
-    }
-}
-
-private struct TransferProgressView: View {
+struct TransferProgressView: View {
     let transfer: PairingStore.Transfer
 
     var body: some View {
@@ -476,64 +236,7 @@ private struct TransferProgressView: View {
     }
 }
 
-private struct InboxRow: View {
-    @EnvironmentObject private var store: PairingStore
-    let entry: OutboxEntry
-
-    private var icon: String {
-        switch MediaKind(fileName: entry.name) {
-        case .photo?: return "photo"
-        case .video?: return "film"
-        case nil: return "doc"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(.tint)
-                .frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            if store.downloadingID == entry.id {
-                ProgressView()
-            } else {
-                Button {
-                    Task { await store.download(entry) }
-                } label: {
-                    Text("Pobierz")
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .disabled(store.downloadingID != nil)
-
-                Button {
-                    Task { await store.dismiss(entry) }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color(.tertiarySystemFill), in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-private struct GuideRow: View {
+struct GuideRow: View {
     let icon: String
     let title: String
     let subtitle: String
@@ -559,7 +262,7 @@ private struct GuideRow: View {
 
 // MARK: - Instrukcja: stuknięcie w tył
 
-private struct BackTapGuideView: View {
+struct BackTapGuideView: View {
     var body: some View {
         List {
             Section {
@@ -598,7 +301,7 @@ private struct BackTapGuideView: View {
 
 // MARK: - Instrukcja: menu Udostępnij
 
-private struct ShareGuideView: View {
+struct ShareGuideView: View {
     var body: some View {
         List {
             Section {
@@ -632,7 +335,7 @@ private struct ShareGuideView: View {
 }
 
 /// Numerowany krok instrukcji.
-private struct Step: View {
+struct Step: View {
     let number: Int
     let text: LocalizedStringKey
 

@@ -10,8 +10,8 @@ settings:
   base:
     # Tryb Swift 5 (jak w Privault) - bez ścisłej współbieżności Swift 6.
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.6.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "0.7.0"
+    CURRENT_PROJECT_VERSION: "7"
 
 targets:
   Tandem:
@@ -23,11 +23,15 @@ targets:
       path: Tandem/Info.plist
       properties:
         CFBundleDisplayName: Tandem
+        # Polski jako język aplikacji: etykiety kontaktów („komórka”, „dom”) i nazwy albumów („Ulubione”) po polsku.
+        CFBundleDevelopmentRegion: pl
+        CFBundleLocalizations:
+          - pl
         NSCameraUsageDescription: Aparat skanuje kod QR z komputera i działa jako kamerka „Tandem Camera” dla PC.
         NSLocalNetworkUsageDescription: Tandem łączy się z Twoim komputerem w domowej sieci Wi-Fi.
-        NSPhotoLibraryAddUsageDescription: Tandem zapisuje w Zdjęciach zdjęcia i filmy przysłane z komputera.
+        NSPhotoLibraryAddUsageDescription: Tandem zapisuje w Zdjęciach zdjęcia, filmy i Live Photo przysłane z komputera.
         NSPhotoLibraryUsageDescription: Tandem pokazuje Twoje zdjęcia i filmy w oknie Galeria na komputerze i wysyła na PC te, które wybierzesz.
-        NSContactsUsageDescription: Tandem pokazuje Twoje kontakty w oknie Kontakty na komputerze.
+        NSContactsUsageDescription: Tandem pokazuje Twoje kontakty (ze zdjęciami) w oknie Kontakty na komputerze.
         # Folder "Tandem" w aplikacji Pliki (Na moim iPhonie) - tam lądują pliki z PC.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

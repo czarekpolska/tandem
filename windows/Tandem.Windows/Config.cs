@@ -5,6 +5,13 @@ using System.Text.Json.Serialization;
 
 namespace Tandem;
 
+public static class LiveModes
+{
+    public const string Motion = "motion";
+    public const string Separate = "separate";
+    public const string Still = "still";
+}
+
 /// <summary>Ustawienia zapisywane w %APPDATA%\Tandem\config.json.</summary>
 public sealed class Config
 {
@@ -22,8 +29,17 @@ public sealed class Config
     /// <summary>Czy telefon może pobierać schowek z PC.</summary>
     public bool ShareClipboard { get; set; } = true;
 
+    /// <summary>To, co przyjdzie ze schowka iPhone'a, od razu trafia do schowka Windowsa (inaczej tylko do historii).</summary>
+    public bool AutoApplyPhoneClipboard { get; set; } = true;
+
     /// <summary>Zamieniaj zdjęcia HEIC z iPhone'a na JPG.</summary>
     public bool ConvertHeic { get; set; } = true;
+
+    /// <summary>
+    /// Live Photo pobrane z galerii iPhone'a: "motion" = jeden plik Motion Photo (jak we Flicku, Galeria Windows
+    /// odtwarza ruch), "separate" = zdjęcie i film osobno, "still" = samo zdjęcie.
+    /// </summary>
+    public string LivePhotoMode { get; set; } = LiveModes.Motion;
 
     /// <summary>Folder na pliki z iPhone'a (null = domyślny: Pobrane\Tandem).</summary>
     public string? ReceiveFolder { get; set; }
@@ -36,6 +52,13 @@ public sealed class Config
 
     public static string Folder { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Tandem");
+
+    /// <summary>Obrazki z historii schowka.</summary>
+    public static string ClipboardImagesFolder => Path.Combine(Folder, "clipboard");
+
+    /// <summary>Pliki tymczasowe (np. zdjęcia z galerii przeciągane na pulpit) – można je w każdej chwili usunąć.</summary>
+    public static string CacheFolder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tandem", "Cache");
 
     private static string FilePath => Path.Combine(Folder, "config.json");
 

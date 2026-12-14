@@ -4,6 +4,10 @@ import SwiftUI
 struct TandemApp: App {
     @StateObject private var store = PairingStore()
 
+    init() {
+        AppSettings.registerDefaults()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

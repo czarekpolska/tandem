@@ -41,6 +41,18 @@ public static class FileNames
         }
     }
 
+    /// <summary>Wolna nazwa w folderze ("zdjęcie (2).jpg"), bez tworzenia pliku – dla zapisu w całości od razu.</summary>
+    public static string UniquePath(string folder, string name)
+    {
+        var baseName = Path.GetFileNameWithoutExtension(name);
+        var ext = Path.GetExtension(name);
+        for (int i = 1; ; i++)
+        {
+            var candidate = Path.Combine(folder, i == 1 ? name : $"{baseName} ({i}){ext}");
+            if (!File.Exists(candidate) && !File.Exists(candidate + PartSuffix)) return candidate;
+        }
+    }
+
     public static string Count(int n)
     {
         if (n == 1) return "1 plik";
@@ -58,6 +70,15 @@ public sealed class OutboxItem
     public string Name { get; set; } = "";
     public long Size { get; set; }
     public DateTimeOffset AddedAt { get; set; } = DateTimeOffset.Now;
+    /// <summary>"photos" = do zapisania w Zdjęciach na iPhonie (z okna Galeria) – nie pokazuje się na liście „Z komputera”.</summary>
+    public string? Purpose { get; set; }
+    /// <summary>Live Photo: wspólny identyfikator pary i rola ("still" / "video").</summary>
+    public string? PairId { get; set; }
+    public string? Role { get; set; }
+    /// <summary>Live Photo: moment w filmie odpowiadający zdjęciu (sekundy).</summary>
+    public double StillTime { get; set; }
+    /// <summary>Plik tymczasowy Tandem (np. część rozdzielonego Motion Photo) – usuwany po odebraniu.</summary>
+    public bool Temporary { get; set; }
 }
 
 /// <summary>
@@ -110,9 +131,30 @@ public sealed class Outbox
         return added;
     }
 
+    /// <summary>Pliki do zapisania w Zdjęciach iPhone'a (z okna Galeria). Nie sprawdza duplikatów.</summary>
+    public List<OutboxItem> AddForPhotos(IEnumerable<OutboxItem> items)
+    {
+        var added = new List<OutboxItem>();
+        lock (_lock)
+        {
+            foreach (var item in items)
+            {
+                if (!File.Exists(item.Path)) continue;
+                item.Purpose = "photos";
+                if (item.Size == 0) item.Size = new FileInfo(item.Path).Length;
+                if (string.IsNullOrEmpty(item.Name)) item.Name = System.IO.Path.GetFileName(item.Path);
+                _items.Add(item);
+                added.Add(item);
+            }
+            if (added.Count > 0) Save();
+        }
+        return added;
+    }
+
+    /// <summary>Lista „Z komputera” na iPhonie (bez plików zamówionych do Zdjęć).</summary>
     public List<OutboxItem> List()
     {
-        lock (_lock) return _items.Where(i => File.Exists(i.Path)).ToList();
+        lock (_lock) return _items.Where(i => i.Purpose != "photos" && File.Exists(i.Path)).ToList();
     }
 
     public OutboxItem? Get(string id)
@@ -124,9 +166,15 @@ public sealed class Outbox
     {
         lock (_lock)
         {
-            bool removed = _items.RemoveAll(i => i.Id == id) > 0;
-            if (removed) Save();
-            return removed;
+            var item = _items.FirstOrDefault(i => i.Id == id);
+            if (item is null) return false;
+            _items.Remove(item);
+            Save();
+            if (item.Temporary)
+            {
+                try { File.Delete(item.Path); } catch { /* sprzątanie – nie krytyczne */ }
+            }
+            return true;
         }
     }
 
