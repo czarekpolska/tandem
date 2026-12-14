@@ -381,6 +381,7 @@ public partial class GalleryPage : UserControl
         if (_album is not null)
         {
             _album = null;
+            ResetFilter();
             ResetPhotos();
         }
         if (_mode == "albums") { if (!_albumsLoaded) _ = LoadAlbumsAsync(); else UpdateChrome(); }
@@ -392,6 +393,7 @@ public partial class GalleryPage : UserControl
     {
         if (sender is not FrameworkElement { Tag: AlbumTile album }) return;
         _album = album.Album;
+        ResetFilter();
         ResetPhotos();
         _ = LoadMoreAsync();
     }
@@ -399,6 +401,7 @@ public partial class GalleryPage : UserControl
     private void Back_Click(object sender, RoutedEventArgs e)
     {
         _album = null;
+        ResetFilter();
         ResetPhotos();
         UpdateChrome();
     }
@@ -414,6 +417,13 @@ public partial class GalleryPage : UserControl
         _total = -1;
         _lastFolder = null;
         GridScroll.ScrollToTop();
+    }
+
+    /// <summary>Wejście do albumu / wyjście z niego zaczyna od „Wszystkie” – filtr nie przecieka między widokami.</summary>
+    private void ResetFilter()
+    {
+        _filter = "all"; // najpierw pole: Filter_Checked zobaczy ten sam tag i nie przeładuje drugi raz
+        FilterAll.IsChecked = true;
     }
 
     private void Filter_Checked(object sender, RoutedEventArgs e)

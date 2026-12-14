@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Zakładka „Ustawienia” (zębatka): komputer, schowek, dostęp dla PC, skróty, rozłączanie.
 struct SettingsView: View {
@@ -31,6 +32,11 @@ struct SettingsView: View {
                         .disabled(store.status == .connecting)
                     }
                     .padding(.vertical, 4)
+                    HStack {
+                        Label("Adres", systemImage: "wifi")
+                        Spacer()
+                        HiddenText(text: Self.address(of: pairing))
+                    }
                 } header: {
                     Text("Komputer")
                 }
@@ -98,10 +104,56 @@ struct SettingsView: View {
         }
     }
 
+    /// Adres, pod którym iPhone łączy się z PC (ostatnio działający albo pierwszy z kodu QR).
+    private static func address(of pairing: Pairing) -> String {
+        let ip = pairing.lastGoodIP ?? pairing.ips.first ?? "?"
+        return "\(ip):\(pairing.port)"
+    }
+
     private static var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "\(short) (\(build))"
+    }
+}
+
+/// Tekst zasłonięty rozmyciem (np. adres IP – na wypadek nagrywania ekranu).
+/// Stuknięcie odkrywa go na 10 s, drugie stuknięcie zasłania od razu.
+struct HiddenText: View {
+    let text: String
+    @State private var shown = false
+    @State private var hideTask: Task<Void, Never>?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.body.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .blur(radius: shown ? 0 : 6)
+                .accessibilityHidden(!shown)
+            Image(systemName: shown ? "eye.slash" : "eye")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.accentText)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(shown ? text : "Adres zasłonięty")
+        .accessibilityHint(shown ? "Stuknij, aby zasłonić" : "Stuknij, aby pokazać")
+        .accessibilityAddTraits(.isButton)
+        .onDisappear { hideTask?.cancel(); shown = false }
+    }
+
+    @MainActor private func toggle() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }
+        hideTask?.cancel()
+        guard shown else { return }
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { shown = false }
+        }
     }
 }

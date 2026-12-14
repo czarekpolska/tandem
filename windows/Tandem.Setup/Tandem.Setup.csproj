@@ -15,7 +15,6 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Tandem.Setup</RootNamespace>
     <AssemblyName>TandemSetup</AssemblyName>
-    <Version>0.7.0</Version>
     <ApplicationIcon>..\Tandem.Windows\Assets\tandem.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>

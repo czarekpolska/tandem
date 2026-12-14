@@ -59,15 +59,15 @@
         </DockPanel>
 
         <!-- Menu -->
-        <StackPanel Grid.Row="1" Margin="8,8,8,8">
-            <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" Tag="&#xE80F;" Content="Główna" IsChecked="True" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavFiles" Style="{StaticResource NavItem}" Tag="&#xE8B7;" Content="Pliki" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavGallery" Style="{StaticResource NavItem}" Tag="&#xE91B;" Content="Galeria" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavContacts" Style="{StaticResource NavItem}" Tag="&#xE77B;" Content="Kontakty" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavCamera" Style="{StaticResource NavItem}" Tag="&#xE722;" Content="Kamera" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavClipboard" Style="{StaticResource NavItem}" Tag="&#xE77F;" Content="Schowek" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavGeneral" Style="{StaticResource NavItem}" Tag="&#xE713;" Content="Ogólne" Checked="Nav_Checked" />
-        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="8,8,8,8" LastChildFill="False">
+            <RadioButton x:Name="NavHome" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE80F;" Content="Główna" IsChecked="True" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavFiles" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE8B7;" Content="Pliki" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavGallery" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE91B;" Content="Galeria" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavContacts" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE77B;" Content="Kontakty" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavCamera" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE722;" Content="Kamera" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavClipboard" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE77F;" Content="Schowek" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavSettings" DockPanel.Dock="Bottom" Style="{StaticResource NavItem}" Tag="&#xE713;" Content="Ustawienia" Checked="Nav_Checked" />
+        </DockPanel>
 
         <Grid Grid.Row="1" Grid.Column="1" x:Name="Pages">
 
@@ -155,57 +155,16 @@
                 <StackPanel Style="{StaticResource Page}">
                     <TextBlock Text="Pliki" Style="{StaticResource PageTitle}" />
                     <TextBlock Text="Z iPhone'a na komputer" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;" />
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Content="Otwórz" Style="{StaticResource SubtleButton}" Click="OpenFolder_Click" />
-                                <Button Content="Zmień…" Margin="8,0,0,0" Click="ChangeFolder_Click" />
+                                <Button Content="Ustawienia…" Margin="8,0,0,0" Click="GoSettings_Click" />
                             </StackPanel>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Folder na pliki z iPhone'a" Style="{StaticResource RowTitle}" />
-                                <TextBlock x:Name="FolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border x:Name="DefaultFolderRow" Style="{StaticResource GroupCard}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE777;" />
-                            <Button DockPanel.Dock="Right" Content="Przywróć" Click="DefaultFolder_Click" VerticalAlignment="Center" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Przywróć domyślny folder" Style="{StaticResource RowTitle}" />
-                                <TextBlock x:Name="DefaultFolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
-                            <CheckBox x:Name="FilesHeicBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="Heic_Changed" Unchecked="Heic_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Zamieniaj zdjęcia HEIC na JPG" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="JPG otworzy każdy program. Oryginał HEIC jest usuwany po udanej konwersji." Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE714;" />
-                            <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal">
-                                    <RadioButton x:Name="LiveMotion" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Motion Photo" Tag="motion"
-                                                 Checked="LiveMode_Checked" ToolTip="Jeden plik: zdjęcie z doklejonym filmem" />
-                                    <RadioButton x:Name="LiveSeparate" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Osobno" Tag="separate"
-                                                 Checked="LiveMode_Checked" ToolTip="Zdjęcie i film jako dwa pliki" />
-                                    <RadioButton x:Name="LiveStill" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Zdjęcie" Tag="still"
-                                                 Checked="LiveMode_Checked" ToolTip="Samo zdjęcie, bez ruchu" />
-                                </StackPanel>
-                            </Border>
-                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="Live Photo z galerii iPhone'a" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Motion Photo – zdjęcie z doklejonym filmem, jak we Flicku (Galeria Windows i Android odtwarzają ruch). Zdjęcie zostaje w HEIC, bez utraty jakości."
-                                           Style="{StaticResource RowDesc}" />
+                                <TextBlock Text="Pliki z iPhone'a trafiają do folderu" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="FilesFolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -492,37 +451,13 @@
             <ScrollViewer x:Name="ClipboardPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Style="{StaticResource Page}">
                     <TextBlock Text="Schowek" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE77F;" />
-                            <CheckBox x:Name="ClipboardBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="Clipboard_Changed" Unchecked="Clipboard_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Udostępniaj schowek komputera telefonowi" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="iPhone pobiera tekst ze schowka PC, gdy otworzysz Tandem. Hasła z menedżerów haseł nigdy nie są wysyłane."
-                                           Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
-                            <CheckBox x:Name="AutoApplyBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="AutoApply_Changed" Unchecked="AutoApply_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Automatycznie wklejaj schowek z iPhone'a" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="To, co iPhone przyśle, od razu trafia do schowka komputera. Wyłączone – tylko do historii poniżej (na iPhonie możesz wtedy wymusić „Wklej na PC”)."
-                                           Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
+                            <Button DockPanel.Dock="Right" Content="Ustawienia…" Click="GoSettings_Click" VerticalAlignment="Center" />
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Teksty i obrazy w obie strony" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Tandem na iPhonie sam czyta schowek telefonu, gdy go otworzysz, i dokłada go do wspólnej historii. Linki z iPhone'a otworzysz z powiadomienia."
-                                           Style="{StaticResource RowDesc}" />
+                                <TextBlock x:Name="ClipboardSummary" Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -570,11 +505,14 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- ============ Ogólne ============ -->
-            <ScrollViewer x:Name="GeneralPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+            <!-- ============ Ustawienia (wszystkie w jednym miejscu) ============ -->
+            <ScrollViewer x:Name="SettingsPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Ogólne" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
+                    <TextBlock Text="Ustawienia" Style="{StaticResource PageTitle}" />
+
+                    <!-- Ogólne -->
+                    <TextBlock Text="Ogólne" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7E8;" />
                             <CheckBox x:Name="AutoStartBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
@@ -585,9 +523,164 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;" />
+                            <Button DockPanel.Dock="Right" Content="Otwórz" Style="{StaticResource SubtleButton}" Click="OpenConfigFolder_Click" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Folder z ustawieniami i historią" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="ConfigFolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
 
-                    <TextBlock Text="Telefon" Style="{StaticResource SectionHeader}" />
+                    <!-- Schowek -->
+                    <TextBlock Text="Schowek" Style="{StaticResource SectionHeader}" />
                     <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE77F;" />
+                            <CheckBox x:Name="ClipboardBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="Clipboard_Changed" Unchecked="Clipboard_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Udostępniaj schowek komputera telefonowi" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="iPhone pobiera schowek PC, gdy otworzysz Tandem. Hasła z menedżerów haseł nigdy nie są wysyłane."
+                                           Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
+                            <CheckBox x:Name="AutoApplyBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="AutoApply_Changed" Unchecked="AutoApply_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Automatycznie wklejaj schowek z iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="To, co iPhone przyśle, od razu trafia do schowka komputera. Wyłączone – tylko do historii na stronie Schowek."
+                                           Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Pliki i zdjęcia -->
+                    <TextBlock Text="Pliki i zdjęcia" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="Otwórz" Style="{StaticResource SubtleButton}" Click="OpenFolder_Click" />
+                                <Button Content="Zmień…" Margin="8,0,0,0" Click="ChangeFolder_Click" />
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Folder na pliki z iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="FolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border x:Name="DefaultFolderRow" Style="{StaticResource GroupCard}">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE777;" />
+                            <Button DockPanel.Dock="Right" Content="Przywróć" Click="DefaultFolder_Click" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Przywróć domyślny folder" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="DefaultFolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
+                            <CheckBox x:Name="FilesHeicBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="Heic_Changed" Unchecked="Heic_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Zamieniaj zdjęcia HEIC na JPG" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="JPG otworzy każdy program. Oryginał HEIC jest usuwany po udanej konwersji." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE714;" />
+                            <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="LiveMotion" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Motion Photo" Tag="motion"
+                                                 Checked="LiveMode_Checked" ToolTip="Jeden plik: zdjęcie z doklejonym filmem" />
+                                    <RadioButton x:Name="LiveSeparate" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Osobno" Tag="separate"
+                                                 Checked="LiveMode_Checked" ToolTip="Zdjęcie i film jako dwa pliki" />
+                                    <RadioButton x:Name="LiveStill" GroupName="LiveMode" Style="{StaticResource Segment}" Content="Zdjęcie" Tag="still"
+                                                 Checked="LiveMode_Checked" ToolTip="Samo zdjęcie, bez ruchu" />
+                                </StackPanel>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Live Photo z galerii iPhone'a" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Motion Photo – zdjęcie z doklejonym filmem, jak we Flicku (Galeria Windows i Android odtwarzają ruch). Zdjęcie zostaje w HEIC, bez utraty jakości."
+                                           Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE74D;" />
+                            <Button x:Name="ClearCacheButton" DockPanel.Dock="Right" Content="Wyczyść" Click="ClearCache_Click" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Pamięć podręczna galerii" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="CacheText" Style="{StaticResource RowDesc}" TextWrapping="Wrap"
+                                           Text="Zdjęcia pobrane do podglądu i przeciągania. Można je usunąć w każdej chwili." />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Kamera -->
+                    <TextBlock Text="Kamera" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE722;" />
+                            <Button DockPanel.Dock="Right" Content="Obraz i aparat…" Click="GoCamera_Click" VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Tandem Camera" Style="{StaticResource RowTitle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <Ellipse x:Name="SettingsCameraDot" Style="{StaticResource StatusDot}" />
+                                    <TextBlock x:Name="SettingsCameraStatus" FontSize="12" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Połączenie -->
+                    <TextBlock Text="Połączenie" Style="{StaticResource SectionHeader}" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="SettingsDeviceName" Style="{StaticResource RowTitle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <Ellipse x:Name="SettingsPhoneDot" Style="{StaticResource StatusDot}" />
+                                    <TextBlock x:Name="SettingsPhoneStatus" FontSize="12" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE701;" />
+                            <Button x:Name="AddressRevealButton" DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" VerticalAlignment="Center"
+                                    Click="AddressReveal_Click" ToolTip="Adres jest zasłonięty, np. na wypadek nagrywania ekranu">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="AddressRevealIcon" Style="{StaticResource Icon}" Text="&#xE7B3;" Margin="0,0,8,0" />
+                                    <TextBlock x:Name="AddressRevealLabel" Text="Pokaż" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Adres w sieci" Style="{StaticResource RowTitle}" />
+                                <!-- Zasłonięty (rozmycie) – odkrywa kliknięcie, sam znika po 10 s. -->
+                                <TextBlock x:Name="AddressText" Style="{StaticResource RowDesc}" TextWrapping="Wrap" Cursor="Hand"
+                                           MouseLeftButtonUp="AddressReveal_Click" ToolTip="Kliknij, aby pokazać">
+                                    <TextBlock.Effect><BlurEffect x:Name="AddressBlur" Radius="10" KernelType="Gaussian" /></TextBlock.Effect>
+                                </TextBlock>
+                                <TextBlock Text="iPhone musi być w tej samej sieci Wi-Fi." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xED14;" />
                             <Button DockPanel.Dock="Right" Content="Pokaż kod QR" Click="ShowQr_Click" VerticalAlignment="Center" />
@@ -616,6 +709,7 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- O programie -->
                     <TextBlock Text="O programie" Style="{StaticResource SectionHeader}" />
                     <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
                         <DockPanel>

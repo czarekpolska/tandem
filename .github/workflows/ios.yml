@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "ios/**"
+      - "VERSION"
       - ".github/workflows/ios.yml"
 
 concurrency:
@@ -55,7 +56,9 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$(tr -d '[:space:]' < ../VERSION)" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
 
       - name: Spakuj do .ipa
         run: |

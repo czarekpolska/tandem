@@ -9,7 +9,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Tandem</AssemblyName>
     <RootNamespace>Tandem</RootNamespace>
-    <Version>0.8.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>Assets\tandem.ico</ApplicationIcon>
   </PropertyGroup>

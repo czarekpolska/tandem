@@ -91,7 +91,22 @@ final class CameraModel: ObservableObject {
 
     /// Po 5 s bez dotyku: czarny ekran i minimalna jasność (OLED – prawie zero prądu na ekran).
     private func dimIfIdle() {
-        guard !dimmed, Date().timeIntervalSince(lastTouch) > 5 else { return }
+        guard Date().timeIntervalSince(lastTouch) > 5 else { return }
+        dim()
+    }
+
+    /// Przycisk „Wygaś ekran”: od razu, bez czekania 5 s. Opóźnienie, bo to samo stuknięcie
+    /// trafia też do `touched()` (gest na całym ekranie) – inaczej ekran od razu by się rozjaśnił.
+    func dimNow() {
+        lastTouch = .distantPast
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            self?.dim()
+        }
+    }
+
+    private func dim() {
+        guard !dimmed else { return }
         if case .failed = state { return }
         dimmed = true
         savedBrightness = UIScreen.main.brightness
@@ -125,32 +140,19 @@ struct CameraView: View {
                     .ignoresSafeArea()
                     .opacity(model.state == .live ? 1 : 0)
 
-                VStack(spacing: 14) {
-                    StatusPill(state: model.state, stats: model.stats)
-                        .padding(.top, 8)
-                    Spacer()
-                    if model.state != .live { WaitingInfo(state: model.state) }
-                    Spacer()
-                    CameraControls(model: model)
-                }
-                .padding(.bottom, 16)
+                if model.state != .live { WaitingInfo(state: model.state) }
+                CameraOverlay(model: model)
             } else {
                 DimmedView(state: model.state)
             }
         }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { model.touched() })
-        .navigationTitle("Kamera")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                FormatMenu(model: model)
-            }
-        }
-        .toolbar(model.dimmed ? .hidden : .visible, for: .navigationBar)
+        // Wariant B: obraz na cały ekran, bez paska nawigacji – status i format pływają na górze.
+        .toolbar(.hidden, for: .navigationBar)
         // Kamera jest zakładką – po wygaszeniu znika też pasek zakładek (czarny ekran OLED).
         .toolbar(model.dimmed ? .hidden : .visible, for: .tabBar)
-        .toolbarColorScheme(.dark, for: .navigationBar, .tabBar)
+        .toolbarColorScheme(.dark, for: .tabBar)
         .statusBarHidden(model.dimmed)
         .environment(\.colorScheme, .dark)
         .animation(.easeInOut(duration: 0.4), value: model.dimmed)
@@ -161,6 +163,188 @@ struct CameraView: View {
             if phase == .background { model.streamer.stop() }
             if phase == .active { model.streamer.start(); model.touched() }
         }
+    }
+}
+
+/// Wszystko, co pływa nad obrazem: status i format u góry, kolumna przycisków z prawej,
+/// wygaszanie, obiektywy i statystyki na dole.
+private struct CameraOverlay: View {
+    @ObservedObject var model: CameraModel
+    @State private var panel: CameraPanel?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top) {
+                StatusPill(state: model.state)
+                Spacer(minLength: 8)
+                FormatMenu(model: model)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+
+            Spacer(minLength: 12)
+            HStack {
+                Spacer()
+                VStack(spacing: 4) {
+                    ForEach(items) { item in
+                        HintButton(item: item, hintEdge: .leading, onPress: { model.touched() })
+                    }
+                }
+                .padding(5)
+                .glass(in: Capsule())
+            }
+            .padding(.trailing, 14)
+            Spacer(minLength: 12)
+
+            VStack(spacing: 10) {
+                if let panel {
+                    SliderPanel(panel: panel, model: model)
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                HStack(spacing: 12) {
+                    HintButton(item: HintItem(id: "dim", icon: "moon.fill", title: "Wygaś ekran",
+                                              detail: "Kamera nadaje dalej, ekran gaśnie też sam po chwili",
+                                              active: false) { model.dimNow() },
+                               hintEdge: .top, onPress: { model.touched() })
+                        .glass(in: Circle())
+                    LensPicker(model: model)
+                }
+                StatsLine(state: model.state, stats: model.stats)
+            }
+            .padding(.bottom, 12)
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: panel)
+    }
+
+    /// Przyciski w kolumnie. Przytrzymanie rozwija podpis z nazwą i stanem.
+    private var items: [HintItem] {
+        let s = model.settings
+        var list = [
+            HintItem(id: "lock", icon: s.locked ? "lock.fill" : "lock.open.fill", title: "Blokada ostrości",
+                     detail: s.locked ? "Włączona – obraz nie „pływa”" : "Wyłączona – stuknij w obraz, by ustawić ostrość",
+                     active: s.locked) { model.change { $0.locked.toggle() } },
+            HintItem(id: "exposure", icon: "sun.max.fill", title: "Jasność",
+                     detail: String(format: "%+.1f EV", s.exposureBias).replacingOccurrences(of: ".", with: ",") + " – stuknij, by zmienić",
+                     active: panel == .exposure || abs(s.exposureBias) > 0.05) { toggle(.exposure) },
+        ]
+        if model.info?.hasTorch ?? (s.lens != .front) {
+            list.append(HintItem(id: "torch", icon: s.torch > 0.01 ? "flashlight.on.fill" : "flashlight.off.fill", title: "Latarka",
+                                 detail: s.torch < 0.01 ? "Wyłączona – doświetli twarz w ciemnym pokoju" : "Włączona · \(Int(s.torch * 100))%",
+                                 active: panel == .torch || s.torch > 0.01) { toggle(.torch) })
+        }
+        list += [
+            HintItem(id: "mirror", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", title: "Odbicie lustrzane",
+                     detail: s.mirrored ? "Włączone – rozmówcy widzą odbicie" : "Wyłączone",
+                     active: s.mirrored) { model.change { $0.mirrored.toggle() } },
+            HintItem(id: "stabilization", icon: "hand.raised.fill", title: "Stabilizacja",
+                     detail: s.stabilization ? "Włączona – lekko przycina kadr" : "Wyłączona – włącz, gdy trzymasz telefon w ręce",
+                     active: s.stabilization) { model.change { $0.stabilization.toggle() } },
+            HintItem(id: "effects", icon: "wand.and.stars", title: "Efekty iOS",
+                     detail: "Portret i Studio z Centrum sterowania", active: false) { model.streamer.showSystemEffects() },
+        ]
+        return list
+    }
+
+    private func toggle(_ value: CameraPanel) {
+        panel = panel == value ? nil : value
+    }
+}
+
+enum CameraPanel { case exposure, torch }
+
+/// Przycisk z rozwijanym podpisem.
+struct HintItem: Identifiable {
+    let id: String
+    let icon: String
+    let title: String
+    let detail: String
+    let active: Bool
+    let action: () -> Void
+}
+
+/// Okrągły przycisk: stuknięcie = działanie, przytrzymanie = podpis (nazwa i stan) rozwija się obok na 2,5 s.
+/// Podczas gdy podpis jest widoczny, stuknięcie dalej działa i podpis od razu pokazuje nowy stan.
+private struct HintButton: View {
+    let item: HintItem
+    let hintEdge: Edge
+    let onPress: () -> Void
+    @State private var showHint = false
+    @State private var hideTask: Task<Void, Never>?
+
+    var body: some View {
+        Image(systemName: item.icon)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 46, height: 46)
+            .background(Circle().fill(item.active ? Color(hex: 0x5B54EA) : Color.clear))
+            .contentShape(Circle())
+            .onTapGesture {
+                onPress()
+                item.action()
+            }
+            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 20) { reveal() }
+            .overlay(alignment: hintEdge == .leading ? .trailing : .bottomLeading) {
+                if showHint {
+                    label
+                        .fixedSize()
+                        .offset(x: hintEdge == .leading ? -56 : 0, y: hintEdge == .top ? -56 : 0)
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.6, anchor: hintEdge == .leading ? .trailing : .bottomLeading).combined(with: .opacity),
+                            removal: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(.spring(response: 0.3, dampingFraction: 0.78), value: showHint)
+            .accessibilityElement()
+            .accessibilityLabel(item.title)
+            .accessibilityValue(item.detail)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { item.action() }
+    }
+
+    private var label: some View {
+        VStack(alignment: hintEdge == .leading ? .trailing : .leading, spacing: 2) {
+            Text(item.title)
+                .font(.subheadline.weight(.semibold))
+            Text(item.detail)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.78))
+        }
+        .multilineTextAlignment(hintEdge == .leading ? .trailing : .leading)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 250, alignment: hintEdge == .leading ? .trailing : .leading)
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    @MainActor private func reveal() {
+        onPress()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        showHint = true
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            showHint = false
+        }
+    }
+}
+
+extension View {
+    /// Szkło jak w pasku zakładek: Liquid Glass na iOS 26, materiał na starszych.
+    @ViewBuilder
+    func glass<S: Shape>(in shape: S) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+        #else
+        self.background(.ultraThinMaterial, in: shape)
+        #endif
     }
 }
 
@@ -216,44 +400,81 @@ private struct WaitingInfo: View {
 
 private struct StatusPill: View {
     let state: CameraStreamer.State
-    let stats: CameraStreamer.Stats
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             Circle()
                 .fill(color)
-                .frame(width: 8, height: 8)
-            Text(text)
-                .font(.footnote.weight(.semibold).monospacedDigit())
-            if stats.hot && state == .live {
-                Image(systemName: "thermometer.sun.fill")
-                    .foregroundStyle(.orange)
+                .frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.caption.weight(.bold))
+                    .tracking(0.5)
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.78))
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.leading, 11)
+        .padding(.trailing, 14)
+        .padding(.vertical, 7)
+        .glass(in: Capsule())
     }
 
     private var color: Color {
         switch state {
-        case .live: return .red
-        case .waiting: return .green
-        case .connecting: return .yellow
+        case .live: return Color(hex: 0xFF453A)
+        case .waiting: return Color(hex: 0x4ADE80)
+        case .connecting: return Color(hex: 0xFBBF24)
         case .failed: return .orange
         }
     }
 
-    private var text: String {
+    private var title: String {
         switch state {
-        case .live:
-            let size = stats.height > 0 ? "\(stats.height)p" : "HD"
-            return "NA ŻYWO · \(size) · " + String(format: "%.0f kl/s · %.1f Mb/s", stats.fps, stats.megabits)
-        case .waiting: return "Połączono · czeka na aplikację na PC"
-        case .connecting: return "Łączenie…"
-        case .failed: return "Ponawiam połączenie…"
+        case .live: return "NA ŻYWO"
+        case .waiting: return "GOTOWE"
+        case .connecting: return "ŁĄCZENIE"
+        case .failed: return "BRAK POŁĄCZENIA"
         }
+    }
+
+    private var subtitle: String {
+        switch state {
+        case .live: return "PC odbiera obraz"
+        case .waiting: return "Aparat śpi, czeka na aplikację na PC"
+        case .connecting: return "Szukam komputera…"
+        case .failed: return "Ponawiam…"
+        }
+    }
+}
+
+/// Drobne statystyki pod obiektywami (tylko na żywo).
+private struct StatsLine: View {
+    let state: CameraStreamer.State
+    let stats: CameraStreamer.Stats
+
+    var body: some View {
+        if state == .live {
+            HStack(spacing: 6) {
+                Text(text)
+                if stats.hot {
+                    Label("gorąco", systemImage: "thermometer.sun.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.85))
+            .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
+        }
+    }
+
+    private var text: String {
+        let size = stats.height > 0 ? "\(stats.height)p" : "HD"
+        return "\(size) · " + String(format: "%.0f kl./s · %.1f Mb/s", stats.fps, stats.megabits)
+            .replacingOccurrences(of: ".", with: ",")
+            .replacingOccurrences(of: "kl,/s", with: "kl./s")
     }
 }
 
@@ -382,8 +603,8 @@ private struct FormatMenu: View {
             Text(label)
                 .font(.footnote.weight(.semibold).monospacedDigit())
                 .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.vertical, 8)
+                .glass(in: Capsule())
         }
     }
 
@@ -395,65 +616,6 @@ private struct FormatMenu: View {
 }
 
 // MARK: - Sterowanie kamerą
-
-private struct CameraControls: View {
-    @ObservedObject var model: CameraModel
-    @State private var panel: Panel?
-
-    enum Panel { case exposure, torch }
-
-    var body: some View {
-        VStack(spacing: 14) {
-            if let panel {
-                SliderPanel(panel: panel, model: model)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            LensPicker(model: model)
-
-            HStack(spacing: 14) {
-                RoundButton(icon: model.settings.locked ? "lock.fill" : "lock.open.fill",
-                            active: model.settings.locked,
-                            label: "Blokada") {
-                    model.change { $0.locked.toggle() }
-                }
-                RoundButton(icon: "sun.max.fill",
-                            active: panel == .exposure || abs(model.settings.exposureBias) > 0.05,
-                            label: "Jasność") {
-                    toggle(.exposure)
-                }
-                if model.info?.hasTorch ?? (model.settings.lens != .front) {
-                    RoundButton(icon: model.settings.torch > 0.01 ? "flashlight.on.fill" : "flashlight.off.fill",
-                                active: panel == .torch || model.settings.torch > 0.01,
-                                label: "Światło") {
-                        toggle(.torch)
-                    }
-                }
-                RoundButton(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right",
-                            active: model.settings.mirrored,
-                            label: "Lustro") {
-                    model.change { $0.mirrored.toggle() }
-                }
-                RoundButton(icon: "hand.raised.fill",
-                            active: model.settings.stabilization,
-                            label: "Stabiliz.") {
-                    model.change { $0.stabilization.toggle() }
-                }
-                RoundButton(icon: "wand.and.stars", active: false, label: "Efekty") {
-                    model.touched()
-                    model.streamer.showSystemEffects()
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: panel)
-    }
-
-    private func toggle(_ value: Panel) {
-        model.touched()
-        panel = panel == value ? nil : value
-    }
-}
 
 /// Wybór obiektywu jak w aplikacji Aparat: 0,5× · 1× · 3× · Przód.
 private struct LensPicker: View {
@@ -478,7 +640,7 @@ private struct LensPicker: View {
             }
         }
         .padding(6)
-        .background(.ultraThinMaterial, in: Capsule())
+        .glass(in: Capsule())
     }
 
     private func zoomLabel(_ lens: CameraLens) -> String {
@@ -493,34 +655,9 @@ private struct LensPicker: View {
     }
 }
 
-private struct RoundButton: View {
-    let icon: String
-    let active: Bool
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(active ? AnyShapeStyle(Color(hex: 0x5B54EA)) : AnyShapeStyle(Material.ultraThinMaterial)))
-                Text(label)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// Suwak jasności (EV) albo mocy latarki.
 private struct SliderPanel: View {
-    let panel: CameraControls.Panel
+    let panel: CameraPanel
     @ObservedObject var model: CameraModel
 
     var body: some View {
@@ -550,6 +687,6 @@ private struct SliderPanel: View {
         .tint(Theme.accentOnDark)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
+        .glass(in: Capsule())
     }
 }

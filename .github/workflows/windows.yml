@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - "windows/**"
+      - "VERSION"
       - "native/**"
       - "tools/build-setup.ps1"
       - ".github/workflows/windows.yml"

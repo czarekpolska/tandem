@@ -13,7 +13,7 @@ using Tandem.Theme;
 
 namespace Tandem;
 
-/// <summary>Główne okno Tandem: menu po lewej (Główna, Pliki, Kamera, Schowek, Ogólne), strony z kartami po prawej.</summary>
+/// <summary>Główne okno Tandem: menu po lewej (Główna, Pliki, Galeria, Kontakty, Kamera, Schowek, a na dole Ustawienia), strony z kartami po prawej.</summary>
 public partial class SettingsWindow : Window
 {
     private readonly Config _config;
@@ -36,6 +36,8 @@ public partial class SettingsWindow : Window
         SourceInitialized += (_, _) => TandemTheme.ApplyFrame(this);
         VersionText.Text = $"Tandem {typeof(App).Assembly.GetName().Version?.ToString(3)}";
         MachineText.Text = $"Komputer: {Environment.MachineName}";
+        ConfigFolderText.Text = Config.Folder;
+        ConfigFolderText.ToolTip = Config.Folder;
         Refresh();
         RefreshClipboardHistory();
         RefreshTransfers();
@@ -87,18 +89,30 @@ public partial class SettingsWindow : Window
             DeviceName.Text = "Brak telefonu";
             SetStatus(PhoneDot, PhoneStatus, Tone.Wait, "Nie sparowano – kliknij „Kod QR”");
         }
+        SettingsDeviceName.Text = DeviceName.Text;
+        SetStatus(SettingsPhoneDot, SettingsPhoneStatus, _config.PairedDeviceName is null ? Tone.Wait : connected ? Tone.Ok : Tone.Neutral,
+            _config.PairedDeviceName is null ? "Nie sparowano – pokaż kod QR poniżej" : PhoneStatus.Text);
+        var ips = NetworkInfo.LocalIPv4Addresses();
+        AddressText.Text = ips.Count == 0
+            ? "Brak połączenia z siecią – podłącz komputer do Wi-Fi albo kabla."
+            : string.Join(", ", ips.Select(ip => $"{ip}:{_config.Port}"));
 
         // Pliki
         FolderText.Text = _config.EffectiveReceiveFolder;
         FolderText.ToolTip = _config.EffectiveReceiveFolder;
         DefaultFolderRow.Visibility = string.IsNullOrWhiteSpace(_config.ReceiveFolder) ? Visibility.Collapsed : Visibility.Visible;
         DefaultFolderText.Text = Config.DefaultReceiveFolder;
+        FilesFolderText.Text = _config.EffectiveReceiveFolder;
+        FilesFolderText.ToolTip = _config.EffectiveReceiveFolder;
+        ClipboardSummary.Text = (_config.ShareClipboard ? "Schowek PC jest udostępniany iPhone'owi" : "Schowek PC nie jest udostępniany")
+            + (_config.AutoApplyPhoneClipboard ? " · schowek z iPhone'a wkleja się sam." : " · schowek z iPhone'a trafia tylko do historii.");
 
         // Kamera
         var (title, tone, status, hint) = DescribeCamera(app, connected);
         CameraTitle.Text = title;
         SetStatus(CameraDot, CameraStatus, tone, status);
         SetStatus(HomeCameraDot, HomeCameraStatus, tone, status);
+        SetStatus(SettingsCameraDot, SettingsCameraStatus, tone, status);
         CameraHint.Text = hint;
         CameraHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
         RefreshCamera();
@@ -163,12 +177,14 @@ public partial class SettingsWindow : Window
                  : sender == NavContacts ? ContactsPage
                  : sender == NavCamera ? CameraPage
                  : sender == NavClipboard ? ClipboardPage
-                 : sender == NavGeneral ? GeneralPage
+                 : sender == NavSettings ? SettingsPage
                  : (FrameworkElement)HomePage;
         foreach (FrameworkElement p in Pages.Children) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
         UpdatePreviewActive();
         if (page == GalleryPage) GalleryPage.Activate();
         if (page == ContactsPage) ContactsPage.Activate();
+        if (page == SettingsPage) _ = RefreshCacheSizeAsync();
+        else if (_addressShown) SetAddressShown(false);
 
         // 12px w lewo + przenikanie, 300 ms (duration-slow).
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -184,6 +200,94 @@ public partial class SettingsWindow : Window
     // ---------------------------------------------------------------- telefon
 
     private void ShowQr_Click(object sender, RoutedEventArgs e) => App.Current.ShowPairWindow();
+
+    /// <summary>Otwiera stronę Ustawienia (np. z przycisku „Ustawienia…” na stronach Pliki i Schowek).</summary>
+    public void ShowSettingsPage() => NavSettings.IsChecked = true;
+
+    // ---------------------------------------------------------------- zasłonięty adres IP (Ustawienia → Połączenie)
+
+    private DispatcherTimer? _addressHideTimer;
+    private bool _addressShown;
+
+    private void AddressReveal_Click(object sender, RoutedEventArgs e) => SetAddressShown(!_addressShown);
+
+    private void SetAddressShown(bool shown)
+    {
+        _addressShown = shown;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        AddressBlur.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty,
+            new DoubleAnimation(shown ? 0 : 10, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        AddressRevealLabel.Text = shown ? "Ukryj" : "Pokaż";
+        AddressRevealIcon.Text = shown ? "\uED1A" : "\uE7B3"; // przekreślone oko / oko
+        AddressText.ToolTip = shown ? "Kliknij, aby zasłonić" : "Kliknij, aby pokazać";
+
+        _addressHideTimer?.Stop();
+        if (!shown) return;
+        _addressHideTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _addressHideTimer.Tick -= AddressHideTick;
+        _addressHideTimer.Tick += AddressHideTick;
+        _addressHideTimer.Start();
+    }
+
+    private void AddressHideTick(object? sender, EventArgs e) => SetAddressShown(false);
+
+    private void GoSettings_Click(object sender, RoutedEventArgs e) => ShowSettingsPage();
+
+    private void GoCamera_Click(object sender, RoutedEventArgs e) => NavCamera.IsChecked = true;
+
+    private void OpenConfigFolder_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(Config.Folder);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{Config.Folder}\"") { UseShellExecute = true });
+    }
+
+    // ---------------------------------------------------------------- pamięć podręczna (Ustawienia → Pliki i zdjęcia)
+
+    private static long CacheSize()
+    {
+        var dir = new DirectoryInfo(Config.CacheFolder);
+        if (!dir.Exists) return 0;
+        long total = 0;
+        foreach (var file in dir.EnumerateFiles("*", SearchOption.AllDirectories))
+        {
+            try { total += file.Length; } catch (IOException) { }
+        }
+        return total;
+    }
+
+    private async Task RefreshCacheSizeAsync()
+    {
+        long size = await Task.Run(CacheSize);
+        CacheText.Text = size == 0
+            ? "Pusto. Tu trafiają zdjęcia pobrane z galerii do podglądu i przeciągania."
+            : $"{FormatSize(size)} – zdjęcia pobrane z galerii do podglądu i przeciągania. Można je usunąć w każdej chwili.";
+        ClearCacheButton.IsEnabled = size > 0;
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 * 1024 => $"{Math.Max(1, bytes / 1024)} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
+        _ => $"{bytes / (1024.0 * 1024 * 1024):0.##} GB",
+    };
+
+    private async void ClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        ClearCacheButton.IsEnabled = false;
+        int skipped = await Task.Run(() =>
+        {
+            int locked = 0;
+            var dir = new DirectoryInfo(Config.CacheFolder);
+            if (!dir.Exists) return 0;
+            foreach (var file in dir.EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                try { file.Delete(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { locked++; }
+            }
+            return locked;
+        });
+        await RefreshCacheSizeAsync();
+        ShowToast(skipped == 0 ? "Wyczyszczono pamięć podręczną" : $"Wyczyszczono – {skipped} plików jest w użyciu");
+    }
     private void SendFiles_Click(object sender, RoutedEventArgs e) => App.Current.PickFilesToSend();
 
     private void ResetAsk_Click(object sender, RoutedEventArgs e)
@@ -253,6 +357,7 @@ public partial class SettingsWindow : Window
         if (_loading) return;
         _config.AutoApplyPhoneClipboard = AutoApplyBox.IsChecked == true;
         _config.Save();
+        Refresh();
     }
 
     private void LiveMode_Checked(object sender, RoutedEventArgs e)

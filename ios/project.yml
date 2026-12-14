@@ -10,8 +10,8 @@ settings:
   base:
     # Tryb Swift 5 (jak w Privault) - bez ścisłej współbieżności Swift 6.
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7.0"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "0.9.0" # nadpisywane w CI z pliku VERSION
+    CURRENT_PROJECT_VERSION: "9" # w CI = numer runu
 
 targets:
   Tandem:
@@ -23,6 +23,8 @@ targets:
       path: Tandem/Info.plist
       properties:
         CFBundleDisplayName: Tandem
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Polski jako język aplikacji: etykiety kontaktów („komórka”, „dom”) i nazwy albumów („Ulubione”) po polsku.
         CFBundleDevelopmentRegion: pl
         CFBundleLocalizations:

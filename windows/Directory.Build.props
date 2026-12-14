@@ -1,0 +1,7 @@
+<Project>
+  <!-- Jedna wersja dla PC i iOS: plik VERSION w katalogu głównym repo (iOS czyta go w ios.yml). -->
+  <PropertyGroup>
+    <TandemVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\VERSION').Trim())</TandemVersion>
+    <Version>$(TandemVersion)</Version>
+  </PropertyGroup>
+</Project>
