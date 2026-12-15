@@ -852,6 +852,8 @@ private struct SliderPanel: View {
                 Text(model.settings.torch < 0.01 ? "wył." : "\(Int(model.settings.torch * 100))%")
                     .font(.footnote.monospacedDigit())
                     .frame(width: 36)
+            case .format:
+                EmptyView() // format ma własny panel (FormatPanel)
             }
             Image(systemName: panel == .exposure ? "sun.max.fill" : "flashlight.on.fill")
         }
