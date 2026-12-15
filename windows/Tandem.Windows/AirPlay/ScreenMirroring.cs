@@ -28,7 +28,7 @@ public sealed class ScreenMirroring : IDisposable
 #pragma warning disable CS0618
     private WasapiOut? _output;
 #pragma warning restore CS0618
-    private BufferedWaveProvider? _buffer;
+    private JitterBuffer? _buffer;
     private VolumeSampleProvider? _volumeProvider;
     private float _volume = 1f;
 
@@ -205,10 +205,10 @@ public sealed class ScreenMirroring : IDisposable
         {
             try
             {
-                _buffer = new BufferedWaveProvider(new WaveFormat(44100, 16, 2)) { DiscardOnBufferOverflow = true };
+                _buffer = new JitterBuffer(new WaveFormat(44100, 16, 2));
                 _volumeProvider = new VolumeSampleProvider(_buffer.ToSampleProvider());
 #pragma warning disable CS0618 // WasapiOut: prosty i wystarczy (60 ms bufora)
-                _output = new WasapiOut(NAudio.CoreAudioApi.AudioClientShareMode.Shared, 60);
+                _output = new WasapiOut(NAudio.CoreAudioApi.AudioClientShareMode.Shared, 100);
 #pragma warning restore CS0618
                 _output.Init(_volumeProvider);
                 _output.Play();
@@ -221,9 +221,7 @@ public sealed class ScreenMirroring : IDisposable
             }
         }
         if (_volumeProvider is not null) _volumeProvider.Volume = _volume;
-        // Zbyt duże opóźnienie (np. po zacięciu) – wyrzucamy zaległości, żeby dźwięk nie odstawał od obrazu.
-        if (_buffer!.BufferedDuration > TimeSpan.FromMilliseconds(400)) _buffer.ClearBuffer();
-        _buffer.AddSamples(pcm, 0, bytes);
+        _buffer!.Add(pcm, bytes);
     }
 
     private void StopAudio()
@@ -238,5 +236,61 @@ public sealed class ScreenMirroring : IDisposable
     public void Dispose()
     {
         Stop();
+    }
+}
+
+/// <summary>
+/// Bufor na nierówno przychodzący dźwięk (Wi-Fi): gra dopiero po zebraniu ~200 ms, po wyczerpaniu zbiera zapas
+/// od nowa (zamiast trzeszczeć), a gdy zaległości urosną ponad ~600 ms, wyrzuca najstarsze do ~200 ms (dźwięk nie odstaje od obrazu).
+/// </summary>
+internal sealed class JitterBuffer(WaveFormat format) : IWaveProvider
+{
+    private readonly byte[] _ring = new byte[format.AverageBytesPerSecond * 4];
+    private int _read, _count;
+    private bool _priming = true;
+    private readonly int _target = format.AverageBytesPerSecond / 5 / 4 * 4;       // 200 ms
+    private readonly int _max = format.AverageBytesPerSecond * 6 / 10 / 4 * 4;      // 600 ms
+    private readonly object _lock = new();
+
+    public WaveFormat WaveFormat => format;
+
+    public void Add(byte[] data, int bytes)
+    {
+        lock (_lock)
+        {
+            for (int i = 0; i < bytes; i++)
+            {
+                if (_count == _ring.Length) { _read = (_read + 1) % _ring.Length; _count--; }
+                _ring[(_read + _count) % _ring.Length] = data[i];
+                _count++;
+            }
+            if (_count > _max)
+            {
+                int drop = _count - _target;
+                _read = (_read + drop) % _ring.Length;
+                _count -= drop;
+            }
+        }
+    }
+
+    public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<byte> buffer)
+    {
+        lock (_lock)
+        {
+            if (_priming && _count >= _target) _priming = false;
+            int n = 0;
+            if (!_priming)
+            {
+                n = Math.Min(buffer.Length, _count) / 4 * 4;
+                for (int i = 0; i < n; i++) buffer[i] = _ring[(_read + i) % _ring.Length];
+                _read = (_read + n) % _ring.Length;
+                _count -= n;
+                if (n < buffer.Length) _priming = true; // zabrakło – zbieramy zapas od nowa
+            }
+            buffer[n..].Clear(); // cisza zamiast urwania strumienia
+            return buffer.Length;
+        }
     }
 }
