@@ -11,7 +11,11 @@ import UIKit
 ///               {"id":8,"cmd":"photos.thumbs","ids":[…],"size":224}
 ///               {"id":9,"cmd":"photos.export","ids":[…],"target":"folder"|"cache","live":"motion"|"separate"|"still"}
 ///               {"cmd":"photos.albums"} · {"cmd":"photos.import","items":[{id,name,size,pairId,role,stillTime}]}
-///               {"cmd":"contacts.list"} · {"cmd":"contacts.thumbs","ids":[…]} · {"cmd":"phone.call"|"phone.sms","number":"…"}
+///               {"id":10,"cmd":"photos.index","offset":0,"limit":5000,"filter":…,"sort":…,"album":…?}
+///                   → {"total","offset","ids":[…],"t":[unix s],"f":[1=film|2=Live|4=ulubione],"d":[s filmu]} – lekki spis całej galerii
+///               {"id":12,"cmd":"photos.preview","ids":["…"],"size":2048} → binarnie duży JPEG (indeks 0) + {"width","height"}
+///               {"cmd":"contacts.list"} · {"cmd":"contacts.thumbs","ids":[…]} · {"cmd":"contacts.photo","ids":["…"]} (pełne zdjęcie)
+///               {"cmd":"phone.call"|"phone.sms","number":"…"}
 ///               {"cmd":"clipboard.set","text":"…"|"entryId":"…"} · {"id":11,"cmd":"camera.open"}
 ///               {"event":"history"} – bez odpowiedzi: zmieniła się historia schowka/plików na PC
 /// telefon → PC: {"id":7,"ok":true,"result":{…}} | {"id":7,"ok":false,"code":"photos-denied","error":"…"}
@@ -191,6 +195,10 @@ final class LinkClient: ObservableObject {
             withPhotos(id, task) { self.listPhotos(id, json, task) }
         case "photos.thumbs":
             withPhotos(id, task) { self.sendThumbs(id, json, task) }
+        case "photos.index":
+            withPhotos(id, task) { self.indexPhotos(id, json, task) }
+        case "photos.preview":
+            withPhotos(id, task) { self.sendPreview(id, json, task) }
         case "photos.export":
             guard let ip, let pairing else { return }
             withPhotos(id, task) { self.exportPhotos(id, json, ip: ip, pairing: pairing, task) }
@@ -203,6 +211,8 @@ final class LinkClient: ObservableObject {
             listContacts(id, task)
         case "contacts.thumbs":
             sendContactThumbs(id, json, task)
+        case "contacts.photo":
+            sendContactPhoto(id, json, task)
         case "phone.call", "phone.sms":
             openPhone(id, cmd: cmd, json, task)
         case "clipboard.set":
@@ -306,6 +316,61 @@ final class LinkClient: ObservableObject {
             }
         }
         reply(id, ["total": result.count, "items": items], on: task)
+    }
+
+    /// Lekki spis galerii (porcjami do 5000): PC od razu zna wszystkie zdjęcia i rysuje całą siatkę,
+    /// a miniatury dociąga przy przewijaniu. Tablice zamiast obiektów – ~50 B na zdjęcie.
+    private func indexPhotos(_ id: Int, _ json: [String: Any], _ task: URLSessionWebSocketTask) {
+        let offset = max(0, (json["offset"] as? NSNumber)?.intValue ?? 0)
+        let limit = min(5000, max(1, (json["limit"] as? NSNumber)?.intValue ?? 5000))
+        let filter = json["filter"] as? String ?? "all"
+        let sort = json["sort"] as? String ?? "newest"
+        let album = json["album"] as? String
+        let result = fetch(filter: filter, sort: sort, album: album, reset: offset == 0)
+
+        var ids: [String] = [], times: [Int] = [], flags: [Int] = [], durations: [Int] = []
+        if offset < result.count {
+            let end = min(result.count, offset + limit)
+            ids.reserveCapacity(end - offset)
+            result.enumerateObjects(at: IndexSet(integersIn: offset..<end), options: []) { asset, _, _ in
+                ids.append(asset.localIdentifier)
+                times.append(Int(asset.creationDate?.timeIntervalSince1970 ?? 0))
+                var f = 0
+                if asset.mediaType == .video { f |= 1 }
+                if asset.mediaSubtypes.contains(.photoLive) { f |= 2 }
+                if asset.isFavorite { f |= 4 }
+                flags.append(f)
+                durations.append(Int(asset.duration.rounded()))
+            }
+        }
+        reply(id, ["total": result.count, "offset": offset, "ids": ids, "t": times, "f": flags, "d": durations], on: task)
+    }
+
+    /// Duży podgląd jednego zdjęcia (domyślnie 2048 px, JPEG) – do przeglądarki zdjęć na PC.
+    /// Filmy i Live Photo PC odtwarza z pliku pobranego przez photos.export (target "cache").
+    private func sendPreview(_ id: Int, _ json: [String: Any], _ task: URLSessionWebSocketTask) {
+        let ids = json["ids"] as? [String] ?? []
+        let side = CGFloat(min(4096, max(256, (json["size"] as? NSNumber)?.intValue ?? 2048)))
+        guard let assetID = ids.first, let asset = assets(for: [assetID]).first ?? nil else {
+            fail(id, code: "not-found", "Nie ma takiego zdjęcia na iPhonie.", on: task)
+            return
+        }
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
+        options.isNetworkAccessAllowed = true
+        options.isSynchronous = false
+        imageManager.requestImage(for: asset, targetSize: CGSize(width: side, height: side),
+                                  contentMode: .aspectFit, options: options) { image, _ in
+            self.work.async {
+                guard let image, let jpeg = image.jpegData(compressionQuality: 0.85) else {
+                    self.fail(id, code: "failed", "Nie udało się przygotować podglądu.", on: task)
+                    return
+                }
+                self.sendBinary(id: id, index: 0, payload: jpeg, on: task)
+                self.reply(id, ["width": asset.pixelWidth, "height": asset.pixelHeight], on: task)
+            }
+        }
     }
 
     private func assets(for ids: [String]) -> [PHAsset?] {
@@ -646,6 +711,28 @@ final class LinkClient: ObservableObject {
             store.requestAccess(for: .contacts) { _, _ in run() }
         } else {
             run()
+        }
+    }
+
+    /// Pełne zdjęcie jednego kontaktu (do dużego podglądu na PC), binarnie jak miniatury.
+    private func sendContactPhoto(_ id: Int, _ json: [String: Any], _ task: URLSessionWebSocketTask) {
+        let ids = json["ids"] as? [String] ?? []
+        work.async {
+            guard LinkPermissions.contactsGranted else {
+                self.fail(id, code: "contacts-denied", "Tandem nie ma dostępu do kontaktów.", on: task)
+                return
+            }
+            let keys = [CNContactImageDataKey as CNKeyDescriptor, CNContactThumbnailImageDataKey as CNKeyDescriptor]
+            guard let contactID = ids.first,
+                  let contact = try? CNContactStore().unifiedContact(withIdentifier: contactID, keysToFetch: keys),
+                  let data = contact.imageData ?? contact.thumbnailImageData,
+                  let image = UIImage(data: data),
+                  let jpeg = image.jpegData(compressionQuality: 0.9) else {
+                self.fail(id, code: "not-found", "Ten kontakt nie ma zdjęcia.", on: task)
+                return
+            }
+            self.sendBinary(id: id, index: 0, payload: jpeg, on: task)
+            self.reply(id, ["width": Int(image.size.width * image.scale), "height": Int(image.size.height * image.scale)], on: task)
         }
     }
 

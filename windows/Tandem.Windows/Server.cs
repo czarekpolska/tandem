@@ -114,6 +114,26 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             return new HelloResponse(Environment.MachineName, typeof(Server).Assembly.GetName().Version?.ToString(3) ?? "0");
         });
 
+        // --- Komputer: karta „Komputer” i przycisk „Zablokuj PC” w aplikacji na iPhonie ---
+
+        app.MapGet("/api/pc/info", () => new
+        {
+            name = Environment.MachineName,
+            user = Environment.UserName,
+            version = typeof(Server).Assembly.GetName().Version?.ToString(3) ?? "0",
+            os = Environment.OSVersion.VersionString,
+            ips = NetworkInfo.LocalIPv4Addresses(),
+            port = config.Port,
+            uptimeSeconds = Environment.TickCount64 / 1000,
+            tandemUptimeSeconds = (long)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds,
+        });
+
+        app.MapPost("/api/pc/lock", () =>
+        {
+            // Jak Win+L. Działa z sesji użytkownika (Tandem działa jako zwykły program).
+            return LockWorkStation() ? Results.Ok() : Results.Problem("Nie udało się zablokować komputera.");
+        });
+
         // --- Schowek ---
 
         // PC -> telefon. 204 = nic do pobrania (pusto albo udostępnianie wyłączone).
@@ -284,4 +304,7 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         var b = Encoding.UTF8.GetBytes(config.Token);
         return CryptographicOperations.FixedTimeEquals(a, b);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool LockWorkStation();
 }

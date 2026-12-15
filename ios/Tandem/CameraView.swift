@@ -10,6 +10,13 @@ final class CameraModel: ObservableObject {
     @Published var dimmed = false
     @Published var settings = CameraSettings.load()
     @Published var info: CameraStreamer.DeviceInfo?
+    /// Obrót elementów interfejsu jak w Aparacie (ekran zostaje w pionie): 0, 90 albo -90 stopni.
+    @Published var uiAngle: Double = 0
+    /// Otwarty suwak albo panel formatu – wtedy ekran nie gaśnie sam.
+    @Published var panel: CameraPanel? { didSet { touched() } }
+    /// Widoczny podpis przycisku (id) – też wstrzymuje wygaszanie.
+    @Published var hintID: String?
+    private var hintTask: Task<Void, Never>?
     let lenses = CameraLens.available
 
     let streamer: CameraStreamer
@@ -59,9 +66,9 @@ final class CameraModel: ObservableObject {
         orientationObserver = NotificationCenter.default.addObserver(
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.streamer.updateOrientation(UIDevice.current.orientation) }
+            Task { @MainActor in self?.orientationChanged() }
         }
-        streamer.updateOrientation(UIDevice.current.orientation)
+        orientationChanged()
         streamer.start()
         touched()
         dimTask = Task { [weak self] in
@@ -83,14 +90,50 @@ final class CameraModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
+    /// Obrót telefonu: aparat dostaje orientację, a ikony i podpisy obracają się w miejscu.
+    /// Leżąc płasko / do góry nogami – zostaje poprzedni obrót (jak w Aparacie).
+    private func orientationChanged() {
+        let orientation = UIDevice.current.orientation
+        streamer.updateOrientation(orientation)
+        let angle: Double
+        switch orientation {
+        case .portrait: angle = 0
+        case .landscapeLeft: angle = 90   // góra telefonu w lewo → treść obracamy w prawo
+        case .landscapeRight: angle = -90
+        default: return
+        }
+        guard angle != uiAngle else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { uiAngle = angle }
+    }
+
+    var sideways: Bool { uiAngle != 0 }
+
     /// Stuknięcie: pokaż podgląd na 5 s.
     func touched() {
         lastTouch = Date()
         undim()
     }
 
+    /// Podpis przycisku na 2,5 s (przytrzymanie). Stuknięcie w trakcie tylko odświeża stan w podpisie.
+    func showHint(_ id: String) {
+        touched()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) { hintID = id }
+        hintTask?.cancel()
+        hintTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            withAnimation(.easeOut(duration: 0.2)) { self.hintID = nil }
+            self.touched() // 5 s liczone od zniknięcia podpisu
+        }
+    }
+
+    /// Coś jest otwarte (suwak, format, podpis) – nie gasimy ekranu.
+    private var holdAwake: Bool { panel != nil || hintID != nil }
+
     /// Po 5 s bez dotyku: czarny ekran i minimalna jasność (OLED – prawie zero prądu na ekran).
     private func dimIfIdle() {
+        if holdAwake { lastTouch = Date(); return }
         guard Date().timeIntervalSince(lastTouch) > 5 else { return }
         dim()
     }
@@ -98,6 +141,9 @@ final class CameraModel: ObservableObject {
     /// Przycisk „Wygaś ekran”: od razu, bez czekania 5 s. Opóźnienie, bo to samo stuknięcie
     /// trafia też do `touched()` (gest na całym ekranie) – inaczej ekran od razu by się rozjaśnił.
     func dimNow() {
+        hintTask?.cancel()
+        hintID = nil
+        panel = nil
         lastTouch = .distantPast
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
@@ -140,7 +186,11 @@ struct CameraView: View {
                     .ignoresSafeArea()
                     .opacity(model.state == .live ? 1 : 0)
 
-                if model.state != .live { WaitingInfo(state: model.state) }
+                if model.state != .live {
+                    WaitingInfo(state: model.state)
+                        .frame(maxWidth: 380)
+                        .rotationEffect(.degrees(model.uiAngle))
+                }
                 CameraOverlay(model: model)
             } else {
                 DimmedView(state: model.state)
@@ -168,53 +218,94 @@ struct CameraView: View {
 
 /// Wszystko, co pływa nad obrazem: status i format u góry, kolumna przycisków z prawej,
 /// wygaszanie, obiektywy i statystyki na dole.
+/// Po obróceniu telefonu poziomo (ekran zostaje w pionie) elementy obracają się w miejscu jak w Aparacie,
+/// a podpisy, suwaki i panel formatu pokazują się na środku, ułożone wzdłuż dłuższego boku.
 private struct CameraOverlay: View {
     @ObservedObject var model: CameraModel
-    @State private var panel: CameraPanel?
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .top) {
-                StatusPill(state: model.state)
-                Spacer(minLength: 8)
-                FormatMenu(model: model)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
+        ZStack {
+            VStack(spacing: 0) {
+                HStack(alignment: .top) {
+                    StatusPill(state: model.state, compact: model.sideways)
+                        .deviceRotated(model.uiAngle)
+                    Spacer(minLength: 8)
+                    FormatButton(model: model)
+                        .deviceRotated(model.uiAngle)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
 
-            Spacer(minLength: 12)
-            HStack {
-                Spacer()
-                VStack(spacing: 4) {
-                    ForEach(items) { item in
-                        HintButton(item: item, hintEdge: .leading, onPress: { model.touched() })
+                if !model.sideways, model.panel == .format {
+                    FormatPanel(model: model)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                Spacer(minLength: 12)
+                HStack {
+                    Spacer()
+                    VStack(spacing: 4) {
+                        ForEach(items) { item in
+                            HintButton(item: item, hintEdge: .leading, model: model)
+                        }
+                    }
+                    .padding(5)
+                    .glass(in: Capsule())
+                }
+                .padding(.trailing, 14)
+                Spacer(minLength: 12)
+
+                VStack(spacing: 10) {
+                    if !model.sideways, let panel = model.panel, panel != .format {
+                        SliderPanel(panel: panel, model: model)
+                            .padding(.horizontal, 16)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    HStack(spacing: 12) {
+                        HintButton(item: dimItem, hintEdge: .top, model: model)
+                            .glass(in: Circle())
+                        LensPicker(model: model)
+                    }
+                    StatsLine(state: model.state, stats: model.stats)
+                        .deviceRotated(model.uiAngle)
+                }
+                .padding(.bottom, 12)
+            }
+
+            // Poziomo: suwak albo format na środku ekranu, obrócone razem z telefonem.
+            if model.sideways, let panel = model.panel {
+                Group {
+                    if panel == .format {
+                        FormatPanel(model: model)
+                    } else {
+                        SliderPanel(panel: panel, model: model)
                     }
                 }
-                .padding(5)
-                .glass(in: Capsule())
+                .frame(width: 330)
+                .rotationEffect(.degrees(model.uiAngle))
+                .transition(.opacity)
             }
-            .padding(.trailing, 14)
-            Spacer(minLength: 12)
 
-            VStack(spacing: 10) {
-                if let panel {
-                    SliderPanel(panel: panel, model: model)
-                        .padding(.horizontal, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                HStack(spacing: 12) {
-                    HintButton(item: HintItem(id: "dim", icon: "moon.fill", title: "Wygaś ekran",
-                                              detail: "Kamera nadaje dalej, ekran gaśnie też sam po chwili",
-                                              active: false) { model.dimNow() },
-                               hintEdge: .top, onPress: { model.touched() })
-                        .glass(in: Circle())
-                    LensPicker(model: model)
-                }
-                StatsLine(state: model.state, stats: model.stats)
+            // Poziomo: podpis przycisku na środku (pionowo rozwija się obok przycisku).
+            if model.sideways, let id = model.hintID,
+               let item = (items + [dimItem]).first(where: { $0.id == id }) {
+                HintLabel(item: item, alignment: .center)
+                    .frame(width: 300)
+                    .rotationEffect(.degrees(model.uiAngle))
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    .allowsHitTesting(false)
             }
-            .padding(.bottom, 12)
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: panel)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.panel)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.hintID)
+    }
+
+    private var dimItem: HintItem {
+        HintItem(id: "dim", icon: "moon.fill", title: "Wygaś ekran",
+                 detail: "Kamera nadaje dalej, ekran gaśnie też sam po chwili",
+                 active: false) { model.dimNow() }
     }
 
     /// Przyciski w kolumnie. Przytrzymanie rozwija podpis z nazwą i stanem.
@@ -226,12 +317,12 @@ private struct CameraOverlay: View {
                      active: s.locked) { model.change { $0.locked.toggle() } },
             HintItem(id: "exposure", icon: "sun.max.fill", title: "Jasność",
                      detail: String(format: "%+.1f EV", s.exposureBias).replacingOccurrences(of: ".", with: ",") + " – stuknij, by zmienić",
-                     active: panel == .exposure || abs(s.exposureBias) > 0.05) { toggle(.exposure) },
+                     active: model.panel == .exposure || abs(s.exposureBias) > 0.05) { toggle(.exposure) },
         ]
         if model.info?.hasTorch ?? (s.lens != .front) {
             list.append(HintItem(id: "torch", icon: s.torch > 0.01 ? "flashlight.on.fill" : "flashlight.off.fill", title: "Latarka",
                                  detail: s.torch < 0.01 ? "Wyłączona – doświetli twarz w ciemnym pokoju" : "Włączona · \(Int(s.torch * 100))%",
-                                 active: panel == .torch || s.torch > 0.01) { toggle(.torch) })
+                                 active: model.panel == .torch || s.torch > 0.01) { toggle(.torch) })
         }
         list += [
             HintItem(id: "mirror", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", title: "Odbicie lustrzane",
@@ -247,11 +338,11 @@ private struct CameraOverlay: View {
     }
 
     private func toggle(_ value: CameraPanel) {
-        panel = panel == value ? nil : value
+        model.panel = model.panel == value ? nil : value
     }
 }
 
-enum CameraPanel { case exposure, torch }
+enum CameraPanel { case exposure, torch, format }
 
 /// Przycisk z rozwijanym podpisem.
 struct HintItem: Identifiable {
@@ -265,28 +356,28 @@ struct HintItem: Identifiable {
 
 /// Okrągły przycisk: stuknięcie = działanie, przytrzymanie = podpis (nazwa i stan) rozwija się obok na 2,5 s.
 /// Podczas gdy podpis jest widoczny, stuknięcie dalej działa i podpis od razu pokazuje nowy stan.
+/// Ikona obraca się razem z telefonem; poziomo podpis rysuje `CameraOverlay` na środku ekranu.
 private struct HintButton: View {
     let item: HintItem
     let hintEdge: Edge
-    let onPress: () -> Void
-    @State private var showHint = false
-    @State private var hideTask: Task<Void, Never>?
+    @ObservedObject var model: CameraModel
 
     var body: some View {
         Image(systemName: item.icon)
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(.white)
+            .rotationEffect(.degrees(model.uiAngle))
             .frame(width: 46, height: 46)
             .background(Circle().fill(item.active ? Color(hex: 0x5B54EA) : Color.clear))
             .contentShape(Circle())
             .onTapGesture {
-                onPress()
+                model.touched()
                 item.action()
             }
-            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 20) { reveal() }
+            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 20) { model.showHint(item.id) }
             .overlay(alignment: hintEdge == .leading ? .trailing : .bottomLeading) {
-                if showHint {
-                    label
+                if !model.sideways, model.hintID == item.id {
+                    HintLabel(item: item, alignment: hintEdge == .leading ? .trailing : .leading)
                         .fixedSize()
                         .offset(x: hintEdge == .leading ? -56 : 0, y: hintEdge == .top ? -56 : 0)
                         .transition(.asymmetric(
@@ -295,41 +386,70 @@ private struct HintButton: View {
                         .allowsHitTesting(false)
                 }
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.78), value: showHint)
             .accessibilityElement()
             .accessibilityLabel(item.title)
             .accessibilityValue(item.detail)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { item.action() }
     }
+}
 
-    private var label: some View {
-        VStack(alignment: hintEdge == .leading ? .trailing : .leading, spacing: 2) {
+/// Podpis przycisku: nazwa i stan na szkle.
+private struct HintLabel: View {
+    let item: HintItem
+    let alignment: HorizontalAlignment
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 2) {
             Text(item.title)
                 .font(.subheadline.weight(.semibold))
             Text(item.detail)
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.78))
         }
-        .multilineTextAlignment(hintEdge == .leading ? .trailing : .leading)
+        .multilineTextAlignment(textAlignment)
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .frame(maxWidth: 250, alignment: hintEdge == .leading ? .trailing : .leading)
+        .frame(maxWidth: 250, alignment: frameAlignment)
         .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    @MainActor private func reveal() {
-        onPress()
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        showHint = true
-        hideTask?.cancel()
-        hideTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            guard !Task.isCancelled else { return }
-            showHint = false
-        }
+    private var textAlignment: TextAlignment {
+        alignment == .trailing ? .trailing : alignment == .leading ? .leading : .center
     }
+
+    private var frameAlignment: Alignment {
+        alignment == .trailing ? .trailing : alignment == .leading ? .leading : .center
+    }
+}
+
+/// Obrót „jak w Aparacie”: element obraca się w miejscu, a jego ramka zamienia szerokość z wysokością,
+/// żeby obrócony nie nachodził na sąsiadów ani nie wychodził poza ekran.
+private struct SizeKey: PreferenceKey {
+    static let defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+private struct DeviceRotated: ViewModifier {
+    let angle: Double
+    @State private var size = CGSize.zero
+
+    func body(content: Content) -> some View {
+        let sideways = angle != 0 && size != .zero
+        content
+            .fixedSize()
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: SizeKey.self, value: proxy.size)
+            })
+            .onPreferenceChange(SizeKey.self) { size = $0 }
+            .rotationEffect(.degrees(angle))
+            .frame(width: sideways ? size.height : nil, height: sideways ? size.width : nil)
+    }
+}
+
+private extension View {
+    func deviceRotated(_ angle: Double) -> some View { modifier(DeviceRotated(angle: angle)) }
 }
 
 extension View {
@@ -400,6 +520,8 @@ private struct WaitingInfo: View {
 
 private struct StatusPill: View {
     let state: CameraStreamer.State
+    /// Poziomo tylko kropka i nazwa stanu – obrócona kapsułka nie zajmuje pół ekranu.
+    var compact = false
 
     var body: some View {
         HStack(spacing: 9) {
@@ -410,9 +532,11 @@ private struct StatusPill: View {
                 Text(title)
                     .font(.caption.weight(.bold))
                     .tracking(0.5)
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.78))
+                if !compact {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.78))
+                }
             }
         }
         .foregroundStyle(.white)
@@ -573,45 +697,92 @@ private struct CameraPreview: UIViewRepresentable {
 
 // MARK: - Format: rozdzielczość, klatki, jakość
 
-/// Menu w pasku: to samo, co na stronie Kamera w oknie Tandem na PC.
-private struct FormatMenu: View {
+/// Kapsułka w prawym górnym rogu: stuknięcie otwiera własny panel formatu (systemowe menu nie mówi,
+/// kiedy jest otwarte – a przy otwartym panelu ekran nie może zgasnąć).
+private struct FormatButton: View {
     @ObservedObject var model: CameraModel
 
     var body: some View {
-        Menu {
-            Picker("Rozdzielczość", selection: Binding(
-                get: { model.settings.resolution },
-                set: { value in model.change { $0.resolution = value } }
-            )) {
-                ForEach(CameraResolution.allCases) { Text($0.label).tag($0) }
-            }
-            Picker("Klatki na sekundę", selection: Binding(
-                get: { model.settings.fps },
-                set: { value in model.change { $0.fps = value } }
-            )) {
-                ForEach(CameraSettings.fpsChoices, id: \.self) { fps in
-                    Text(fps == 0 ? "Auto" : "\(fps) kl/s").tag(fps)
-                }
-            }
-            Picker("Jakość", selection: Binding(
-                get: { model.settings.quality },
-                set: { value in model.change { $0.quality = value } }
-            )) {
-                ForEach(CameraQuality.allCases) { Text($0.label).tag($0) }
-            }
+        Button {
+            model.panel = model.panel == .format ? nil : .format
         } label: {
-            Text(label)
-                .font(.footnote.weight(.semibold).monospacedDigit())
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .glass(in: Capsule())
+            HStack(spacing: 4) {
+                Text(label)
+                Image(systemName: model.panel == .format ? "chevron.up" : "chevron.down")
+                    .font(.caption2.weight(.bold))
+            }
+            .font(.footnote.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .glass(in: Capsule())
         }
+        .buttonStyle(.plain)
     }
 
     private var label: String {
         let res = model.settings.resolution == .auto ? "Auto" : model.settings.resolution.label
         let fps = model.settings.fps == 0 ? "" : " · \(model.settings.fps)"
         return res + fps
+    }
+}
+
+/// To samo, co na stronie Kamera w oknie Tandem na PC: rozdzielczość, klatki, jakość.
+private struct FormatPanel: View {
+    @ObservedObject var model: CameraModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Format obrazu")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button {
+                    model.panel = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(.white.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+            }
+            row("Rozdzielczość", CameraResolution.allCases, selected: model.settings.resolution,
+                label: { $0.label }) { value in model.change { $0.resolution = value } }
+            row("Klatki na sekundę", CameraSettings.fpsChoices, selected: model.settings.fps,
+                label: { $0 == 0 ? "Auto" : "\($0)" }) { value in model.change { $0.fps = value } }
+            row("Jakość", CameraQuality.allCases, selected: model.settings.quality,
+                label: { $0.label }) { value in model.change { $0.quality = value } }
+        }
+        .foregroundStyle(.white)
+        .padding(14)
+        .glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func row<T: Hashable>(_ title: String, _ options: [T], selected: T,
+                                  label: @escaping (T) -> String,
+                                  set: @escaping (T) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            HStack(spacing: 6) {
+                ForEach(options, id: \.self) { option in
+                    Button {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        set(option)
+                    } label: {
+                        Text(label(option))
+                            .font(.footnote.weight(.semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .background(Capsule().fill(option == selected ? Color(hex: 0x5B54EA) : Color.white.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }
 
@@ -631,6 +802,7 @@ private struct LensPicker: View {
                     Text(selected && model.settings.zoom > 1.05 ? zoomLabel(lens) : lens.label)
                         .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundStyle(selected ? Theme.accentOnDark : .white)
+                        .rotationEffect(.degrees(model.uiAngle))
                         .frame(minWidth: 44, minHeight: 36)
                         .padding(.horizontal, 4)
                         .background(Circle().fill(.black.opacity(selected ? 0.55 : 0.3))

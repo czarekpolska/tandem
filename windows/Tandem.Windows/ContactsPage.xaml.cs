@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -218,7 +218,14 @@ public partial class ContactsPage : UserControl
         DetailName.Text = row.DisplayName;
         DetailOrg.Text = row.OrgLine;
         DetailOrg.Visibility = row.OrgLine.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        DetailValues.ItemsSource = row.Values;
+        var phones = row.Values.Where(v => !v.IsEmail).ToList();
+        var emails = row.Values.Where(v => v.IsEmail).ToList();
+        DetailPhones.ItemsSource = phones;
+        DetailEmails.ItemsSource = emails;
+        PhonesHeader.Visibility = PhonesCard.Visibility = phones.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmailsHeader.Visibility = EmailsCard.Visibility = emails.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DetailAvatar.Cursor = row.Contact.HasImage ? System.Windows.Input.Cursors.Hand : null;
+        DetailAvatar.ToolTip = row.Contact.HasImage ? "Pokaż duże zdjęcie" : null;
         bool hasPhone = row.Contact.Phones.Count > 0;
         CallButton.Visibility = SmsButton.Visibility = hasPhone ? Visibility.Visible : Visibility.Collapsed;
         MailButton.Visibility = row.Contact.Emails.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -234,6 +241,109 @@ public partial class ContactsPage : UserControl
     private void Contacts_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowDetails(ContactsList.SelectedItem as ContactRow);
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => _ = LoadAsync();
+
+    // ---------------------------------------------------------------- duże zdjęcie
+
+    private ContactRow? _photoRow;
+
+    /// <summary>Klik w zdjęcie: od razu miniatura (powiększona), a pełne zdjęcie dociąga contacts.photo.</summary>
+    private async void DetailPhoto_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (ContactsList.SelectedItem is not ContactRow { Contact.HasImage: true } row) return;
+        _photoRow = row;
+        PhotoViewerImage.Source = row.FullPhoto ?? row.Photo;
+        PhotoViewerName.Text = row.DisplayName;
+        PhotoViewerStatus.Text = row.FullPhoto is null ? "Wczytuję pełne zdjęcie…" : "";
+        PhotoViewer.Visibility = Visibility.Visible;
+        PhotoViewer.Focus();
+        if (row.FullPhoto is not null) return;
+
+        var link = Link;
+        if (link?.Connected != true)
+        {
+            PhotoViewerStatus.Text = "iPhone rozłączony – pokazuję miniaturę";
+            return;
+        }
+        try
+        {
+            BitmapSource? image = null;
+            await link.RequestAsync("contacts.photo", new JsonObject { ["ids"] = new JsonArray((JsonNode)row.Contact.Id) },
+                TimeSpan.FromSeconds(20), onBinary: (_, jpeg) => image = Decode(jpeg));
+            if (image is not null) row.FullPhoto = image;
+            if (_photoRow != row) return;
+            if (image is not null) PhotoViewerImage.Source = image;
+            PhotoViewerStatus.Text = image is null ? "Brak pełnego zdjęcia – pokazuję miniaturę" : $"{image.PixelWidth} × {image.PixelHeight}";
+        }
+        catch (PhoneLinkException ex)
+        {
+            if (_photoRow == row)
+                PhotoViewerStatus.Text = ex.Code == "unknown" ? "Zaktualizuj Tandem na iPhonie, żeby zobaczyć pełne zdjęcie" : ex.Message;
+        }
+    }
+
+    private void ClosePhoto()
+    {
+        PhotoViewer.Visibility = Visibility.Collapsed;
+        PhotoViewerImage.Source = null;
+        _photoRow = null;
+    }
+
+    private void PhotoViewer_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        // Klik w tło zamyka; klik w zdjęcie albo przyciski – nie.
+        if (e.OriginalSource == PhotoViewer) ClosePhoto();
+    }
+
+    private void PhotoViewer_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            ClosePhoto();
+            e.Handled = true;
+        }
+    }
+
+    private void PhotoClose_Click(object sender, RoutedEventArgs e) => ClosePhoto();
+
+    private void PhotoCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (PhotoViewerImage.Source is not BitmapSource image) return;
+        try
+        {
+            Clipboard.SetImage(image);
+            Owner?.ShowToast("Skopiowano zdjęcie");
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            Owner?.ShowToast("Schowek jest zajęty – spróbuj jeszcze raz");
+        }
+    }
+
+    private void PhotoSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (PhotoViewerImage.Source is not BitmapSource image || _photoRow is null) return;
+        var name = string.Concat(_photoRow.DisplayName.Split(Path.GetInvalidFileNameChars())).Trim();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Zapisz zdjęcie kontaktu",
+            FileName = (name.Length > 0 ? name : "kontakt") + ".jpg",
+            Filter = "Obraz JPEG|*.jpg",
+            InitialDirectory = App.Current.Config.EffectiveReceiveFolder,
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            var encoder = new JpegBitmapEncoder { QualityLevel = 92 };
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using var file = File.Create(dialog.FileName);
+            encoder.Save(file);
+            Owner?.ShowToast("Zapisano " + Path.GetFileName(dialog.FileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Owner?.ShowToast("Nie udało się zapisać: " + ex.Message);
+        }
+    }
 
     // ---------------------------------------------------------------- akcje
 
@@ -326,6 +436,8 @@ public partial class ContactsPage : UserControl
             set { _photo = value; Raise(); Raise(nameof(PhotoVisibility)); }
         }
         public Visibility PhotoVisibility => _photo is null ? Visibility.Collapsed : Visibility.Visible;
+        /// <summary>Pełne zdjęcie (contacts.photo) – po pierwszym otwarciu podglądu.</summary>
+        public BitmapSource? FullPhoto { get; set; }
 
         public ContactRow(PhoneContact c)
         {
@@ -371,6 +483,27 @@ public partial class ContactsPage : UserControl
         public string ActionGlyph => IsEmail ? "" : "";
         public string ActionTip => IsEmail ? "Napisz e-mail" : "Zadzwoń z iPhone'a";
         public Visibility PhoneOnlyVisibility => IsEmail ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>Rodzaj etykiety – kolor plakietki.</summary>
+        public string Kind => Label.ToLowerInvariant() switch
+        {
+            var l when l.Contains("whatsapp") => "whatsapp",
+            var l when l.Contains("messenger") || l.Contains("telegram") || l.Contains("signal") || l.Contains("viber") => "messenger",
+            "dom" or "faks domowy" => "home",
+            "praca" or "faks w pracy" => "work",
+            "inny" or "inny faks" or "telefon" or "e-mail" => "other",
+            _ => "default",
+        };
+
+        public string BadgeGlyph => Kind switch
+        {
+            "whatsapp" or "messenger" => "\uE8BD",
+            "home" => "\uE80F",
+            "work" => "\uE821",
+            _ when Label is "komórka" or "iPhone" => "\uE8EA",
+            _ when IsEmail => "\uE715",
+            _ => "\uE717",
+        };
     }
 }
 
