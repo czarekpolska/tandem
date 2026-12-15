@@ -36,7 +36,7 @@ internal sealed class MirrorDecoder : IDisposable
 
     public (byte[] Pixels, int Width, int Height)? Decode(byte[] annexB, int length, long time100ns)
     {
-        if (_handle == IntPtr.Zero || _decode is null) return null;
+        if (_closed || _handle == IntPtr.Zero || _decode is null) return null;
         int hr = _decode(_handle, annexB, length, time100ns, _output, _output.Length, out int w, out int h, out int got);
         if (hr < 0) return null;
         if (got == 0 && w > 0 && h > 0 && w * h * 4 > _output.Length)
@@ -47,8 +47,12 @@ internal sealed class MirrorDecoder : IDisposable
         return got == 1 ? (_output, w, h) : null;
     }
 
+    private bool _closed;
+
     public void Dispose()
     {
+        if (_closed) return;
+        _closed = true;
         if (_handle != IntPtr.Zero) _close?.Invoke(_handle);
     }
 }
@@ -78,6 +82,7 @@ internal sealed class AudioStream : IDisposable
     private readonly HashSet<ushort> _requested = [];
     private ushort? _next;
     private ushort _controlSeq;
+    private bool _disposed;
 
     // Licznik do logu (co 5 s)
     private int _received, _resent, _lost, _late, _errors, _requests;
@@ -119,7 +124,11 @@ internal sealed class AudioStream : IDisposable
             }
             if (data.Length - offset < 12 || (data[offset + 1] & 0x7F) != 0x60) continue;
             if (!_owner.AudioEnabled || _decoder is null) continue;
-            lock (_lock) Accept(data, offset, control);
+            lock (_lock)
+            {
+                if (_disposed) return;
+                Accept(data, offset, control);
+            }
         }
     }
 
@@ -210,10 +219,15 @@ internal sealed class AudioStream : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _decoder?.Dispose();
+            _aes.Dispose();
+        }
         _data.Dispose();
         _control.Dispose();
-        lock (_lock) _decoder?.Dispose();
-        _aes.Dispose();
     }
 }
 

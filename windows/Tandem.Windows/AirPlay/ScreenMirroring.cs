@@ -199,7 +199,14 @@ public sealed class ScreenMirroring : IDisposable
 
     // ---------------------------------------------------------------- dźwięk
 
+    private readonly object _audioLock = new();
+
     private void OnAudio(byte[] pcm, int bytes)
+    {
+        lock (_audioLock) OnAudioLocked(pcm, bytes);
+    }
+
+    private void OnAudioLocked(byte[] pcm, int bytes)
     {
         if (!_config.ScreenAudio) return;
         if (_output is null)
@@ -232,6 +239,11 @@ public sealed class ScreenMirroring : IDisposable
     }
 
     private void StopAudio()
+    {
+        lock (_audioLock) StopAudioLocked();
+    }
+
+    private void StopAudioLocked()
     {
         try { _output?.Stop(); } catch (Exception) { }
         _output?.Dispose();

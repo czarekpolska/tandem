@@ -569,7 +569,10 @@ public sealed class AirPlayReceiver : IDisposable
             var key = SHA512.HashData(Encoding.ASCII.GetBytes("AirPlayStreamKey" + connectionId).Concat(aesKey).ToArray());
             var iv = SHA512.HashData(Encoding.ASCII.GetBytes("AirPlayStreamIV" + connectionId).Concat(aesKey).ToArray());
             using var cipher = new AesCtrStream(key.AsSpan(0, 16), iv.AsSpan(0, 16));
-            _decoder = new MirrorDecoder();
+            // Dekoder należy tylko do tego wątku: tworzymy i zamykamy go tutaj (zamknięcie z innego wątku
+            // w trakcie dekodowania kończyło się crashem przy końcu klonowania).
+            using var decoder = new MirrorDecoder();
+            _decoder = decoder;
 
             var header = new byte[128];
             byte[] payload = new byte[256 * 1024];
@@ -667,7 +670,7 @@ public sealed class AirPlayReceiver : IDisposable
             if (_disposed) return;
             _disposed = true;
             try { _client?.Close(); } catch (Exception) { }
-            _decoder?.Dispose();
+            // _decoder zamyka wątek Read (using) – tu tylko przerywamy połączenie.
         }
     }
 }
