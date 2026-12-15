@@ -144,6 +144,27 @@ struct ClipboardView: View {
             .tint(Theme.success)
         }
         .contextMenu { ClipMenu.Items(entry: entry) }
+        // Przytrzymaj i przesuń: obrazek albo tekst do innej aplikacji (drugim palcem przejdź do niej i puść).
+        .onDrag { ClipDrag.provider(for: entry) }
+    }
+}
+
+/// Przeciąganie wpisu schowka do innej aplikacji (zdjęcie jako obraz, tekst jako tekst).
+enum ClipDrag {
+    @MainActor
+    static func provider(for entry: ClipEntry) -> NSItemProvider {
+        if entry.isImage, let image = ActivityStore.shared.image(for: entry) {
+            return NSItemProvider(object: image)
+        }
+        if entry.isImage {
+            Task { _ = await ActivityStore.shared.loadImage(entry) } // następne przeciągnięcie już z obrazem
+            return NSItemProvider()
+        }
+        let provider = NSItemProvider(object: entry.text as NSString)
+        if let url = URL(string: entry.text), url.scheme?.hasPrefix("http") == true {
+            provider.registerObject(url as NSURL, visibility: .all)
+        }
+        return provider
     }
 }
 

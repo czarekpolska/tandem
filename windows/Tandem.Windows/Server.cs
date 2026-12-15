@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -126,6 +126,7 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             port = config.Port,
             uptimeSeconds = Environment.TickCount64 / 1000,
             tandemUptimeSeconds = (long)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds,
+            screen = ScreenInfo(),
         });
 
         app.MapPost("/api/pc/lock", () =>
@@ -307,4 +308,18 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
 
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
     private static extern bool LockWorkStation();
+
+    /// <summary>Klonowanie ekranu dla aplikacji na iPhonie: czy odbiornik działa, pod jaką nazwą i czy trwa klonowanie.</summary>
+    private object ScreenInfo()
+    {
+        var screen = (System.Windows.Application.Current as App)?.Screen;
+        return new
+        {
+            enabled = config.ScreenMirroring,
+            ready = screen?.Running == true,
+            name = screen?.DefaultName ?? Environment.MachineName + " (Tandem)",
+            streaming = screen?.Streaming == true,
+            audio = config.ScreenAudio,
+        };
+    }
 }

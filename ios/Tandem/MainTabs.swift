@@ -5,14 +5,15 @@ enum AppTab: Hashable {
 }
 
 /// Główny ekran po sparowaniu (wariant C „Aktywność”): cztery zakładki i ustawienia.
-/// Na iOS 26 pasek jest szklany (Liquid Glass), a Ustawienia to osobne kółko z zębatką po prawej
-/// (rola .search – jak lupka w aplikacji Telefon). Starsze iOS: zwykły pasek z pięcioma zakładkami.
+/// Własny szklany pasek (`GlassTabBar`): nazwa tylko przy aktywnej zakładce, zębatka osobno po prawej.
+/// Liquid Glass na iOS 26, materiał na starszych.
 struct MainTabs: View {
     let pairing: Pairing
     @EnvironmentObject private var store: PairingStore
     @ObservedObject private var link = LinkClient.shared
     @ObservedObject private var activity = ActivityStore.shared
     @State private var tab: AppTab = .activity
+    @ObservedObject private var barVisibility = TabBarVisibility.shared
 
     var body: some View {
         tabs
@@ -28,61 +29,32 @@ struct MainTabs: View {
             }
     }
 
-    @ViewBuilder
+    /// Systemowy TabView (trzyma stan zakładek) z ukrytym paskiem + własny szklany pasek na dole.
     private var tabs: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            glassTabs
-        } else {
-            classicTabs
-        }
-        #else
-        classicTabs
-        #endif
-    }
-
-    #if compiler(>=6.2)
-    @available(iOS 26.0, *)
-    private var glassTabs: some View {
-        TabView(selection: $tab) {
-            Tab("Aktywność", systemImage: "bolt.horizontal.circle", value: AppTab.activity) {
-                ActivityView(tab: $tab)
-            }
-            Tab("Schowek", systemImage: "doc.on.clipboard", value: AppTab.clipboard) {
-                ClipboardView()
-            }
-            Tab("Pliki", systemImage: "folder", value: AppTab.files) {
-                FilesView()
-            }
-            Tab("Kamera", systemImage: "video", value: AppTab.camera) {
-                cameraTab
-            }
-            Tab("Ustawienia", systemImage: "gearshape", value: AppTab.settings, role: .search) {
-                SettingsView(pairing: pairing)
-            }
-        }
-        .tabBarMinimizeBehavior(.onScrollDown)
-    }
-    #endif
-
-    private var classicTabs: some View {
         TabView(selection: $tab) {
             ActivityView(tab: $tab)
-                .tabItem { Label("Aktywność", systemImage: "bolt.horizontal.circle") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.activity)
             ClipboardView()
-                .tabItem { Label("Schowek", systemImage: "doc.on.clipboard") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.clipboard)
             FilesView()
-                .tabItem { Label("Pliki", systemImage: "folder") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.files)
             cameraTab
-                .tabItem { Label("Kamera", systemImage: "video") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.camera)
             SettingsView(pairing: pairing)
-                .tabItem { Label("Ustawienia", systemImage: "gearshape") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.settings)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !barVisibility.hidden {
+                GlassTabBar(tab: $tab)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: barVisibility.hidden)
     }
 
     private var cameraTab: some View {
@@ -97,6 +69,7 @@ struct MainTabs: View {
 /// Kropka + nazwa komputera (w prawym górnym rogu zakładek).
 struct ConnectionPill: View {
     @EnvironmentObject private var store: PairingStore
+    @State private var showComputer = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -111,8 +84,12 @@ struct ConnectionPill: View {
         .padding(.vertical, 5)
         .background(Theme.control, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
-        .onTapGesture { Task { await store.connect() } }
+        .contentShape(Capsule())
+        .onTapGesture { showComputer = true }
+        .sheet(isPresented: $showComputer) { ComputerSheet().environmentObject(store) }
         .accessibilityLabel(label)
+        .accessibilityHint("Stuknij, aby zobaczyć komputer")
+        .accessibilityAddTraits(.isButton)
     }
 
     private var color: Color {

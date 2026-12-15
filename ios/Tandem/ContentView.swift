@@ -266,6 +266,12 @@ struct BackTapGuideView: View {
     var body: some View {
         List {
             Section {
+                ShortcutAnimation(kind: .backTap)
+                    .listRowBackground(Color.clear)
+            } footer: {
+                Text("Dwa stuknięcia w tył iPhone'a – to, co masz skopiowane, ląduje w schowku PC.")
+            }
+            Section {
                 Step(number: 1, text: "Otwórz aplikację **Skróty** i stuknij **+**.")
                 Step(number: 2, text: "Stuknij **Dodaj czynność**, wyszukaj **Tandem** i wybierz **Wyślij na PC**.")
                 Step(number: 3, text: "Stuknij pole **Tekst**, przesuń pasek nad klawiaturą i wybierz zmienną **Schowek**. Akcja ma wyglądać tak: „Wyślij **Schowek** na PC”.")
@@ -304,6 +310,12 @@ struct BackTapGuideView: View {
 struct ShareGuideView: View {
     var body: some View {
         List {
+            Section {
+                ShortcutAnimation(kind: .share)
+                    .listRowBackground(Color.clear)
+            } footer: {
+                Text("Udostępnij → „Tandem – na PC” – zdjęcie albo plik ląduje w folderze Tandem na komputerze.")
+            }
             Section {
                 Step(number: 1, text: "Otwórz **Skróty**, stuknij **+**, potem **Dodaj czynność**.")
                 Step(number: 2, text: "Wyszukaj **Tandem** i wybierz **Wyślij plik na PC**.")

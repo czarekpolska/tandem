@@ -200,14 +200,16 @@ struct CameraView: View {
         .simultaneousGesture(TapGesture().onEnded { model.touched() })
         // Wariant B: obraz na cały ekran, bez paska nawigacji – status i format pływają na górze.
         .toolbar(.hidden, for: .navigationBar)
-        // Kamera jest zakładką – po wygaszeniu znika też pasek zakładek (czarny ekran OLED).
-        .toolbar(model.dimmed ? .hidden : .visible, for: .tabBar)
-        .toolbarColorScheme(.dark, for: .tabBar)
+        // Kamera jest zakładką – po wygaszeniu znika też nasz pasek zakładek (czarny ekran OLED).
+        .onChange(of: model.dimmed) { dimmed in TabBarVisibility.shared.hidden = dimmed }
         .statusBarHidden(model.dimmed)
         .environment(\.colorScheme, .dark)
         .animation(.easeInOut(duration: 0.4), value: model.dimmed)
         .onAppear { model.appear() }
-        .onDisappear { model.disappear() }
+        .onDisappear {
+            model.disappear()
+            TabBarVisibility.shared.hidden = false
+        }
         .onChange(of: scenePhase) { phase in
             // W tle iOS i tak wyłącza aparat – rozłączamy się i wracamy po powrocie.
             if phase == .background { model.streamer.stop() }

@@ -63,7 +63,9 @@ public partial class GalleryPage : UserControl
 
     // Miniatury
     private readonly DispatcherTimer _thumbTimer;
-    private bool _thumbRunning;
+    private int _thumbInFlight;
+    private const int MaxThumbRequests = 3;
+    private const int ThumbBatch = 24;
     private readonly Queue<AssetTile> _thumbOrder = new();
 
     // Mysz: klik, zaznaczanie, ramka, przeciąganie
@@ -109,7 +111,7 @@ public partial class GalleryPage : UserControl
         _thumbTimer.Tick += (_, _) =>
         {
             _thumbTimer.Stop();
-            if (!_thumbRunning) _ = ThumbLoopAsync();
+            PumpThumbs();
         };
         _autoScroll = new DispatcherTimer(DispatcherPriority.Input, Dispatcher) { Interval = TimeSpan.FromMilliseconds(30) };
         _autoScroll.Tick += (_, _) => AutoScrollTick();
@@ -389,42 +391,63 @@ public partial class GalleryPage : UserControl
         _thumbTimer.Start();
     }
 
-    /// <summary>Dociąga miniatury tego, co na ekranie (i trochę wokół), porcjami po 60 – zawsze od bieżącego widoku.</summary>
-    private async Task ThumbLoopAsync()
+    /// <summary>
+    /// Dociąga miniatury: zawsze najpierw to, co widać teraz (potem trochę wokół), małymi paczkami, do 3 naraz.
+    /// Wolna paczka (np. zdjęcia z iCloud, na które iPhone czeka) nie blokuje miejsca, w którym się zatrzymałeś.
+    /// </summary>
+    private void PumpThumbs()
     {
         var link = Link;
         if (link?.Connected != true) return;
-        _thumbRunning = true;
         int generation = _generation;
+        while (_thumbInFlight < MaxThumbRequests)
+        {
+            var want = WantedThumbs();
+            if (want.Count == 0) return;
+            foreach (var t in want) t.Requested = true;
+            _thumbInFlight++;
+            _ = RequestThumbsAsync(link, want, generation);
+        }
+    }
+
+    /// <summary>Widoczne bez miniatur; gdy wszystkie są, to 4 wiersze wokół.</summary>
+    private List<AssetTile> WantedThumbs()
+    {
+        var (first, last) = VisibleRows(0);
+        var want = TilesInRows(first, last).Where(t => t.Thumb is null && !t.Requested).Take(ThumbBatch).ToList();
+        if (want.Count > 0) return want;
+        (first, last) = VisibleRows(4);
+        return TilesInRows(first, last).Where(t => t.Thumb is null && !t.Requested).Take(ThumbBatch).ToList();
+    }
+
+    private async Task RequestThumbsAsync(PhoneLink link, List<AssetTile> want, int generation)
+    {
+        var ids = new JsonArray(want.Select(t => (JsonNode)t.Asset.Id).ToArray());
         try
         {
-            while (generation == _generation)
+            await link.RequestAsync("photos.thumbs", new JsonObject { ["ids"] = ids, ["size"] = ThumbPixels },
+                timeout: TimeSpan.FromSeconds(20),
+                onBinary: (index, jpeg) =>
+                {
+                    if (index < 0 || index >= want.Count || Decode(jpeg) is not { } image) return;
+                    var tile = want[index];
+                    Dispatcher.BeginInvoke(() => SetThumb(tile, image));
+                });
+        }
+        catch (PhoneLinkException) { /* bez odpowiedzi – te kafelki spróbujemy jeszcze raz poniżej */ }
+        finally
+        {
+            _thumbInFlight--;
+            if (generation == _generation)
             {
-                var (first, last) = VisibleRows(4);
-                var want = TilesInRows(first, last).Where(t => t.Thumb is null && !t.Requested).Take(60).ToList();
-                if (want.Count == 0) break;
-                foreach (var t in want) t.Requested = true;
-                var ids = new JsonArray(want.Select(t => (JsonNode)t.Asset.Id).ToArray());
-                try
-                {
-                    await link.RequestAsync("photos.thumbs", new JsonObject { ["ids"] = ids, ["size"] = ThumbPixels },
-                        timeout: TimeSpan.FromSeconds(60),
-                        onBinary: (index, jpeg) =>
-                        {
-                            if (index < 0 || index >= want.Count || Decode(jpeg) is not { } image) return;
-                            var tile = want[index];
-                            Dispatcher.BeginInvoke(() => SetThumb(tile, image));
-                        });
-                }
-                catch (PhoneLinkException)
-                {
-                    foreach (var t in want) if (t.Thumb is null) t.Requested = false;
-                    break; // spróbujemy przy następnym przewinięciu
-                }
+                // Miniatury, które nie przyszły (np. iCloud nie zdążył), wolno zamówić ponownie, gdy znów będą widoczne.
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background); // najpierw wstawione miniatury
+                foreach (var t in want)
+                    if (t.Thumb is null && ++t.ThumbFailures < 3) t.Requested = false; // po 3 próbach zostaje ikonka
                 EvictThumbs();
+                PumpThumbs();
             }
         }
-        finally { _thumbRunning = false; }
     }
 
     private void SetThumb(AssetTile tile, ImageSource image)
@@ -1229,8 +1252,12 @@ public partial class GalleryPage : UserControl
         }
         if (_viewing != tile) return;
         ViewerStatus.Text = "";
+        // Filmy z iPhone'a mają obrót zapisany w pliku (macierz w nagłówku), którego MediaElement nie stosuje.
+        int rotation = Mp4Rotation.Read(file);
+        ViewerVideo.LayoutTransform = rotation == 0 ? Transform.Identity : new RotateTransform(rotation);
         ViewerVideo.Source = new Uri(file);
         ViewerVideo.Visibility = Visibility.Visible;
+        ViewerImage.Visibility = Visibility.Hidden; // film zamiast zdjęcia, nie na nim
         ViewerVideo.IsMuted = !tile.IsVideo; // Live Photo bez dźwięku, jak w Zdjęciach
         ViewerVideo.Play();
         ViewerPlayText.Text = "Zatrzymaj";
@@ -1256,6 +1283,7 @@ public partial class GalleryPage : UserControl
         ViewerVideo.Stop();
         ViewerVideo.Source = null;
         ViewerVideo.Visibility = Visibility.Collapsed;
+        ViewerImage.Visibility = Visibility.Visible;
         if (_viewing is not null) ViewerPlayText.Text = _viewing.IsVideo ? "Odtwórz" : "Odtwórz Live";
     }
 
@@ -1495,6 +1523,7 @@ public partial class GalleryPage : UserControl
         public int Row { get; set; } = -1;
         /// <summary>Miniatura zamówiona u telefonu (żeby nie pytać drugi raz).</summary>
         public bool Requested { get; set; }
+        public int ThumbFailures { get; set; }
 
         /// <summary>Nagłówek grupy: „Grudzień 2026”.</summary>
         public string Month { get; } = asset.Date is { } d
@@ -1585,6 +1614,95 @@ public partial class GalleryPage : UserControl
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
+    }
+}
+
+/// <summary>
+/// Obrót filmu z iPhone'a (.mov/.mp4): macierz z nagłówka ścieżki wideo (moov/trak/tkhd). 0, 90, 180 albo 270 stopni.
+/// </summary>
+public static class Mp4Rotation
+{
+    public static int Read(string path)
+    {
+        try
+        {
+            using var f = File.OpenRead(path);
+            var buf = new byte[Math.Min(f.Length, 64L * 1024 * 1024)];
+            // moov bywa na początku albo na końcu pliku – szukamy go po atomach najwyższego poziomu.
+            long pos = 0;
+            while (pos + 8 <= f.Length)
+            {
+                f.Position = pos;
+                var head = new byte[16];
+                if (f.Read(head, 0, 16) < 8) break;
+                long size = (uint)(head[0] << 24 | head[1] << 16 | head[2] << 8 | head[3]);
+                string type = System.Text.Encoding.ASCII.GetString(head, 4, 4);
+                int headerLen = 8;
+                if (size == 1) { size = (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(head.AsSpan(8)); headerLen = 16; }
+                else if (size == 0) size = f.Length - pos;
+                if (size < headerLen) break;
+                if (type == "moov")
+                {
+                    var moov = new byte[Math.Min(size - headerLen, 32L * 1024 * 1024)];
+                    f.Position = pos + headerLen;
+                    f.ReadExactly(moov);
+                    return FromMoov(moov);
+                }
+                pos += size;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { }
+        return 0;
+    }
+
+    private static int FromMoov(byte[] moov)
+    {
+        foreach (var (type, start, len) in Children(moov, 0, moov.Length))
+        {
+            if (type != "trak") continue;
+            int? rotation = null;
+            bool video = false;
+            foreach (var (t2, s2, l2) in Children(moov, start, len))
+            {
+                if (t2 == "tkhd") rotation = FromTkhd(moov, s2, l2);
+                if (t2 == "mdia")
+                    foreach (var (t3, s3, l3) in Children(moov, s2, l2))
+                        if (t3 == "minf")
+                            foreach (var (t4, _, _) in Children(moov, s3, l3))
+                                if (t4 == "vmhd") video = true;
+            }
+            if (video && rotation is { } r) return r;
+        }
+        return 0;
+    }
+
+    private static int FromTkhd(byte[] b, int start, int len)
+    {
+        int version = b[start];
+        int matrix = start + 4 + (version == 1 ? 8 + 8 + 4 + 4 + 8 : 4 + 4 + 4 + 4 + 4) + 8 + 2 + 2 + 2 + 2;
+        if (matrix + 36 > start + len) return 0;
+        int a = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(matrix));
+        int bb = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(matrix + 4));
+        double angle = Math.Atan2(bb, a) * 180 / Math.PI;
+        int r = (int)Math.Round(angle / 90.0) * 90;
+        return ((r % 360) + 360) % 360;
+    }
+
+    /// <summary>Atomy wewnątrz [start, start+len): (typ, początek treści, długość treści).</summary>
+    private static IEnumerable<(string Type, int Start, int Len)> Children(byte[] b, int start, int len)
+    {
+        int pos = start, end = start + len;
+        while (pos + 8 <= end)
+        {
+            long size = (uint)(b[pos] << 24 | b[pos + 1] << 16 | b[pos + 2] << 8 | b[pos + 3]);
+            string type = System.Text.Encoding.ASCII.GetString(b, pos + 4, 4);
+            int header = 8;
+            if (size == 1 && pos + 16 <= end) { size = (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(pos + 8)); header = 16; }
+            else if (size == 0) size = end - pos;
+            if (size < header || pos + size > end) yield break;
+            yield return (type, pos + header, (int)size - header);
+            pos += (int)size;
+        }
     }
 }
 

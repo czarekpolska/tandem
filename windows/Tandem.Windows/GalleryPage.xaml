@@ -6,6 +6,30 @@
              AllowDrop="True" DragEnter="Page_DragOver" DragOver="Page_DragOver" DragLeave="Page_DragLeave" Drop="Page_Drop">
     <UserControl.Resources>
         <!-- Przyciski na ciemnym tle podglądu -->
+        <!-- Okrągłe przyciski (zamknij, strzałki): bez bocznego paddingu, żeby ikonka nie była ściśnięta -->
+        <Style x:Key="ViewerRoundButton" TargetType="Button">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="#26FFFFFF" CornerRadius="999">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#40FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#55FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="ViewerButton" TargetType="Button">
             <Setter Property="Height" Value="36" />
             <Setter Property="Padding" Value="14,0" />
@@ -271,7 +295,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <DockPanel Margin="20,14,16,10">
-                <Button DockPanel.Dock="Right" Style="{StaticResource ViewerButton}" Width="38" ToolTip="Zamknij (Esc)" Click="ViewerClose_Click">
+                <Button DockPanel.Dock="Right" Style="{StaticResource ViewerRoundButton}" Margin="4,0,8,0" ToolTip="Zamknij (Esc)" Click="ViewerClose_Click">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" Foreground="White" />
                 </Button>
                 <Button DockPanel.Dock="Right" Style="{StaticResource ViewerButton}" Margin="0,0,8,0" Click="ViewerDownload_Click"
@@ -318,11 +342,11 @@
                     </Border.Style>
                     <TextBlock x:Name="ViewerStatus" Foreground="White" FontSize="13" TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center" />
                 </Border>
-                <Button x:Name="ViewerPrev" Style="{StaticResource ViewerButton}" Width="44" Height="44" HorizontalAlignment="Left"
+                <Button x:Name="ViewerPrev" Style="{StaticResource ViewerRoundButton}" Width="44" Height="44" HorizontalAlignment="Left"
                         VerticalAlignment="Center" ToolTip="Poprzednie (←)" Click="ViewerPrev_Click">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE76B;" Foreground="White" />
                 </Button>
-                <Button x:Name="ViewerNext" Style="{StaticResource ViewerButton}" Width="44" Height="44" HorizontalAlignment="Right"
+                <Button x:Name="ViewerNext" Style="{StaticResource ViewerRoundButton}" Width="44" Height="44" HorizontalAlignment="Right"
                         VerticalAlignment="Center" ToolTip="Następne (→)" Click="ViewerNext_Click">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE76C;" Foreground="White" />
                 </Button>

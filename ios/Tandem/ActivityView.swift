@@ -88,17 +88,7 @@ struct ActivityView: View {
             }
             .disabled(store.transfer != nil)
 
-            Button {
-                tab = .camera
-            } label: {
-                Label("Kamera", systemImage: "video.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(Theme.accentText)
-                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-            }
-            .buttonStyle(.plain)
+            LockPCButton()
         }
         .padding(.top, 4)
     }

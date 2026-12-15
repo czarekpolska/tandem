@@ -1,0 +1,49 @@
+import Foundation
+
+/// Informacje o komputerze (GET /api/pc/info) – arkusz „Komputer”, Ustawienia, sekcja „Ekran”.
+struct PCInfo: Decodable {
+    struct Screen: Decodable {
+        let enabled: Bool
+        let ready: Bool
+        let name: String
+        let streaming: Bool
+        let audio: Bool
+    }
+
+    let name: String
+    let user: String?
+    let version: String
+    let os: String?
+    let ips: [String]
+    let port: Int
+    let uptimeSeconds: Int64
+    let tandemUptimeSeconds: Int64?
+    let screen: Screen?
+}
+
+extension PCClient {
+    /// Starsza wersja Tandem na PC nie zna /api/pc/info (404) – wtedy nil.
+    static func info(_ pairing: Pairing) async throws -> PCInfo? {
+        let r = try await request(pairing, method: "GET", path: "/api/pc/info")
+        if r.status == 404 { return nil }
+        guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
+        return try JSONDecoder().decode(PCInfo.self, from: r.data)
+    }
+
+    /// Blokada komputera (jak Win+L).
+    static func lockPC(_ pairing: Pairing) async throws {
+        let r = try await request(pairing, method: "POST", path: "/api/pc/lock", body: Data("{}".utf8))
+        if r.status == 404 { throw PCClientError.badResponse(404) }
+        guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
+    }
+}
+
+enum DurationText {
+    /// 3725 s → „1 godz. 2 min”, 200 000 s → „2 dni 7 godz.”.
+    static func uptime(_ seconds: Int64) -> String {
+        let days = seconds / 86400, hours = (seconds % 86400) / 3600, minutes = (seconds % 3600) / 60
+        if days > 0 { return "\(days) \(days == 1 ? "dzień" : "dni") \(hours) godz." }
+        if hours > 0 { return "\(hours) godz. \(minutes) min" }
+        return "\(max(minutes, 1)) min"
+    }
+}

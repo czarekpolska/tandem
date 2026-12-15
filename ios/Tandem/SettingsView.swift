@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.autoReadPhoneClipboard) private var autoRead = true
     @AppStorage(AppSettings.autoCopyFromPC) private var autoCopy = true
     @State private var showUnpairConfirm = false
+    @ObservedObject private var computer = ComputerStore.shared
 
     var body: some View {
         NavigationStack {
@@ -37,8 +38,21 @@ struct SettingsView: View {
                         Spacer()
                         HiddenText(text: Self.address(of: pairing))
                     }
+                    if let info = computer.info {
+                        InfoRow(icon: "app.badge", title: "Tandem na PC", value: info.version)
+                        InfoRow(icon: "clock", title: "Komputer działa", value: DurationText.uptime(info.uptimeSeconds))
+                    }
+                    LockPCRow()
                 } header: {
                     Text("Komputer")
+                }
+
+                Section {
+                    ScreenMirrorRow(screen: computer.info?.screen)
+                } header: {
+                    Text("Ekran iPhone'a na PC")
+                } footer: {
+                    Text("Obraz trafia do okna „Ekran iPhone'a” na PC. W Discordzie: Udostępnij ekran → Aplikacje → „Ekran iPhone'a”.")
                 }
 
                 Section {
@@ -63,6 +77,7 @@ struct SettingsView: View {
                     PhoneAccessCard()
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
+                    PCAccessInfo()
                 } header: {
                     Text("Galeria i kontakty na PC")
                 }
@@ -89,13 +104,15 @@ struct SettingsView: View {
                         Label("Rozłącz komputer", systemImage: "xmark.circle")
                     }
                 } footer: {
-                    Text("Tandem \(Self.version)")
+                    SettingsFooter(version: Self.version)
+                        .padding(.top, 8)
                 }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Theme.window.ignoresSafeArea())
             .navigationTitle("Ustawienia")
+            .task { await computer.refresh(store.pairing) }
             .confirmationDialog("Rozłączyć \(pairing.pcName)?", isPresented: $showUnpairConfirm, titleVisibility: .visible) {
                 Button("Rozłącz", role: .destructive) { store.unpair() }
             } message: {
@@ -154,6 +171,24 @@ struct HiddenText: View {
             try? await Task.sleep(nanoseconds: 10_000_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { shown = false }
+        }
+    }
+}
+
+/// „Zablokuj komputer” w Ustawieniach (z potwierdzeniem).
+private struct LockPCRow: View {
+    @EnvironmentObject private var store: PairingStore
+    @ObservedObject private var computer = ComputerStore.shared
+    @State private var confirm = false
+
+    var body: some View {
+        Button {
+            confirm = true
+        } label: {
+            Label("Zablokuj komputer", systemImage: "lock.fill")
+        }
+        .confirmationDialog("Zablokować komputer?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Zablokuj", role: .destructive) { Task { await computer.lock(store.pairing) } }
         }
     }
 }
