@@ -55,67 +55,156 @@ internal sealed class MirrorDecoder : IDisposable
 
 /// <summary>
 /// Dźwięk z klonowania ekranu: pakiety RTP przez UDP, AES-128-CBC (pełne bloki), AAC-ELD 44,1 kHz stereo
-/// (480 próbek na ramkę) → fdk-aac.dll → PCM. Brak biblioteki = obraz bez dźwięku.
+/// (480 próbek na ramkę) → fdk-aac.dll → PCM. Jak w UxPlay: pakiety układane wg numeru (Wi-Fi je przestawia),
+/// zgubione iPhone przysyła ponownie na prośbę (kanał kontrolny), a gdy nie zdąży – dekoder „łata” ramkę.
 /// </summary>
 internal sealed class AudioStream : IDisposable
 {
+    private const int MaxWaiting = 12; // ~130 ms czekania na brakujący pakiet
+
     private readonly AirPlayReceiver _owner;
     private readonly UdpClient _data;
     private readonly UdpClient _control;
     private readonly byte[] _key;
     private readonly byte[] _iv;
-    private readonly int _codec;
+    private readonly IPEndPoint? _remoteControl;
     private readonly CancellationTokenSource _cts = new();
     private readonly AacEldDecoder? _decoder;
+    private readonly object _lock = new();
+    private readonly Aes _aes = Aes.Create();
+    private readonly byte[] _pcm = new byte[480 * 2 * 2 * 4];
+
+    private readonly Dictionary<ushort, byte[]> _pending = [];
+    private readonly HashSet<ushort> _requested = [];
+    private ushort? _next;
+    private ushort _controlSeq;
+
+    // Licznik do logu (co 5 s)
+    private int _received, _resent, _lost, _late, _errors, _requests;
+    private long _lastStats = Environment.TickCount64;
 
     public int DataPort => ((IPEndPoint)_data.Client.LocalEndPoint!).Port;
     public int ControlPort => ((IPEndPoint)_control.Client.LocalEndPoint!).Port;
 
-    public AudioStream(AirPlayReceiver owner, byte[] key, byte[] iv, int codec, int samplesPerFrame)
+    public AudioStream(AirPlayReceiver owner, byte[] key, byte[] iv, int codec, int samplesPerFrame, IPEndPoint? remoteControl)
     {
         _owner = owner;
         _key = key;
         _iv = iv;
-        _codec = codec;
+        _remoteControl = remoteControl;
+        _aes.Key = key;
         _data = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
         _control = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
         _data.Client.ReceiveBufferSize = 1 << 20;
         if (codec == 8) _decoder = AacEldDecoder.TryCreate();
         owner.ReportAudio(codec, _decoder is not null);
-        _ = Task.Run(() => ReceiveLoopAsync(_data, _cts.Token));
-        _ = Task.Run(() => ReceiveLoopAsync(_control, _cts.Token));
+        _ = Task.Run(() => ReceiveLoopAsync(_data, false, _cts.Token));
+        _ = Task.Run(() => ReceiveLoopAsync(_control, true, _cts.Token));
     }
 
-    private async Task ReceiveLoopAsync(UdpClient udp, CancellationToken cancel)
+    private async Task ReceiveLoopAsync(UdpClient udp, bool control, CancellationToken cancel)
     {
-        using var aes = Aes.Create();
-        aes.Key = _key;
-        var pcm = new byte[480 * 2 * 2 * 4];
         while (!cancel.IsCancellationRequested)
         {
             UdpReceiveResult packet;
             try { packet = await udp.ReceiveAsync(cancel); }
             catch (Exception) { return; }
             var data = packet.Buffer;
-            if (data.Length < 12) continue;
-
-            // Kanał kontrolny (synchronizacja, powtórki) – w sieci domowej gubienie pakietów jest rzadkie,
-            // więc o powtórki nie prosimy i kanał tylko opróżniamy.
-            if (udp == _control) continue;
-            const int offset = 0;
-            int payloadType = data[offset + 1] & 0x7F;
-            if (payloadType != 0x60) continue;
-            int payloadLength = data.Length - offset - 12;
-            if (payloadLength <= 0 || !_owner.AudioEnabled || _decoder is null) continue;
-
-            var frame = new byte[payloadLength];
-            int encrypted = payloadLength / 16 * 16;
-            if (encrypted > 0) aes.DecryptCbc(data.AsSpan(offset + 12, encrypted), _iv, frame, PaddingMode.None);
-            Array.Copy(data, offset + 12 + encrypted, frame, encrypted, payloadLength - encrypted);
-
-            int samples = _decoder.Decode(frame, pcm);
-            if (samples > 0) _owner.RaiseAudio(pcm, samples * 2 * 2);
+            int offset = 0;
+            if (control)
+            {
+                // 0xD6 = pakiet przysłany ponownie: 4 bajty nagłówka, potem zwykły pakiet RTP.
+                if ((data.Length < 16) || (data[1] & 0x7F) != 0x56) continue;
+                offset = 4;
+            }
+            if (data.Length - offset < 12 || (data[offset + 1] & 0x7F) != 0x60) continue;
+            if (!_owner.AudioEnabled || _decoder is null) continue;
+            lock (_lock) Accept(data, offset, control);
         }
+    }
+
+    private void Accept(byte[] data, int offset, bool resent)
+    {
+        ushort seq = (ushort)(data[offset + 2] << 8 | data[offset + 3]);
+        if (resent) _resent++; else _received++;
+        _next ??= seq;
+        short ahead = (short)(seq - _next.Value);
+        if (ahead < 0 || _pending.ContainsKey(seq))
+        {
+            _late++;
+            return;
+        }
+        if (ahead > 500) // iPhone zaczął nową serię (np. po FLUSH) – zaczynamy od niej
+        {
+            _pending.Clear();
+            _requested.Clear();
+            _next = seq;
+            ahead = 0;
+        }
+        _pending[seq] = data.AsSpan(offset + 12).ToArray();
+
+        // Dziura przed tym pakietem – prosimy iPhone'a o brakujące (raz).
+        if (ahead > 0 && !resent)
+        {
+            ushort first = 0;
+            int count = 0;
+            for (ushort s = _next.Value; s != seq; s++)
+            {
+                if (_pending.ContainsKey(s) || _requested.Contains(s)) continue;
+                if (count == 0) first = s;
+                count++;
+                _requested.Add(s);
+            }
+            if (count > 0) RequestResend(first, count);
+        }
+
+        // Grajmy po kolei; brakujący po ~130 ms czekania – łatamy.
+        while (true)
+        {
+            if (_pending.Remove(_next!.Value, out var payload))
+            {
+                Decode(payload);
+            }
+            else if (_pending.Count > MaxWaiting)
+            {
+                _lost++;
+                int n = _decoder!.Conceal(_pcm);
+                if (n > 0) _owner.RaiseAudio(_pcm, n * 4);
+            }
+            else break;
+            _requested.Remove(_next.Value);
+            _next = (ushort)(_next.Value + 1);
+        }
+
+        if (Environment.TickCount64 - _lastStats > 5000)
+        {
+            _lastStats = Environment.TickCount64;
+            _owner.LogLine($"Dźwięk 5 s: pakiety {_received}, ponowione {_resent} (prośby {_requests}), stracone {_lost}, spóźnione {_late}, błędy dekodera {_errors}");
+            _received = _resent = _lost = _late = _errors = _requests = 0;
+        }
+    }
+
+    private void Decode(byte[] payload)
+    {
+        var frame = new byte[payload.Length];
+        int encrypted = payload.Length / 16 * 16;
+        if (encrypted > 0) _aes.DecryptCbc(payload.AsSpan(0, encrypted), _iv, frame, PaddingMode.None);
+        Array.Copy(payload, encrypted, frame, encrypted, payload.Length - encrypted);
+        int samples = _decoder!.Decode(frame, _pcm);
+        if (samples > 0) _owner.RaiseAudio(_pcm, samples * 4);
+        else _errors++;
+    }
+
+    private void RequestResend(ushort first, int count)
+    {
+        if (_remoteControl is null) return;
+        _requests++;
+        var p = new byte[8];
+        p[0] = 0x80; p[1] = 0x55 | 0x80;
+        p[2] = (byte)(_controlSeq >> 8); p[3] = (byte)_controlSeq; _controlSeq++;
+        p[4] = (byte)(first >> 8); p[5] = (byte)first;
+        p[6] = (byte)(count >> 8); p[7] = (byte)count;
+        try { _control.Send(p, p.Length, _remoteControl); } catch (SocketException) { }
     }
 
     public void Dispose()
@@ -123,7 +212,8 @@ internal sealed class AudioStream : IDisposable
         _cts.Cancel();
         _data.Dispose();
         _control.Dispose();
-        _decoder?.Dispose();
+        lock (_lock) _decoder?.Dispose();
+        _aes.Dispose();
     }
 }
 
@@ -208,6 +298,18 @@ internal sealed class AacEldDecoder : IDisposable
         const int samples = 480;
         Buffer.BlockCopy(_pcm, 0, output, 0, Math.Min(output.Length, samples * 2 * 2));
         return samples;
+    }
+
+    /// <summary>Ramka „załatana” przez dekoder (zgubiony pakiet) zamiast ciszy/trzasku.</summary>
+    public unsafe int Conceal(byte[] output)
+    {
+        if (_handle == IntPtr.Zero) return 0;
+        fixed (short* pcm = _pcm)
+        {
+            if (_decodeFrame!(_handle, (IntPtr)pcm, _pcm.Length, 1 /* AACDEC_CONCEAL */) != 0) return 0;
+        }
+        Buffer.BlockCopy(_pcm, 0, output, 0, Math.Min(output.Length, 480 * 4));
+        return 480;
     }
 
     public void Dispose()

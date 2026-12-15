@@ -70,6 +70,7 @@ public sealed class AirPlayReceiver : IDisposable
     }
 
     internal void RaiseAudio(byte[] pcm, int bytes) => AudioReady?.Invoke(pcm, bytes);
+    internal void LogLine(string line) => Log?.Invoke(line);
 
     public AirPlayReceiver(string name, byte[] signingSeed, byte[] deviceId)
     {
@@ -246,7 +247,7 @@ public sealed class AirPlayReceiver : IDisposable
 
         private RtspResponse Handle(RtspRequest r)
         {
-            owner.Log?.Invoke($"AirPlay ← {r.Method} {r.Path} ({r.Body.Length} B)");
+            if (r.Path != "/feedback" && r.Method != "SET_PARAMETER") owner.Log?.Invoke($"AirPlay ← {r.Method} {r.Path} ({r.Body.Length} B)");
             switch (r.Method, r.Path)
             {
                 case ("GET", "/info"):
@@ -448,7 +449,9 @@ public sealed class AirPlayReceiver : IDisposable
                         int ct = (int)(item.Int("ct") ?? 0);
                         int spf = (int)(item.Int("spf") ?? 480);
                         _audio?.Dispose();
-                        _audio = new AudioStream(owner, _aesKey, _aesIv, ct, spf);
+                        int remoteControl = (int)(item.Int("controlPort") ?? 0);
+                        _audio = new AudioStream(owner, _aesKey, _aesIv, ct, spf,
+                            remoteControl > 0 ? new IPEndPoint(RemoteAddress, remoteControl) : null);
                         replies.Add(new Dictionary<string, object?>
                         {
                             ["dataPort"] = (long)_audio.DataPort, ["controlPort"] = (long)_audio.ControlPort, ["type"] = 96L,

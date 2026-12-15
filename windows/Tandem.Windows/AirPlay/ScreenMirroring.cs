@@ -31,6 +31,7 @@ public sealed class ScreenMirroring : IDisposable
     private JitterBuffer? _buffer;
     private VolumeSampleProvider? _volumeProvider;
     private float _volume = 1f;
+    private long _lastBufferLog;
 
     /// <summary>Obraz z iPhone'a (podmieniany, gdy zmienia się rozmiar – np. obrót telefonu).</summary>
     public WriteableBitmap? Frame { get; private set; }
@@ -222,6 +223,12 @@ public sealed class ScreenMirroring : IDisposable
         }
         if (_volumeProvider is not null) _volumeProvider.Volume = _volume;
         _buffer!.Add(pcm, bytes);
+        if (Environment.TickCount64 - _lastBufferLog > 5000)
+        {
+            _lastBufferLog = Environment.TickCount64;
+            AddLog($"Głośniki 5 s: zapas {_buffer.BufferedMs} ms, przerwy {_buffer.Underruns}, przycięcia {_buffer.Trims}");
+            _buffer.Underruns = _buffer.Trims = 0;
+        }
     }
 
     private void StopAudio()
@@ -253,6 +260,8 @@ internal sealed class JitterBuffer(WaveFormat format) : IWaveProvider
     private readonly object _lock = new();
 
     public WaveFormat WaveFormat => format;
+    public int Underruns, Trims;
+    public int BufferedMs { get { lock (_lock) return (int)(_count * 1000L / format.AverageBytesPerSecond); } }
 
     public void Add(byte[] data, int bytes)
     {
@@ -266,6 +275,7 @@ internal sealed class JitterBuffer(WaveFormat format) : IWaveProvider
             }
             if (_count > _max)
             {
+                Trims++;
                 int drop = _count - _target;
                 _read = (_read + drop) % _ring.Length;
                 _count -= drop;
@@ -287,7 +297,7 @@ internal sealed class JitterBuffer(WaveFormat format) : IWaveProvider
                 for (int i = 0; i < n; i++) buffer[i] = _ring[(_read + i) % _ring.Length];
                 _read = (_read + n) % _ring.Length;
                 _count -= n;
-                if (n < buffer.Length) _priming = true; // zabrakło – zbieramy zapas od nowa
+                if (n < buffer.Length) { _priming = true; Underruns++; } // zabrakło – zbieramy zapas od nowa
             }
             buffer[n..].Clear(); // cisza zamiast urwania strumienia
             return buffer.Length;
