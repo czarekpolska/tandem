@@ -51,10 +51,23 @@ jobs:
           msbuild native/TandemCam/TandemCam.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$toolset /p:OutDir="$PWD\native-out\" /m /v:minimal
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Zbuduj fdk-aac.dll (dźwięk z klonowania ekranu, AAC-ELD)
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v2.0.3 https://github.com/mstorsjo/fdk-aac.git ext/fdk-aac
+          cmake -S ext/fdk-aac -B ext/fdk-build -A x64 -DBUILD_SHARED_LIBS=ON -DBUILD_PROGRAMS=OFF -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build ext/fdk-build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $dll = Get-ChildItem ext/fdk-build -Recurse -Filter 'fdk-aac*.dll' | Select-Object -First 1
+          if (-not $dll) { Write-Error 'Brak fdk-aac.dll'; exit 1 }
+          Copy-Item $dll.FullName native-out/fdk-aac.dll
+          Write-Host "fdk-aac: $($dll.FullName)"
+
       - name: Zbuduj instalator
         shell: powershell
         run: |
-          powershell -ExecutionPolicy Bypass -File tools\build-setup.ps1 -CameraDll "$PWD\native-out\TandemCam.dll"
+          powershell -ExecutionPolicy Bypass -File tools\build-setup.ps1 -CameraDll "$PWD\native-out\TandemCam.dll" -AacDll "$PWD\native-out\fdk-aac.dll"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Wrzuć do Releases ("windows" i "camera")

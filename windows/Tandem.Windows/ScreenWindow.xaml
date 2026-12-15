@@ -1,0 +1,22 @@
+<Window x:Class="Tandem.ScreenWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ekran iPhone'a" Width="420" Height="860" MinWidth="200" MinHeight="200"
+        Background="Black" WindowStartupLocation="CenterScreen" KeyDown="Window_KeyDown">
+    <!-- Okno z samym ekranem telefonu: to udostępnia się w Discordzie (Udostępnij ekran → Aplikacje → „Ekran iPhone'a”). -->
+    <Grid MouseLeftButtonDown="Grid_MouseLeftButtonDown" Background="Black">
+        <Image x:Name="ScreenImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+        <StackPanel x:Name="WaitingPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" MaxWidth="320">
+            <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xEC15;" FontSize="40" Foreground="#6E6E7A"
+                       HorizontalAlignment="Center" />
+            <TextBlock x:Name="WaitingTitle" Text="Czekam na obraz z iPhone'a" Foreground="#F2F2F6" FontSize="16" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" Margin="0,14,0,0" TextAlignment="Center" TextWrapping="Wrap" />
+            <TextBlock x:Name="WaitingText" Foreground="#A3A3AF" FontSize="12" HorizontalAlignment="Center" Margin="0,6,0,0"
+                       TextAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+        <Border x:Name="HintBar" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,16" Padding="14,6" CornerRadius="14"
+                Background="#B3000000" IsHitTestVisible="False" Opacity="0">
+            <TextBlock Text="Dwuklik albo F11 – pełny ekran · Esc – wyjście" Foreground="White" FontSize="12" />
+        </Border>
+    </Grid>
+</Window>

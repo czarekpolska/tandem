@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Windows;
@@ -19,6 +19,9 @@ public partial class App : Application
     public VirtualCamera Camera { get; } = new();
     public CameraLink CameraLink { get; private set; } = null!;
     public PhoneLink PhoneLink { get; } = new();
+    /// <summary>Klonowanie ekranu iPhone'a (AirPlay) – strona „Ekran” i okno „Ekran iPhone'a”.</summary>
+    public Tandem.AirPlay.ScreenMirroring Screen { get; private set; } = null!;
+    private ScreenWindow? _screenWindow;
     /// <summary>Schowek Windowsa (null przed startem).</summary>
     public ClipboardService? Clipboard => _clipboard;
 
@@ -103,6 +106,15 @@ public partial class App : Application
 
         Camera.InUseChanged += inUse => Dispatcher.Invoke(() => OnCameraInUseChanged(inUse));
         await Camera.StartAsync();
+
+        Screen = new Tandem.AirPlay.ScreenMirroring(Config, Dispatcher);
+        Screen.StateChanged += () => _settingsWindow?.RefreshScreen();
+        Screen.FrameChanged += () => _settingsWindow?.OnScreenFrameChanged();
+        Screen.MirroringStarted += () =>
+        {
+            if (Config.ScreenOpenWindow) ShowScreenWindow();
+        };
+        Screen.Start();
         _settingsWindow?.Refresh();
 
         if (filesToSend is not null)
@@ -119,6 +131,22 @@ public partial class App : Application
             // Uruchomienie ręczne (skrót, menu Start, „Uruchom Tandem” w instalatorze) – pokaż okno.
             // Autostart z Windowsem ma --background i zostaje po cichu w zasobniku.
             ShowSettingsWindow();
+        }
+    }
+
+    /// <summary>Okno „Ekran iPhone'a” (jedno) – do udostępnienia w Discordzie.</summary>
+    public void ShowScreenWindow()
+    {
+        if (_screenWindow is null)
+        {
+            _screenWindow = new ScreenWindow();
+            _screenWindow.Closed += (_, _) => _screenWindow = null;
+            _screenWindow.Show();
+        }
+        else
+        {
+            if (_screenWindow.WindowState == WindowState.Minimized) _screenWindow.WindowState = WindowState.Normal;
+            _screenWindow.Activate();
         }
     }
 
@@ -410,6 +438,7 @@ public partial class App : Application
             _tray.Visible = false;
             _tray.Dispose();
         }
+        Screen?.Dispose();
         if (_server is not null) await _server.StopAsync();
         _clipboard?.Dispose();
         Camera.Dispose();

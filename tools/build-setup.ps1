@@ -1,8 +1,8 @@
 ﻿# Buduje instalator Tandem: out\TandemSetup.exe (jeden plik, w środku Tandem + kamera + odinstalator).
 # Używa go GitHub Actions (windows.yml) i można go uruchomić lokalnie:
-#   powershell -ExecutionPolicy Bypass -File tools\build-setup.ps1 [-CameraDll ścieżka\TandemCam.dll]
+#   powershell -ExecutionPolicy Bypass -File tools\build-setup.ps1 [-CameraDll ścieżka\TandemCam.dll] [-AacDll ścieżka\fdk-aac.dll]
 # Bez -CameraDll szuka DLL kolejno: native\bin, C:\Program Files\Tandem, Pobrane.
-param([string]$CameraDll)
+param([string]$CameraDll, [string]$AacDll)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -35,6 +35,11 @@ if (-not $CameraDll) {
 if (-not $CameraDll -or -not (Test-Path $CameraDll)) { throw 'Brak TandemCam.dll (podaj -CameraDll).' }
 Write-Host "    $CameraDll"
 Copy-Item $CameraDll (Join-Path $app 'TandemCam.dll')
+# Dźwięk z klonowania ekranu (AAC-ELD) – opcjonalnie; bez niej obraz działa, tylko bez dźwięku.
+if ($AacDll -and (Test-Path $AacDll)) {
+    Write-Host "    $AacDll"
+    Copy-Item $AacDll (Join-Path $app 'fdk-aac.dll')
+} else { Write-Host '    (bez fdk-aac.dll – klonowanie ekranu bez dźwięku)' }
 
 Write-Host '4/4 Paczka i instalator...'
 $zip = Join-Path $out 'payload.zip'

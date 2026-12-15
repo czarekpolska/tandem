@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -40,6 +40,22 @@ public sealed class Config
     /// odtwarza ruch), "separate" = zdjęcie i film osobno, "still" = samo zdjęcie.
     /// </summary>
     public string LivePhotoMode { get; set; } = LiveModes.Motion;
+
+    /// <summary>Klonowanie ekranu iPhone'a (AirPlay): komputer widoczny w „Klonowanie ekranu” na iPhonie.</summary>
+    public bool ScreenMirroring { get; set; } = true;
+
+    /// <summary>Dźwięk z klonowania ekranu odtwarzany na PC.</summary>
+    public bool ScreenAudio { get; set; } = true;
+
+    /// <summary>Po rozpoczęciu klonowania otwórz okno „Ekran iPhone'a” (do udostępnienia w Discordzie).</summary>
+    public bool ScreenOpenWindow { get; set; } = true;
+
+    /// <summary>Nazwa komputera na liście „Klonowanie ekranu” (null = nazwa Windowsa).</summary>
+    public string? ScreenName { get; set; }
+
+    /// <summary>Stałe klucze AirPlay (iPhone pamięta odbiornik po nich): Ed25519 i identyfikator urządzenia.</summary>
+    public string? AirPlayKey { get; set; }
+    public string? AirPlayDeviceId { get; set; }
 
     /// <summary>Folder na pliki z iPhone'a (null = domyślny: Pobrane\Tandem).</summary>
     public string? ReceiveFolder { get; set; }

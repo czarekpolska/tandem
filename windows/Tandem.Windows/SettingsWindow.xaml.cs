@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -176,6 +176,7 @@ public partial class SettingsWindow : Window
                  : sender == NavGallery ? GalleryPage
                  : sender == NavContacts ? ContactsPage
                  : sender == NavCamera ? CameraPage
+                 : sender == NavScreen ? ScreenPage
                  : sender == NavClipboard ? ClipboardPage
                  : sender == NavSettings ? SettingsPage
                  : (FrameworkElement)HomePage;
@@ -183,6 +184,7 @@ public partial class SettingsWindow : Window
         UpdatePreviewActive();
         if (page == GalleryPage) GalleryPage.Activate();
         if (page == ContactsPage) ContactsPage.Activate();
+        if (page == ScreenPage) RefreshScreen();
         if (page == SettingsPage) _ = RefreshCacheSizeAsync();
         else if (_addressShown) SetAddressShown(false);
 
