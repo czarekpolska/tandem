@@ -276,6 +276,7 @@ struct BackTapGuideView: View {
                 Step(number: 2, text: "Stuknij **Dodaj czynność**, wyszukaj **Tandem** i wybierz **Wyślij na PC**.")
                 Step(number: 3, text: "Stuknij pole **Tekst**, przesuń pasek nad klawiaturą i wybierz zmienną **Schowek**. Akcja ma wyglądać tak: „Wyślij **Schowek** na PC”.")
                 Step(number: 4, text: "Nazwij skrót np. **Schowek na PC** i stuknij **Gotowe**.")
+                ShortcutWalkthrough(steps: Walkthroughs.backTapShortcut)
                 if let url = URL(string: "shortcuts://") {
                     Link(destination: url) {
                         Label("Otwórz Skróty", systemImage: "square.2.layers.3d")
@@ -288,6 +289,7 @@ struct BackTapGuideView: View {
             Section {
                 Step(number: 5, text: "Otwórz **Ustawienia → Dostępność → Dotyk → Stuknięcie w tył**.")
                 Step(number: 6, text: "Wybierz **Stuknij dwukrotnie** i zaznacz skrót **Schowek na PC**.")
+                ShortcutWalkthrough(steps: Walkthroughs.backTapSettings)
             } header: {
                 Text("2. Podepnij pod stuknięcie")
             }
@@ -323,6 +325,7 @@ struct ShareGuideView: View {
                 Step(number: 4, text: "Jeśli na górze pojawi się „Otrzymuj … z arkusza udostępniania”, stuknij typy i zaznacz **Obrazy**, **Multimedia** i **Pliki**.")
                 Step(number: 5, text: "Stuknij **ⓘ** na dole i włącz **Pokaż w arkuszu udostępniania**.")
                 Step(number: 6, text: "Nazwij skrót np. **Tandem – na PC** i stuknij **Gotowe**.")
+                ShortcutWalkthrough(steps: Walkthroughs.shareShortcut)
                 if let url = URL(string: "shortcuts://") {
                     Link(destination: url) {
                         Label("Otwórz Skróty", systemImage: "square.2.layers.3d")
@@ -335,6 +338,7 @@ struct ShareGuideView: View {
             Section {
                 Step(number: 7, text: "W Zdjęciach, Plikach albo Safari stuknij **Udostępnij**.")
                 Step(number: 8, text: "Przewiń listę i wybierz **Tandem – na PC**. Plik ląduje w folderze Tandem na komputerze.")
+                ShortcutWalkthrough(steps: Walkthroughs.shareUse)
             } header: {
                 Text("2. Używaj")
             } footer: {

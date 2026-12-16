@@ -160,9 +160,18 @@ enum ClipDrag {
             Task { _ = await ActivityStore.shared.loadImage(entry) } // następne przeciągnięcie już z obrazem
             return NSItemProvider()
         }
-        let provider = NSItemProvider(object: entry.text as NSString)
-        if let url = URL(string: entry.text), url.scheme?.hasPrefix("http") == true {
-            provider.registerObject(url as NSURL, visibility: .all)
+        // Sam tekst, bez nazwy pliku: NSItemProvider(object: NSString) + URL część aplikacji (np. Messenger)
+        // brała jako załącznik .txt. Rejestrujemy wyłącznie dane tekstowe – aplikacja wkleja je jak tekst.
+        let text = entry.text
+        let provider = NSItemProvider()
+        provider.suggestedName = nil
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { done in
+            done(Data(text.utf8), nil)
+            return nil
+        }
+        if let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+           url.scheme?.hasPrefix("http") == true, !text.contains(" ") {
+            provider.registerObject(url as NSURL, visibility: .all) // sam link – aplikacje pokażą podgląd strony
         }
         return provider
     }

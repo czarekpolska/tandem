@@ -383,10 +383,12 @@ final class LinkClient: ObservableObject {
     private func sendThumbs(_ id: Int, _ json: [String: Any], _ task: URLSessionWebSocketTask) {
         let ids = json["ids"] as? [String] ?? []
         let side = CGFloat(min(512, max(64, (json["size"] as? NSNumber)?.intValue ?? 224)))
+        // Opportunistic: najpierw od razu mała wersja, która zawsze jest w telefonie (też dla zdjęć
+        // trzymanych tylko w iCloud), potem – jeśli trzeba – lepsza. PC podmienia miniaturę na nowszą.
         let options = PHImageRequestOptions()
-        options.deliveryMode = .highQualityFormat
+        options.deliveryMode = .opportunistic
         options.resizeMode = .fast
-        options.isNetworkAccessAllowed = true // zdjęcia tylko w iCloud: pobierze małą wersję
+        options.isNetworkAccessAllowed = true // zdjęcia tylko w iCloud: dociągnie lepszą wersję
         options.isSynchronous = false
 
         let group = DispatchGroup()
@@ -394,13 +396,14 @@ final class LinkClient: ObservableObject {
             guard let asset else { continue }
             group.enter()
             imageManager.requestImage(for: asset, targetSize: CGSize(width: side, height: side),
-                                      contentMode: .aspectFill, options: options) { image, _ in
+                                      contentMode: .aspectFill, options: options) { image, info in
+                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
                 // Odpowiedź przychodzi na wątku głównym – kodowanie JPEG poza nim.
                 self.work.async {
                     if let jpeg = image?.jpegData(compressionQuality: 0.72) {
                         self.sendBinary(id: id, index: index, payload: jpeg, on: task)
                     }
-                    group.leave()
+                    if !degraded { group.leave() } // ostatnia odpowiedź dla tego zdjęcia
                 }
             }
         }

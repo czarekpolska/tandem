@@ -214,9 +214,17 @@ final class TabBarVisibility: ObservableObject {
 }
 
 /// Szklana kapsułka z zakładkami: nazwa tylko przy aktywnej (płynnie się rozsuwa), zębatka osobno po prawej.
+/// Jak systemowy pasek w iOS 26: przytrzymaj i przesuwaj palcem – szklana „soczewka” jedzie za palcem,
+/// lekko powiększona, zakładka pod nią się podświetla (z wibracją), a po puszczeniu soczewka wskakuje na nią.
 struct GlassTabBar: View {
     @Binding var tab: AppTab
     @Namespace private var selection
+    /// Ramki zakładek w układzie paska (do sprawdzania, co jest pod palcem).
+    @State private var frames: [AppTab: CGRect] = [:]
+    /// Palec na pasku (x w układzie paska), gdy soczewka jest wyciągnięta.
+    @State private var lensX: CGFloat?
+    @State private var hovered: AppTab?
+    @State private var pressStart: Date?
 
     private let items: [(AppTab, String, String)] = [
         (.activity, "Aktywność", "bolt.horizontal.circle"),
@@ -225,14 +233,21 @@ struct GlassTabBar: View {
         (.camera, "Kamera", "video"),
     ]
 
+    private let space = "glassTabBar"
+
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
                 ForEach(items, id: \.0) { item in
-                    button(item.0, title: item.1, icon: item.2)
+                    label(item.0, title: item.1, icon: item.2)
                 }
             }
             .padding(5)
+            .overlay(alignment: .topLeading) { lens }
+            .coordinateSpace(name: space)
+            .onPreferenceChange(TabFramesKey.self) { frames = $0 }
+            .contentShape(Capsule())
+            .gesture(drag)
             .glass(in: Capsule())
 
             Button {
@@ -253,43 +268,123 @@ struct GlassTabBar: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: tab)
     }
 
-    private func button(_ value: AppTab, title: String, icon: String) -> some View {
+    /// Zakładka (bez Button – stuknięcia i przesuwanie obsługuje jeden gest na całej kapsule).
+    private func label(_ value: AppTab, title: String, icon: String) -> some View {
         let active = tab == value
-        return Button {
-            select(value)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: active ? icon + ".fill" : icon)
-                    .font(.system(size: 17, weight: .semibold))
-                if active {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
-                }
+        let lit = lensX != nil ? hovered == value : active
+        return HStack(spacing: 6) {
+            Image(systemName: active || lit ? icon + ".fill" : icon)
+                .font(.system(size: 17, weight: .semibold))
+            if active {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
             }
-            .foregroundStyle(active ? Theme.accentText : Color.primary.opacity(0.75))
-            .padding(.horizontal, active ? 14 : 12)
-            .frame(height: 44)
-            .background {
-                if active {
-                    Capsule()
-                        .fill(Theme.accentSoft)
-                        .matchedGeometryEffect(id: "selection", in: selection)
-                }
-            }
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(lit ? Theme.accentText : Color.primary.opacity(0.75))
+        .scaleEffect(lensX != nil && hovered == value ? 1.12 : 1)
+        .padding(.horizontal, active ? 14 : 12)
+        .frame(height: 44)
+        .background {
+            // Zaznaczenie stoi przy aktywnej zakładce; w trakcie przesuwania „jest” soczewką pod palcem.
+            if active && lensX == nil {
+                Capsule()
+                    .fill(Theme.accentSoft)
+                    .matchedGeometryEffect(id: "selection", in: selection)
+            }
+        }
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: TabFramesKey.self, value: [value: proxy.frame(in: .named(space))])
+        })
+        .contentShape(Capsule())
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select(value) }
+    }
+
+    /// Szklana soczewka pod palcem: płynnie za palcem, trochę większa niż zakładka.
+    @ViewBuilder
+    private var lens: some View {
+        if let x = lensX, !frames.isEmpty {
+            let width = max(58, (hovered.flatMap { frames[$0]?.width } ?? 58))
+            let bounds = itemsBounds
+            let center = min(max(x, bounds.minX + width / 2), bounds.maxX - width / 2)
+            Capsule()
+                .fill(Theme.accentSoft)
+                .glass(in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
+                .shadow(color: Theme.accentText.opacity(0.25), radius: 10)
+                .matchedGeometryEffect(id: "selection", in: selection)
+                .frame(width: width, height: 44)
+                .scaleEffect(1.15)
+                .offset(x: center - width / 2, y: bounds.minY)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+
+    private var itemsBounds: CGRect {
+        frames.values.reduce(CGRect.null) { $0.union($1) }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(space))
+            .onChanged { value in
+                if pressStart == nil { pressStart = Date() }
+                let moved = abs(value.translation.width) > 6 || abs(value.translation.height) > 6
+                let held = Date().timeIntervalSince(pressStart ?? Date()) > 0.25
+                guard lensX != nil || moved || held else { return }
+                let under = tabUnder(value.location.x)
+                if lensX == nil {
+                    // Soczewka wyskakuje z aktualnego zaznaczenia.
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                        lensX = value.location.x
+                        hovered = under
+                    }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    return
+                }
+                withAnimation(.interactiveSpring(response: 0.22, dampingFraction: 0.86)) {
+                    lensX = value.location.x
+                }
+                if under != hovered {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { hovered = under }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
+            }
+            .onEnded { value in
+                let wasLens = lensX != nil
+                let target = wasLens ? hovered : tabUnder(value.location.x)
+                let changed = target != nil && target != tab
+                pressStart = nil
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) {
+                    lensX = nil
+                    hovered = nil
+                    if changed, let target { tab = target }
+                }
+                if changed && !wasLens { UISelectionFeedbackGenerator().selectionChanged() } // przy soczewce wibrowało już po drodze
+            }
+    }
+
+    /// Zakładka najbliższa palcowi (poziomo).
+    private func tabUnder(_ x: CGFloat) -> AppTab? {
+        frames.min { abs($0.value.midX - x) < abs($1.value.midX - x) }?.key
     }
 
     private func select(_ value: AppTab) {
         guard value != tab else { return }
         UISelectionFeedbackGenerator().selectionChanged()
         tab = value
+    }
+}
+
+private struct TabFramesKey: PreferenceKey {
+    static let defaultValue: [AppTab: CGRect] = [:]
+    static func reduce(value: inout [AppTab: CGRect], nextValue: () -> [AppTab: CGRect]) {
+        value.merge(nextValue()) { $1 }
     }
 }
 

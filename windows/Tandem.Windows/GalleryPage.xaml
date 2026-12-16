@@ -132,7 +132,7 @@
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="SelectionText" TextTrimming="CharacterEllipsis" />
                     <TextBlock x:Name="SelectionHint" Style="{StaticResource Caption}" Margin="0,2,0,0"
-                               Text="Przeciągnij zaznaczone na pulpit, do folderu albo do innej aplikacji. Ctrl+A – wszystkie, Esc – odznacz." />
+                               Text="Przeciągnij zaznaczone na pulpit, do folderu albo do innej aplikacji. Prawy przycisk przytrzymany i przesuwany – zaznacza po kolei. Ctrl+A – wszystkie, Esc – odznacz." />
                     <ProgressBar x:Name="DownloadProgress" Margin="0,6,24,0" Maximum="1" Visibility="Collapsed" />
                 </StackPanel>
             </DockPanel>
@@ -210,7 +210,7 @@
                                     </Grid>
                                     <Ellipse x:Name="HoverCircle" Width="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6"
                                              Fill="#55000000" Stroke="White" StrokeThickness="1.5" Visibility="Collapsed"
-                                             ToolTip="Zaznacz (albo Ctrl + klik)" />
+                                             ToolTip="Zaznacz (albo prawy klik / Ctrl + klik; przytrzymaj prawy i przesuń, żeby zaznaczyć wiele)" />
                                 </Grid>
                                 <DataTemplate.Triggers>
                                     <MultiDataTrigger>
@@ -227,12 +227,6 @@
                 </DataTemplate>
             </ItemsControl.Resources>
         </ItemsControl>
-
-        <!-- Ramka zaznaczania (rysowana nad siatką) -->
-        <Canvas Grid.Row="3" IsHitTestVisible="False" ClipToBounds="True">
-            <Rectangle x:Name="Band" Visibility="Collapsed" RadiusX="2" RadiusY="2" StrokeThickness="1"
-                       Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource BgAccentSoftBrush}" Opacity="0.7" />
-        </Canvas>
 
         <!-- Albumy -->
         <ScrollViewer x:Name="AlbumsScroll" Grid.Row="1" Grid.RowSpan="3" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">

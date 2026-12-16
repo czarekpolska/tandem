@@ -18,8 +18,9 @@ namespace Tandem;
 /// <summary>
 /// Galeria iPhone'a: cała galeria od razu do przewijania (spis z telefonu, wirtualna siatka z miesiącami,
 /// miniatury dociągane przy przewijaniu), albumy, filtr (Live, filmy…), sortowanie.
-/// Klik = duży podgląd (strzałki, filmy i Live, Pobierz). Zaznaczanie: kółko w rogu, Ctrl, Shift, ramka myszką.
-/// Przeciągnięcie zaczęte na zaznaczonym zdjęciu = pliki na pulpit; na niezaznaczonym / w pustym miejscu = ramka.
+/// Klik = duży podgląd (strzałki, filmy i Live, Pobierz). Zaznaczanie: kółko w rogu, Ctrl, Shift, prawy przycisk.
+/// Przytrzymanie prawego (albo lewego na niezaznaczonym) i przesuwanie = zaznaczanie po kolei, jak w galerii telefonu.
+/// Przeciągnięcie lewym zaczęte na zaznaczonym zdjęciu = pliki na pulpit.
 /// Live Photo PC zamienia wg ustawienia (domyślnie w Motion Photo, jak Flick). Pliki upuszczone na okno
 /// (albo „Dodaj do Zdjęć…”) trafiają do aplikacji Zdjęcia na iPhonie – Motion Photo jako Live Photo.
 /// </summary>
@@ -42,8 +43,6 @@ public partial class GalleryPage : UserControl
     private readonly List<AssetTile> _all = [];
     private readonly HashSet<string> _known = [];
     private List<object> _rows = [];
-    private List<double> _rowTops = [];
-    private double _contentHeight;
     private int _cols;
     private double _tileSize;
 
@@ -68,18 +67,22 @@ public partial class GalleryPage : UserControl
     private const int ThumbBatch = 24;
     private readonly Queue<AssetTile> _thumbOrder = new();
 
-    // Mysz: klik, zaznaczanie, ramka, przeciąganie
+    // Mysz: klik, zaznaczanie przeciągnięciem, przeciąganie plików
     private bool _pressActive;
+    private bool _pressRight;
     private Point _pressPoint;
-    private Point _pressContent;
     private AssetTile? _pressed;
     private bool _pressOnCircle;
     private bool _dragHandled;
     private bool _dragging;
     private AssetTile? _anchor;
-    private bool _banding;
-    private HashSet<AssetTile> _bandBase = [];
-    private HashSet<AssetTile> _bandSet = [];
+    private bool _sweeping;
+    private bool _sweepSelect;
+    private AssetTile? _sweepFrom;
+    private AssetTile? _sweepTo;
+    private int _sweepA = -1, _sweepB = -2;
+    private HashSet<AssetTile> _sweepBase = [];
+    private VirtualizingStackPanel? _rowsPanel;
     private readonly DispatcherTimer _autoScroll;
 
     // Podgląd
@@ -105,7 +108,9 @@ public partial class GalleryPage : UserControl
         Scroll.PreviewMouseLeftButtonDown += Scroll_MouseDown;
         Scroll.PreviewMouseMove += Scroll_MouseMove;
         Scroll.PreviewMouseLeftButtonUp += Scroll_MouseUp;
-        Scroll.LostMouseCapture += (_, _) => { if (_banding) EndBand(); };
+        Scroll.PreviewMouseRightButtonDown += Scroll_MouseDown;
+        Scroll.PreviewMouseRightButtonUp += Scroll_MouseUp;
+        Scroll.LostMouseCapture += (_, _) => { if (_sweeping) EndSweep(); };
 
         _thumbTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(90) };
         _thumbTimer.Tick += (_, _) =>
@@ -287,7 +292,7 @@ public partial class GalleryPage : UserControl
 
     /// <summary>
     /// Układa całą galerię w wiersze: nagłówek miesiąca + rzędy kafelków. Kafelki wypełniają szerokość okna.
-    /// Wiersze mają stałe wysokości, więc pozycję każdego zdjęcia liczymy sami (ramka, przewijanie do zdjęcia).
+    /// Gdzie który wiersz jest na ekranie, mówi WPF (RealizedRows) – patrz uwaga niżej.
     /// </summary>
     private void RebuildRows(bool keepPosition)
     {
@@ -296,14 +301,12 @@ public partial class GalleryPage : UserControl
         var (cols, size) = Layout(width);
 
         var anchor = keepPosition ? FirstVisibleTile() : null;
-        double anchorShift = 0;
-        if (anchor is not null && RowOf(anchor) is var r && r >= 0) anchorShift = Scroll.VerticalOffset - _rowTops[r];
+        double anchorTop = 0;
+        if (anchor is not null && RealizedRows().FirstOrDefault(x => x.Row == anchor.Row) is { Height: > 0 } found) anchorTop = found.Top;
 
         _cols = cols;
         _tileSize = size;
         var rows = new List<object>();
-        var tops = new List<double>();
-        double y = 0;
         string? month = null;
         GalleryTileRow? row = null;
         foreach (var tile in _all)
@@ -312,48 +315,78 @@ public partial class GalleryPage : UserControl
             {
                 month = tile.Month;
                 rows.Add(new GalleryHeaderRow(month, HeaderHeight));
-                tops.Add(y);
-                y += HeaderHeight;
                 row = null;
             }
             if (row is null || row.Tiles.Count >= cols)
             {
                 row = new GalleryTileRow(size, Gap);
                 rows.Add(row);
-                tops.Add(y);
-                y += row.Height;
             }
             tile.Row = rows.Count - 1;
             row.Tiles.Add(tile);
         }
         _rows = rows;
-        _rowTops = tops;
-        _contentHeight = y;
         AssetsList.ItemsSource = rows;
 
-        if (anchor is not null)
-        {
-            double target = _rowTops[anchor.Row] + anchorShift;
-            Dispatcher.BeginInvoke(() => Scroll.ScrollToVerticalOffset(target), DispatcherPriority.Loaded);
-        }
+        if (anchor is not null) ScrollRowTo(anchor.Row, anchorTop);
         ScheduleThumbs();
+    }
+
+    // Uwaga: pozycji wierszy NIE liczymy sami. WPF przy dalekim przewijaniu tylko szacuje wysokości wierszy,
+    // których jeszcze nie ułożył, więc własne wyliczenia rozjeżdżały się z ekranem (przy tysiącach zdjęć
+    // zaznaczały się kafelki wyżej/niżej). Zawsze pytamy o wiersze, które są naprawdę ułożone.
+
+    private VirtualizingStackPanel? RowsPanel => _rowsPanel ??= FindChild<VirtualizingStackPanel>(AssetsList);
+
+    private static T? FindChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found) return found;
+            if (FindChild<T>(child) is { } deeper) return deeper;
+        }
+        return null;
+    }
+
+    /// <summary>Ułożone wiersze: indeks i położenie w widoku (0 = górna krawędź galerii), posortowane.</summary>
+    private List<(int Row, double Top, double Height)> RealizedRows()
+    {
+        var list = new List<(int Row, double Top, double Height)>();
+        if (RowsPanel is not { } panel) return list;
+        foreach (UIElement child in panel.Children)
+        {
+            if (child is not FrameworkElement fe || fe.Visibility != Visibility.Visible) continue;
+            int index = AssetsList.ItemContainerGenerator.IndexFromContainer(fe);
+            if (index < 0 || index >= _rows.Count) continue;
+            list.Add((index, fe.TranslatePoint(new Point(0, 0), Scroll).Y, fe.ActualHeight));
+        }
+        list.Sort((a, b) => a.Row.CompareTo(b.Row));
+        return list;
+    }
+
+    /// <summary>Przewija tak, żeby wiersz stał w podanym miejscu widoku (najpierw WPF go układa, potem dokładna korekta).</summary>
+    private void ScrollRowTo(int row, double viewportTop)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (row < 0 || row >= _rows.Count || RowsPanel is not { } panel) return;
+            if (AssetsList.ItemContainerGenerator.ContainerFromIndex(row) is null) panel.BringIndexIntoViewPublic(row);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (row >= _rows.Count || AssetsList.ItemContainerGenerator.ContainerFromIndex(row) is not FrameworkElement fe) return;
+                double top = fe.TranslatePoint(new Point(0, 0), Scroll).Y;
+                Scroll.ScrollToVerticalOffset(Scroll.VerticalOffset + top - viewportTop);
+            }, DispatcherPriority.Loaded);
+        }, DispatcherPriority.Loaded);
     }
 
     private int RowOf(AssetTile tile) => tile.Row >= 0 && tile.Row < _rows.Count ? tile.Row : -1;
 
-    /// <summary>Indeks wiersza na wysokości y (w treści).</summary>
-    private int RowAt(double y)
-    {
-        if (_rowTops.Count == 0) return -1;
-        int i = _rowTops.BinarySearch(y);
-        if (i < 0) i = ~i - 1;
-        return Math.Clamp(i, 0, _rowTops.Count - 1);
-    }
-
     private AssetTile? FirstVisibleTile()
     {
-        for (int r = RowAt(Scroll.VerticalOffset); r >= 0 && r < _rows.Count; r++)
-            if (_rows[r] is GalleryTileRow row && row.Tiles.Count > 0) return row.Tiles[0];
+        foreach (var (r, top, height) in RealizedRows())
+            if (top + height > 0 && _rows[r] is GalleryTileRow row && row.Tiles.Count > 0) return row.Tiles[0];
         return null;
     }
 
@@ -367,8 +400,15 @@ public partial class GalleryPage : UserControl
     private (int First, int Last) VisibleRows(int extra)
     {
         if (_rows.Count == 0) return (0, -1);
-        int first = RowAt(Scroll.VerticalOffset);
-        int last = RowAt(Scroll.VerticalOffset + Math.Max(Scroll.ViewportHeight, 400));
+        double height = Math.Max(Scroll.ViewportHeight, 400);
+        int first = -1, last = -1;
+        foreach (var (r, top, h) in RealizedRows())
+        {
+            if (top + h <= 0 || top >= height) continue;
+            if (first < 0) first = r;
+            last = r;
+        }
+        if (first < 0) (first, last) = (0, Math.Min(_rows.Count - 1, 8)); // jeszcze nic nie ułożone
         return (Math.Max(0, first - extra), Math.Min(_rows.Count - 1, last + extra));
     }
 
@@ -452,8 +492,9 @@ public partial class GalleryPage : UserControl
 
     private void SetThumb(AssetTile tile, ImageSource image)
     {
-        tile.Thumb = image;
-        _thumbOrder.Enqueue(tile);
+        bool first = tile.Thumb is null;
+        tile.Thumb = image; // iPhone może przysłać najpierw małą wersję, potem lepszą
+        if (first) _thumbOrder.Enqueue(tile);
     }
 
     /// <summary>Za dużo miniatur w pamięci – zwalniamy te najdalej od ekranu (wrócą przy przewinięciu).</summary>
@@ -730,7 +771,6 @@ public partial class GalleryPage : UserControl
         _known.Clear();
         _thumbOrder.Clear();
         _rows = [];
-        _rowTops = [];
         AssetsList.ItemsSource = null;
         _total = -1;
         _lastFolder = null;
@@ -760,7 +800,7 @@ public partial class GalleryPage : UserControl
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => Reload();
 
-    // ---------------------------------------------------------------- mysz: podgląd, zaznaczanie, ramka, przeciąganie
+    // ---------------------------------------------------------------- mysz: podgląd, zaznaczanie, przeciąganie
 
     private static DependencyObject? ParentOf(DependencyObject d) =>
         d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
@@ -783,9 +823,10 @@ public partial class GalleryPage : UserControl
     private void Scroll_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (InScrollBar(e.OriginalSource)) return; // pasek przewijania działa normalnie
+        if (_pressActive || _sweeping) { e.Handled = true; return; } // drugi przycisk w trakcie
         var p = e.GetPosition(Scroll);
         _pressPoint = p;
-        _pressContent = new Point(p.X + Scroll.HorizontalOffset, p.Y + Scroll.VerticalOffset);
+        _pressRight = e.ChangedButton == MouseButton.Right;
         var element = TileElement(e.OriginalSource);
         _pressed = element?.Tag as AssetTile;
         _pressOnCircle = false;
@@ -802,11 +843,13 @@ public partial class GalleryPage : UserControl
 
     private void Scroll_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!_pressActive || e.LeftButton != MouseButtonState.Pressed) return;
+        if (!_pressActive) return;
+        var button = _pressRight ? e.RightButton : e.LeftButton;
+        if (button != MouseButtonState.Pressed) return;
         var p = e.GetPosition(Scroll);
-        if (_banding)
+        if (_sweeping)
         {
-            UpdateBand(p);
+            UpdateSweep(p);
             return;
         }
         if (_dragHandled) return;
@@ -815,21 +858,28 @@ public partial class GalleryPage : UserControl
             && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance * 2) return;
         _dragHandled = true;
 
-        // Od zaznaczonego = wyciągnij pliki; od niezaznaczonego albo z pustego miejsca = ramka zaznaczania.
-        if (_pressed is { IsSelected: true } && !_pressOnCircle)
+        // Lewym od zaznaczonego = wyciągnij pliki; prawym albo od niezaznaczonego = zaznaczanie po kolei.
+        if (!_pressRight && _pressed is { IsSelected: true } && !_pressOnCircle)
         {
             _pressActive = false;
             _ = DragOutAsync(SelectedTiles);
             return;
         }
-        StartBand(p);
+        var from = _pressed ?? TileAt(_pressPoint);
+        if (from is null)
+        {
+            _pressActive = false;
+            return;
+        }
+        StartSweep(from, p);
     }
 
     private void Scroll_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_banding)
+        if (_pressActive && (e.ChangedButton == MouseButton.Right) != _pressRight) return; // nie ten przycisk
+        if (_sweeping)
         {
-            EndBand();
+            EndSweep();
             e.Handled = true;
             return;
         }
@@ -845,7 +895,7 @@ public partial class GalleryPage : UserControl
         if (tile is null)
         {
             // Klik w puste miejsce bez klawiszy – odznacz wszystko (jak w Eksploratorze).
-            if (!ctrl && !shift && SelectedCount > 0) ClearSelection();
+            if (!_pressRight && !ctrl && !shift && SelectedCount > 0) ClearSelection();
             return;
         }
         if (shift && _anchor is not null)
@@ -854,8 +904,9 @@ public partial class GalleryPage : UserControl
             for (int i = a; i <= b && i < _all.Count; i++) _all[i].IsSelected = true;
             AfterSelectionChanged();
         }
-        else if (ctrl || shift || _pressOnCircle)
+        else if (_pressRight || ctrl || _pressOnCircle)
         {
+            // Prawy klik = zaznacz / odznacz (jak kółko w rogu).
             tile.IsSelected = !tile.IsSelected;
             _anchor = tile;
             AfterSelectionChanged();
@@ -865,6 +916,30 @@ public partial class GalleryPage : UserControl
             _anchor = tile;
             OpenViewer(tile);
         }
+    }
+
+    /// <summary>Kafelek pod punktem widoku (to, co naprawdę widać). Poza widokiem – kafelek przy krawędzi.</summary>
+    private AssetTile? TileAt(Point p)
+    {
+        double w = Scroll.ViewportWidth, h = Scroll.ViewportHeight;
+        if (w <= 4 || h <= 4) return null;
+        var at = new Point(Math.Clamp(p.X, 2, w - 2), Math.Clamp(p.Y, 2, h - 2));
+        if (Scroll.InputHitTest(at) is DependencyObject hit && TileElement(hit)?.Tag is AssetTile tile) return tile;
+
+        // Odstęp między kafelkami albo nagłówek miesiąca – najbliższy kafelek w tym wierszu / najbliższym rzędzie.
+        AssetTile? best = null;
+        double bestDistance = double.MaxValue;
+        foreach (var (r, top, height) in RealizedRows())
+        {
+            if (_rows[r] is not GalleryTileRow row || row.Tiles.Count == 0) continue;
+            double dy = at.Y < top ? top - at.Y : at.Y > top + _tileSize ? at.Y - top - _tileSize : 0;
+            int c = Math.Clamp((int)(at.X / (_tileSize + Gap)), 0, row.Tiles.Count - 1);
+            double left = c * (_tileSize + Gap);
+            double dx = at.X < left ? left - at.X : at.X > left + _tileSize ? at.X - left - _tileSize : 0;
+            double d = dy * 4 + dx; // wiersz ważniejszy niż kolumna
+            if (d < bestDistance) (best, bestDistance) = (row.Tiles[c], d);
+        }
+        return best;
     }
 
     private void AfterSelectionChanged()
@@ -880,79 +955,67 @@ public partial class GalleryPage : UserControl
         UpdateChrome();
     }
 
-    // Ramka zaznaczania – liczona z układu wierszy, więc działa też przy przewijaniu poza ekran.
+    // Zaznaczanie po kolei: od kafelka, na którym zacząłeś, do kafelka pod kursorem (jak w galerii telefonu).
+    // Zaczęte na niezaznaczonym – zaznacza; na zaznaczonym – odznacza. Cofnięcie kursora przywraca stan sprzed.
 
-    private void StartBand(Point p)
+    private void StartSweep(AssetTile from, Point p)
     {
-        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        if (!ctrl) foreach (var t in _all) t.IsSelected = false;
-        _bandBase = ctrl ? _all.Where(t => t.IsSelected).ToHashSet() : [];
-        _bandSet = [];
-        _banding = true;
+        _sweepFrom = from;
+        _sweepTo = from;
+        _sweepSelect = !from.IsSelected;
+        _sweepBase = _all.Where(t => t.IsSelected).ToHashSet();
+        _sweepA = -1;
+        _sweepB = -2;
+        _sweeping = true;
+        _anchor = from;
         Scroll.CaptureMouse();
-        Band.Visibility = Visibility.Visible;
         _autoScroll.Start();
-        UpdateBand(p);
+        UpdateSweep(p);
     }
 
-    private void UpdateBand(Point p)
+    private void UpdateSweep(Point p)
     {
-        var current = new Point(p.X + Scroll.HorizontalOffset, Math.Clamp(p.Y + Scroll.VerticalOffset, 0, Math.Max(0, _contentHeight)));
-        var rect = new Rect(_pressContent, current);
-
-        // Rysunek w układzie widoku.
-        Canvas.SetLeft(Band, rect.X - Scroll.HorizontalOffset);
-        Canvas.SetTop(Band, rect.Y - Scroll.VerticalOffset);
-        Band.Width = rect.Width;
-        Band.Height = rect.Height;
-
-        // Kafelki przecinające ramkę.
-        var now = new HashSet<AssetTile>();
-        int first = RowAt(rect.Top), last = RowAt(rect.Bottom);
-        for (int r = Math.Max(0, first); r <= last && r < _rows.Count; r++)
-        {
-            if (_rows[r] is not GalleryTileRow row) continue;
-            double top = _rowTops[r], bottom = top + _tileSize;
-            if (bottom < rect.Top || top > rect.Bottom) continue;
-            for (int c = 0; c < row.Tiles.Count; c++)
-            {
-                double left = c * (_tileSize + Gap), right = left + _tileSize;
-                if (right >= rect.Left && left <= rect.Right) now.Add(row.Tiles[c]);
-            }
-        }
-        foreach (var t in _bandSet) if (!now.Contains(t)) t.IsSelected = _bandBase.Contains(t);
-        foreach (var t in now) t.IsSelected = true;
-        _bandSet = now;
+        if (_sweepFrom is null) return;
+        if (TileAt(p) is { } tile) _sweepTo = tile;
+        if (_sweepTo is null) return;
+        int a = Math.Min(_sweepFrom.Index, _sweepTo.Index), b = Math.Max(_sweepFrom.Index, _sweepTo.Index);
+        if (a == _sweepA && b == _sweepB) return;
+        for (int i = Math.Max(0, _sweepA); i <= _sweepB && i < _all.Count; i++)
+            if (i < a || i > b) _all[i].IsSelected = _sweepBase.Contains(_all[i]);
+        for (int i = a; i <= b && i < _all.Count; i++) _all[i].IsSelected = _sweepSelect;
+        (_sweepA, _sweepB) = (a, b);
+        int count = SelectedCount;
         SelectionBar.Visibility = Visibility.Visible;
-        SelectionText.Text = "Zaznaczono: " + (_bandBase.Count + now.Count(t => !_bandBase.Contains(t)));
+        SelectionText.Text = "Zaznaczono: " + count.ToString("N0").Replace(' ', ' ');
     }
 
     private void AutoScrollTick()
     {
-        if (!_banding)
+        if (!_sweeping)
         {
             _autoScroll.Stop();
             return;
         }
         var p = Mouse.GetPosition(Scroll);
         double speed = 0;
-        if (p.Y < 40) speed = -Math.Min(40, 40 - p.Y) * 0.8;
-        else if (p.Y > Scroll.ViewportHeight - 40) speed = Math.Min(40, p.Y - (Scroll.ViewportHeight - 40)) * 0.8;
+        if (p.Y < 40) speed = -Math.Min(60, 40 - p.Y) * 0.8;
+        else if (p.Y > Scroll.ViewportHeight - 40) speed = Math.Min(60, p.Y - (Scroll.ViewportHeight - 40)) * 0.8;
         if (speed == 0) return;
         Scroll.ScrollToVerticalOffset(Scroll.VerticalOffset + speed);
-        UpdateBand(p);
+        Scroll.UpdateLayout(); // kafelki pod kursorem muszą być już ułożone
+        UpdateSweep(p);
     }
 
-    private void EndBand()
+    private void EndSweep()
     {
-        if (!_banding) return;
-        _banding = false;
+        if (!_sweeping) return;
+        _sweeping = false;
         _pressActive = false;
         _autoScroll.Stop();
-        Band.Visibility = Visibility.Collapsed;
         if (Scroll.IsMouseCaptured) Scroll.ReleaseMouseCapture();
-        _bandSet = [];
-        _bandBase = [];
+        if (_sweepTo is not null) _anchor = _sweepTo;
+        _sweepFrom = _sweepTo = null;
+        _sweepBase = [];
         AfterSelectionChanged();
     }
 
@@ -1065,9 +1128,14 @@ public partial class GalleryPage : UserControl
     {
         int r = RowOf(tile);
         if (r < 0) return;
-        double top = _rowTops[r], bottom = top + _tileSize;
-        if (top < Scroll.VerticalOffset) Scroll.ScrollToVerticalOffset(top - 8);
-        else if (bottom > Scroll.VerticalOffset + Scroll.ViewportHeight) Scroll.ScrollToVerticalOffset(bottom - Scroll.ViewportHeight + 8);
+        if (AssetsList.ItemContainerGenerator.ContainerFromIndex(r) is FrameworkElement fe && fe.IsVisible)
+        {
+            double top = fe.TranslatePoint(new Point(0, 0), Scroll).Y, bottom = top + _tileSize;
+            if (top < 0) Scroll.ScrollToVerticalOffset(Scroll.VerticalOffset + top - 8);
+            else if (bottom > Scroll.ViewportHeight) Scroll.ScrollToVerticalOffset(Scroll.VerticalOffset + bottom - Scroll.ViewportHeight + 8);
+            if (top >= -Scroll.ViewportHeight && bottom <= 2 * Scroll.ViewportHeight) return;
+        }
+        ScrollRowTo(r, Math.Max(8, (Scroll.ViewportHeight - _tileSize) / 2));
     }
 
     private static readonly CultureInfo Polish = CultureInfo.GetCultureInfo("pl-PL");
@@ -1252,9 +1320,9 @@ public partial class GalleryPage : UserControl
         }
         if (_viewing != tile) return;
         ViewerStatus.Text = "";
-        // Filmy z iPhone'a mają obrót zapisany w pliku (macierz w nagłówku), którego MediaElement nie stosuje.
-        int rotation = Mp4Rotation.Read(file);
-        ViewerVideo.LayoutTransform = rotation == 0 ? Transform.Identity : new RotateTransform(rotation);
+        // Filmy z iPhone'a mają obrót (a z przedniego aparatu także odbicie) zapisany w pliku – MediaElement go nie stosuje.
+        var matrix = Mp4Rotation.Read(file);
+        ViewerVideo.LayoutTransform = matrix.IsIdentity ? Transform.Identity : new MatrixTransform(matrix);
         ViewerVideo.Source = new Uri(file);
         ViewerVideo.Visibility = Visibility.Visible;
         ViewerImage.Visibility = Visibility.Hidden; // film zamiast zdjęcia, nie na nim
@@ -1519,7 +1587,7 @@ public partial class GalleryPage : UserControl
 
         /// <summary>Pozycja w całej galerii (zaznaczanie z Shift, strzałki w podglądzie).</summary>
         public int Index { get; init; }
-        /// <summary>Wiersz siatki (do ramki zaznaczania i przewijania do zdjęcia).</summary>
+        /// <summary>Wiersz siatki (do zaznaczania i przewijania do zdjęcia).</summary>
         public int Row { get; set; } = -1;
         /// <summary>Miniatura zamówiona u telefonu (żeby nie pytać drugi raz).</summary>
         public bool Requested { get; set; }
@@ -1618,11 +1686,13 @@ public partial class GalleryPage : UserControl
 }
 
 /// <summary>
-/// Obrót filmu z iPhone'a (.mov/.mp4): macierz z nagłówka ścieżki wideo (moov/trak/tkhd). 0, 90, 180 albo 270 stopni.
+/// Obrót filmu z iPhone'a (.mov/.mp4): macierz z nagłówka ścieżki wideo (moov/trak/tkhd) – obrót o 0/90/180/270°,
+/// a w filmach z przedniego aparatu (Live Photo selfie) dodatkowo odbicie lustrzane (wyznacznik ujemny).
+/// Zwraca samą część 2×2 (bez przesunięcia) – do LayoutTransform, który i tak układa wynik od nowa.
 /// </summary>
 public static class Mp4Rotation
 {
-    public static int Read(string path)
+    public static Matrix Read(string path)
     {
         try
         {
@@ -1652,15 +1722,15 @@ public static class Mp4Rotation
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { }
-        return 0;
+        return Matrix.Identity;
     }
 
-    private static int FromMoov(byte[] moov)
+    private static Matrix FromMoov(byte[] moov)
     {
         foreach (var (type, start, len) in Children(moov, 0, moov.Length))
         {
             if (type != "trak") continue;
-            int? rotation = null;
+            Matrix? rotation = null;
             bool video = false;
             foreach (var (t2, s2, l2) in Children(moov, start, len))
             {
@@ -1673,19 +1743,20 @@ public static class Mp4Rotation
             }
             if (video && rotation is { } r) return r;
         }
-        return 0;
+        return Matrix.Identity;
     }
 
-    private static int FromTkhd(byte[] b, int start, int len)
+    private static Matrix FromTkhd(byte[] b, int start, int len)
     {
         int version = b[start];
         int matrix = start + 4 + (version == 1 ? 8 + 8 + 4 + 4 + 8 : 4 + 4 + 4 + 4 + 4) + 8 + 2 + 2 + 2 + 2;
-        if (matrix + 36 > start + len) return 0;
-        int a = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(matrix));
-        int bb = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(matrix + 4));
-        double angle = Math.Atan2(bb, a) * 180 / Math.PI;
-        int r = (int)Math.Round(angle / 90.0) * 90;
-        return ((r % 360) + 360) % 360;
+        if (matrix + 36 > start + len) return Matrix.Identity;
+        // Macierz [a b u; c d v; x y w], a–d w formacie 16.16; punkt (x, y) → (x·a + y·c, x·b + y·d) – tak samo jak w WPF.
+        static double Fixed(byte[] b, int at) => Math.Round(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(at)) / 65536.0);
+        double a = Fixed(b, matrix), bb = Fixed(b, matrix + 4), c = Fixed(b, matrix + 12), d = Fixed(b, matrix + 16);
+        // Tylko obroty o wielokrotność 90° i odbicia (każdy element 0 / ±1, dokładnie jeden niezerowy w wierszu).
+        bool valid = Math.Abs(a) + Math.Abs(bb) == 1 && Math.Abs(c) + Math.Abs(d) == 1 && Math.Abs(a * d - bb * c) == 1;
+        return valid ? new Matrix(a, bb, c, d, 0, 0) : Matrix.Identity;
     }
 
     /// <summary>Atomy wewnątrz [start, start+len): (typ, początek treści, długość treści).</summary>
