@@ -228,6 +228,7 @@ struct GlassTabBar: View {
     @State private var lensX: CGFloat?
     @State private var hovered: AppTab?
     @State private var pressStart: Date?
+    @State private var pressX: CGFloat = 0
 
     private let items: [(AppTab, String, String)] = [
         (.activity, "Aktywność", "bolt.horizontal.circle"),
@@ -246,12 +247,15 @@ struct GlassTabBar: View {
                 }
             }
             .padding(5)
-            .overlay(alignment: .topLeading) { lens }
+            // Soczewka POD ikonami i napisami (jak w systemie) – napis zostaje ostry, szkło nie rozmywa go.
+            .background(alignment: .topLeading) { lens }
             .coordinateSpace(name: space)
             .onPreferenceChange(TabFramesKey.self) { frames = $0 }
             .contentShape(Capsule())
             .gesture(drag)
             .glass(in: Capsule())
+            // Przytrzymany pasek lekko rośnie (jak systemowy w iOS 26).
+            .scaleEffect(lensX != nil ? 1.06 : 1)
 
             Button {
                 select(.settings)
@@ -287,7 +291,7 @@ struct GlassTabBar: View {
             }
         }
         .foregroundStyle(lit ? Theme.accentText : Color.primary.opacity(0.75))
-        .scaleEffect(lensX != nil && hovered == value ? 1.12 : 1)
+        .scaleEffect(lensX != nil && hovered == value ? 1.08 : 1)
         .padding(.horizontal, active ? 14 : 12)
         .frame(height: 44)
         .background {
@@ -312,20 +316,23 @@ struct GlassTabBar: View {
     @ViewBuilder
     private var lens: some View {
         if let x = lensX, !frames.isEmpty {
-            let width = max(58, (hovered.flatMap { frames[$0]?.width } ?? 58))
+            // Kropla większa od zakładki i wyższa od samego paska – wystaje nad i pod kapsułę.
+            let width = max(84, (hovered.flatMap { frames[$0]?.width } ?? 60) + 26)
+            let height: CGFloat = 64
             let bounds = itemsBounds
-            let center = min(max(x, bounds.minX + width / 2), bounds.maxX - width / 2)
+            let center = min(max(x, bounds.minX + width / 2 - 10), bounds.maxX - width / 2 + 10)
             Capsule()
-                .fill(Theme.accentSoft.opacity(0.55))
+                .fill(Theme.accent.opacity(0.12))
                 .liveGlass(in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
-                .shadow(color: Theme.accentText.opacity(0.25), radius: 10)
+                .overlay(Capsule().strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1))
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
                 .matchedGeometryEffect(id: "selection", in: selection)
-                .frame(width: width, height: 44)
-                .scaleEffect(1.15)
-                .offset(x: center - width / 2, y: bounds.minY)
+                .frame(width: width, height: height)
+                .offset(x: center - width / 2, y: bounds.midY - height / 2)
                 .allowsHitTesting(false)
-                .transition(.opacity)
+                .transition(.scale(scale: 0.7).combined(with: .opacity))
         }
     }
 
@@ -336,18 +343,20 @@ struct GlassTabBar: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(space))
             .onChanged { value in
-                if pressStart == nil { pressStart = Date() }
+                pressX = value.location.x
+                if pressStart == nil {
+                    pressStart = Date()
+                    // Samo przytrzymanie (bez ruchu) też wyciąga kroplę.
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        if pressStart != nil, lensX == nil { showLens(at: pressX) }
+                    }
+                }
                 let moved = abs(value.translation.width) > 6 || abs(value.translation.height) > 6
-                let held = Date().timeIntervalSince(pressStart ?? Date()) > 0.25
-                guard lensX != nil || moved || held else { return }
+                guard lensX != nil || moved else { return }
                 let under = tabUnder(value.location.x)
                 if lensX == nil {
-                    // Soczewka wyskakuje z aktualnego zaznaczenia.
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-                        lensX = value.location.x
-                        hovered = under
-                    }
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showLens(at: value.location.x)
                     return
                 }
                 withAnimation(.interactiveSpring(response: 0.22, dampingFraction: 0.86)) {
@@ -370,6 +379,15 @@ struct GlassTabBar: View {
                 }
                 if changed && !wasLens { UISelectionFeedbackGenerator().selectionChanged() } // przy soczewce wibrowało już po drodze
             }
+    }
+
+    /// Kropla wyskakuje z aktualnego zaznaczenia, pasek rośnie.
+    private func showLens(at x: CGFloat) {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.68)) {
+            lensX = x
+            hovered = tabUnder(x)
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     /// Zakładka najbliższa palcowi (poziomo).
