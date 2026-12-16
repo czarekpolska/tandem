@@ -22,3 +22,7 @@ out/
 
 # Prywatne notatki z sesji (tylko lokalnie, nie w repo)
 NOTATKI.md
+
+# Surowe nagrania ekranu (montaż lokalnie)
+ScreenRecording_*
+podglad-filmikow/

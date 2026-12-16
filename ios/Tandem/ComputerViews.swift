@@ -511,7 +511,7 @@ struct PCAccessInfo: View {
 // MARK: - Animowane makiety kroków w Skrótach
 
 /// Mała animowana makieta iPhone'a pokazująca, co się dzieje: stuknięcie w tył → schowek leci na PC,
-/// albo Udostępnij → „Tandem – na PC”. Rysowana w SwiftUI, bez filmów.
+/// albo Udostępnij → „Wyślij plik na PC”. Rysowana w SwiftUI, bez filmów.
 struct ShortcutAnimation: View {
     enum Kind { case backTap, share }
     let kind: Kind
@@ -553,7 +553,7 @@ struct ShortcutAnimation: View {
             }
         }
         .accessibilityLabel(kind == .backTap ? "Animacja: dwa stuknięcia w tył iPhone'a wysyłają schowek na komputer"
-                                             : "Animacja: Udostępnij, potem Tandem – na PC")
+                                             : "Animacja: Udostępnij, potem Wyślij plik na PC")
     }
 
     private var phone: some View {
@@ -590,7 +590,7 @@ struct ShortcutAnimation: View {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(phase >= 1 ? Theme.accentSoft : Theme.control)
                         .overlay(
-                            Text("Tandem – na PC")
+                            Text("Wyślij plik na PC")
                                 .font(.system(size: 7, weight: .semibold))
                                 .foregroundStyle(Theme.accentText)
                                 .opacity(phase >= 1 ? 1 : 0)

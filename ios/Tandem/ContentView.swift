@@ -275,8 +275,8 @@ struct BackTapGuideView: View {
                 Step(number: 1, text: "Otwórz aplikację **Skróty** i stuknij **+**.")
                 Step(number: 2, text: "Stuknij **Dodaj czynność**, wyszukaj **Tandem** i wybierz **Wyślij na PC**.")
                 Step(number: 3, text: "Stuknij pole **Tekst**, przesuń pasek nad klawiaturą i wybierz zmienną **Schowek**. Akcja ma wyglądać tak: „Wyślij **Schowek** na PC”.")
-                Step(number: 4, text: "Nazwij skrót np. **Schowek na PC** i stuknij **Gotowe**.")
-                ShortcutWalkthrough(steps: Walkthroughs.backTapShortcut)
+                Step(number: 4, text: "Stuknij **✓** na klawiaturze i wróć strzałką – skrót zapisze się jako **Wyślij na PC**.")
+                ShortcutVideo(name: "shortcut_clipboard")
                 if let url = URL(string: "shortcuts://") {
                     Link(destination: url) {
                         Label("Otwórz Skróty", systemImage: "square.2.layers.3d")
@@ -288,8 +288,8 @@ struct BackTapGuideView: View {
 
             Section {
                 Step(number: 5, text: "Otwórz **Ustawienia → Dostępność → Dotyk → Stuknięcie w tył**.")
-                Step(number: 6, text: "Wybierz **Stuknij dwukrotnie** i zaznacz skrót **Schowek na PC**.")
-                ShortcutWalkthrough(steps: Walkthroughs.backTapSettings)
+                Step(number: 6, text: "Wybierz **Dwukrotne stuknięcie**, przewiń do **Skróty** i zaznacz **Wyślij na PC**.")
+                ShortcutVideo(name: "back_tap")
             } header: {
                 Text("2. Podepnij pod stuknięcie")
             }
@@ -316,16 +316,15 @@ struct ShareGuideView: View {
                 ShortcutAnimation(kind: .share)
                     .listRowBackground(Color.clear)
             } footer: {
-                Text("Udostępnij → „Tandem – na PC” – zdjęcie albo plik ląduje w folderze Tandem na komputerze.")
+                Text("Udostępnij → „Wyślij plik na PC” – zdjęcie albo plik ląduje w folderze Tandem na komputerze.")
             }
             Section {
                 Step(number: 1, text: "Otwórz **Skróty**, stuknij **+**, potem **Dodaj czynność**.")
                 Step(number: 2, text: "Wyszukaj **Tandem** i wybierz **Wyślij plik na PC**.")
                 Step(number: 3, text: "Stuknij pole **Pliki** i wybierz **Dane wejściowe skrótu**.")
-                Step(number: 4, text: "Jeśli na górze pojawi się „Otrzymuj … z arkusza udostępniania”, stuknij typy i zaznacz **Obrazy**, **Multimedia** i **Pliki**.")
-                Step(number: 5, text: "Stuknij **ⓘ** na dole i włącz **Pokaż w arkuszu udostępniania**.")
-                Step(number: 6, text: "Nazwij skrót np. **Tandem – na PC** i stuknij **Gotowe**.")
-                ShortcutWalkthrough(steps: Walkthroughs.shareShortcut)
+                Step(number: 4, text: "Stuknij **ⓘ** na dole i włącz **W arkuszu udostępniania**, potem **✓**.")
+                Step(number: 5, text: "Wróć strzałką – skrót zapisze się jako **Wyślij plik na PC**.")
+                ShortcutVideo(name: "shortcut_share")
                 if let url = URL(string: "shortcuts://") {
                     Link(destination: url) {
                         Label("Otwórz Skróty", systemImage: "square.2.layers.3d")
@@ -336,9 +335,9 @@ struct ShareGuideView: View {
             }
 
             Section {
-                Step(number: 7, text: "W Zdjęciach, Plikach albo Safari stuknij **Udostępnij**.")
-                Step(number: 8, text: "Przewiń listę i wybierz **Tandem – na PC**. Plik ląduje w folderze Tandem na komputerze.")
-                ShortcutWalkthrough(steps: Walkthroughs.shareUse)
+                Step(number: 6, text: "W Zdjęciach, Plikach albo Safari stuknij **Udostępnij**.")
+                Step(number: 7, text: "Przewiń listę czynności i wybierz **Wyślij plik na PC**. Plik ląduje w folderze Tandem na komputerze.")
+                ShortcutVideo(name: "share_use")
             } header: {
                 Text("2. Używaj")
             } footer: {

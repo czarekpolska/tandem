@@ -8,7 +8,7 @@ Tandem łączy iPhone'a z komputerem z Windowsem w domowej sieci Wi-Fi – bez k
 - **Kontakty na PC** – przeglądanie kontaktów ze zdjęciami.
 - **Kamera** – iPhone jako kamerka internetowa „Tandem Camera” (Zoom, Teams, Discord, OBS…).
 - **Ekran iPhone'a na PC** – klonowanie ekranu (AirPlay) z dźwiękiem, np. do udostępnienia na Discordzie.
-- **Skróty** – „stuknij dwa razy w tył iPhone'a” = schowek na PC; „Udostępnij → Tandem – na PC”.
+- **Skróty** – „stuknij dwa razy w tył iPhone'a” = schowek na PC; „Udostępnij → Wyślij plik na PC”.
 
 Wszystko działa tylko w sieci lokalnej – dane nie wychodzą poza Twój dom.
 
