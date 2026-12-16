@@ -224,6 +224,7 @@ struct CameraView: View {
 /// a podpisy, suwaki i panel formatu pokazują się na środku, ułożone wzdłuż dłuższego boku.
 private struct CameraOverlay: View {
     @ObservedObject var model: CameraModel
+    @ObservedObject private var barVisibility = TabBarVisibility.shared
 
     var body: some View {
         ZStack {
@@ -273,7 +274,9 @@ private struct CameraOverlay: View {
                     StatsLine(state: model.state, stats: model.stats)
                         .deviceRotated(model.uiAngle)
                 }
-                .padding(.bottom, 12)
+                // Nasz szklany pasek zakładek leży NAD obrazem (safeAreaInset na TabView nie dociera do zakładki),
+                // więc obiektywy i statystyki odsuwamy o jego wysokość – inaczej 0,5× / 1× / przód wchodzą pod pasek.
+                .padding(.bottom, 12 + (barVisibility.hidden ? 0 : GlassTabBar.height))
             }
 
             // Poziomo: suwak albo format na środku ekranu, obrócone razem z telefonem.
@@ -461,6 +464,22 @@ extension View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+        #else
+        self.background(.ultraThinMaterial, in: shape)
+        #endif
+    }
+}
+
+extension View {
+    /// Szkło „żywe” (iOS 26: reaguje na dotyk, lekko się wygina i świeci) – soczewka w pasku zakładek.
+    @ViewBuilder
+    func liveGlass<S: Shape>(in shape: S) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.tint(Theme.accent.opacity(0.18)).interactive(), in: shape)
         } else {
             self.background(.ultraThinMaterial, in: shape)
         }

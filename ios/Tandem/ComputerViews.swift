@@ -217,6 +217,9 @@ final class TabBarVisibility: ObservableObject {
 /// Jak systemowy pasek w iOS 26: przytrzymaj i przesuwaj palcem – szklana „soczewka” jedzie za palcem,
 /// lekko powiększona, zakładka pod nią się podświetla (z wibracją), a po puszczeniu soczewka wskakuje na nią.
 struct GlassTabBar: View {
+    /// Ile miejsca pasek zajmuje nad dolną krawędzią (kapsuła 54 + odstęp 6) – Kamera odsuwa o tyle swoje przyciski.
+    static let height: CGFloat = 60
+
     @Binding var tab: AppTab
     @Namespace private var selection
     /// Ramki zakładek w układzie paska (do sprawdzania, co jest pod palcem).
@@ -313,8 +316,8 @@ struct GlassTabBar: View {
             let bounds = itemsBounds
             let center = min(max(x, bounds.minX + width / 2), bounds.maxX - width / 2)
             Capsule()
-                .fill(Theme.accentSoft)
-                .glass(in: Capsule())
+                .fill(Theme.accentSoft.opacity(0.55))
+                .liveGlass(in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
                 .shadow(color: Theme.accentText.opacity(0.25), radius: 10)
                 .matchedGeometryEffect(id: "selection", in: selection)
