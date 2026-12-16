@@ -4,7 +4,7 @@ obj/
 .vs/
 *.user
 
-# iOS / Xcode (projekt generuje XcodeGen na Codemagic)
+# iOS / Xcode (projekt generuje XcodeGen)
 *.xcodeproj/
 xcuserdata/
 DerivedData/
@@ -19,3 +19,6 @@ native/**/x64/
 
 # Instalator (tools/build-setup.ps1)
 out/
+
+# Prywatne notatki z sesji (tylko lokalnie, nie w repo)
+NOTATKI.md

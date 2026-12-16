@@ -225,7 +225,8 @@ public sealed class AirPlayReceiver : IDisposable
                     if (response.Close) break;
                 }
             }
-            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException or FormatException)
+            // Każdy błąd (też zepsuty/złośliwy pakiet od dowolnego urządzenia w sieci) kończy tylko to połączenie.
+            catch (Exception ex)
             {
                 owner.Log?.Invoke("AirPlay: połączenie zakończone – " + ex.Message);
             }
@@ -548,7 +549,7 @@ public sealed class AirPlayReceiver : IDisposable
                 listener.Stop();
                 await Task.Run(Read);
             }
-            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+            catch (Exception ex) // jak wyżej: zły strumień kończy tylko klonowanie, nie Tandem
             {
                 owner.Log?.Invoke("AirPlay: obraz zakończony – " + ex.Message);
             }
