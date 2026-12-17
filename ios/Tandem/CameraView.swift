@@ -476,10 +476,10 @@ extension View {
 extension View {
     /// Szkło „żywe” (iOS 26: reaguje na dotyk, lekko się wygina i świeci) – soczewka w pasku zakładek.
     @ViewBuilder
-    func liveGlass<S: Shape>(in shape: S) -> some View {
+    func liveGlass<S: Shape>(in shape: S, tint: Color = Theme.accent.opacity(0.18)) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.tint(Theme.accent.opacity(0.18)).interactive(), in: shape)
+            self.glassEffect(.regular.tint(tint).interactive(), in: shape)
         } else {
             self.background(.ultraThinMaterial, in: shape)
         }

@@ -337,7 +337,7 @@ struct ShareGuideView: View {
             Section {
                 Step(number: 6, text: "W Zdjęciach, Plikach albo Safari stuknij **Udostępnij**.")
                 Step(number: 7, text: "Przewiń listę czynności i wybierz **Wyślij plik na PC**. Plik ląduje w folderze Tandem na komputerze.")
-                ShortcutVideo(name: "share_use")
+                ShortcutImage(name: "share_use", label: "Arkusz Udostępnij – na dole listy czynności „Wyślij plik na PC”")
             } header: {
                 Text("2. Używaj")
             } footer: {

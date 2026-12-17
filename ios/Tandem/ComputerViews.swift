@@ -321,9 +321,11 @@ struct GlassTabBar: View {
             let height: CGFloat = 64
             let bounds = itemsBounds
             let center = min(max(x, bounds.minX + width / 2 - 10), bounds.maxX - width / 2 + 10)
+            // Ten sam kolor co zaznaczenie zakładki (accentSoft) – przejście kropla ↔ zaznaczenie bez zmiany odcienia;
+            // szkło tylko lekko prześwituje na brzegach.
             Capsule()
-                .fill(Theme.accent.opacity(0.12))
-                .liveGlass(in: Capsule())
+                .fill(Theme.accentSoft.opacity(0.88))
+                .liveGlass(in: Capsule(), tint: Theme.accentSoft)
                 .overlay(Capsule().strokeBorder(
                     LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom),
                     lineWidth: 1))

@@ -2,7 +2,8 @@ import AVFoundation
 import SwiftUI
 
 /// Filmik z instrukcją (nagranie ekranu iPhone'a z zaznaczonymi dotknięciami): zapętlony, bez dźwięku,
-/// bez przycisków. Pliki .mp4 leżą w `Videos/` w aplikacji. Nie przerywa muzyki (filmy nie mają ścieżki dźwiękowej).
+/// bez przycisków. Pliki .mp4 leżą w `Videos/` w aplikacji. Nie przerywa muzyki: sesja audio `.ambient`
+/// + `.mixWithOthers` (domyślna `soloAmbient` zatrzymywała Spotify nawet przy wyciszonym filmie bez dźwięku).
 struct ShortcutVideo: View {
     let name: String
 
@@ -51,10 +52,15 @@ private struct LoopingVideo: UIViewRepresentable {
         private var looper: AVPlayerLooper?
 
         func play(_ url: URL) {
+            // Tandem nie odtwarza dźwięku nigdzie indziej, więc `.ambient` może zostać na stałe.
+            try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            let item = AVPlayerItem(asset: AVURLAsset(url: url))
             let player = AVQueuePlayer()
             player.isMuted = true
+            player.automaticallyWaitsToMinimizeStalling = false
+            player.audiovisualBackgroundPlaybackPolicy = .pauses
             player.preventsDisplaySleepDuringVideoPlayback = false
-            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+            looper = AVPlayerLooper(player: player, templateItem: item)
             playerLayer.player = player
             playerLayer.videoGravity = .resizeAspect
             backgroundColor = .black
@@ -73,5 +79,36 @@ private struct LoopingVideo: UIViewRepresentable {
             super.didMoveToWindow()
             if window != nil { player?.play() } else { player?.pause() }
         }
+    }
+}
+
+/// Zrzut ekranu z instrukcją (np. arkusz Udostępnij z czerwonymi strzałkami) w tej samej ramce co filmiki.
+/// Pliki .png leżą w `Videos/` w aplikacji.
+struct ShortcutImage: View {
+    let name: String
+    var label = "Zrzut ekranu z instrukcją"
+
+    var body: some View {
+        Group {
+            if let path = Bundle.main.path(forResource: name, ofType: "png"),
+               let image = UIImage(contentsOfFile: path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(image.size, contentMode: .fit)
+                    .frame(maxWidth: 240)
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.18), lineWidth: 3)
+                    )
+                    .shadow(color: .black.opacity(0.15), radius: 10, y: 4)
+            } else {
+                Label("Brak zrzutu z instrukcją", systemImage: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .accessibilityLabel(label)
     }
 }
