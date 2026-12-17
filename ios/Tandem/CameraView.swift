@@ -271,12 +271,28 @@ private struct CameraOverlay: View {
                             .glass(in: Circle())
                         LensPicker(model: model)
                     }
-                    StatsLine(state: model.state, stats: model.stats)
-                        .deviceRotated(model.uiAngle)
+                    // Poziomo statystyki idą na górę (niżej) – obrócone w tym miejscu wjeżdżały na obiektywy i pasek zakładek.
+                    if !model.sideways {
+                        StatsLine(state: model.state, stats: model.stats)
+                    }
                 }
                 // Nasz szklany pasek zakładek leży NAD obrazem (safeAreaInset na TabView nie dociera do zakładki),
                 // więc obiektywy i statystyki odsuwamy o jego wysokość – inaczej 0,5× / 1× / przód wchodzą pod pasek.
                 .padding(.bottom, 12 + (barVisibility.hidden ? 0 : GlassTabBar.height))
+            }
+
+            // Poziomo: statystyki pionowym paskiem u góry, między kapsułką statusu a formatem. Stała ramka,
+            // więc niczego nie przesuwają i nie zależą od pomiaru szerokości tekstu.
+            if model.sideways {
+                StatsLine(state: model.state, stats: model.stats)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .rotationEffect(.degrees(model.uiAngle))
+                    .frame(width: 24, height: 250)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 8)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
 
             // Poziomo: suwak albo format na środku ekranu, obrócone razem z telefonem.

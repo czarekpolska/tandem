@@ -212,6 +212,27 @@ private struct UpdatesSection: View {
     @ObservedObject var updates: UpdateChecker
     let pcVersion: String?
     let pcKnownUpdate: String?
+    @State private var result: CheckResult?
+
+    enum CheckResult {
+        case upToDate, found, failed
+
+        var text: String {
+            switch self {
+            case .upToDate: return "Masz najnowszą wersję (\(UpdateChecker.currentVersion))"
+            case .found: return "Jest nowa wersja – szczegóły wyżej"
+            case .failed: return "Nie udało się sprawdzić – brak internetu?"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .upToDate: return "checkmark.circle.fill"
+            case .found: return "arrow.down.circle.fill"
+            case .failed: return "wifi.exclamationmark"
+            }
+        }
+    }
 
     var body: some View {
         if let phone = updates.phoneUpdate {
@@ -243,15 +264,26 @@ private struct UpdatesSection: View {
         }
 
         Button {
-            Task { await updates.check(force: true) }
+            Task {
+                await updates.check(force: true)
+                result = updates.failed ? .failed
+                    : (updates.phoneUpdate == nil && updates.pcUpdate(installed: pcVersion) == nil ? .upToDate : .found)
+                UINotificationFeedbackGenerator().notificationOccurred(result == .failed ? .error : .success)
+            }
         } label: {
             HStack {
-                Label(updates.failed ? "Nie udało się sprawdzić – spróbuj ponownie" : "Sprawdź aktualizacje",
-                      systemImage: "arrow.triangle.2.circlepath")
+                Label("Sprawdź aktualizacje", systemImage: "arrow.triangle.2.circlepath")
                 Spacer()
                 if updates.checking { ProgressView() }
             }
         }
         .disabled(updates.checking)
+
+        if let result, !updates.checking {
+            Label(result.text, systemImage: result.icon)
+                .font(.subheadline)
+                .foregroundStyle(result == .failed ? Theme.danger : Theme.success)
+                .transition(.opacity)
+        }
     }
 }
