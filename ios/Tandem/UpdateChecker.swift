@@ -20,11 +20,11 @@ final class UpdateChecker: ObservableObject {
     @Published private(set) var failed = false
     private var lastCheck: Date?
 
-    static var currentVersion: String {
+    nonisolated static var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
-    static var currentBuild: Int {
+    nonisolated static var currentBuild: Int {
         Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
     }
 
