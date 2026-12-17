@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.autoCopyFromPC) private var autoCopy = true
     @State private var showUnpairConfirm = false
     @ObservedObject private var computer = ComputerStore.shared
+    @ObservedObject private var updates = UpdateChecker.shared
 
     var body: some View {
         NavigationStack {
@@ -98,6 +99,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    UpdatesSection(updates: updates, pcVersion: computer.info?.version,
+                                   pcKnownUpdate: computer.info?.updateAvailable)
+                } header: {
+                    Text("Aktualizacje")
+                } footer: {
+                    Text("Połączenie z komputerem jest szyfrowane – iPhone łączy się tylko z PC, którego certyfikat poznał z kodu QR.")
+                }
+
+                Section {
                     Button(role: .destructive) {
                         showUnpairConfirm = true
                     } label: {
@@ -112,7 +122,10 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.window.ignoresSafeArea())
             .navigationTitle("Ustawienia")
-            .task { await computer.refresh(store.pairing) }
+            .task {
+                await computer.refresh(store.pairing)
+                await updates.check()
+            }
             .confirmationDialog("Rozłączyć \(pairing.pcName)?", isPresented: $showUnpairConfirm, titleVisibility: .visible) {
                 Button("Rozłącz", role: .destructive) { store.unpair() }
             } message: {
@@ -179,6 +192,7 @@ struct HiddenText: View {
 private struct LockPCRow: View {
     @EnvironmentObject private var store: PairingStore
     @ObservedObject private var computer = ComputerStore.shared
+    @ObservedObject private var updates = UpdateChecker.shared
     @State private var confirm = false
 
     var body: some View {
@@ -190,5 +204,54 @@ private struct LockPCRow: View {
         .confirmationDialog("Zablokować komputer?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Zablokuj", role: .destructive) { Task { await computer.lock(store.pairing) } }
         }
+    }
+}
+
+/// Wiersze „Aktualizacje”: wersja na iPhonie i na PC, z informacją, co zrobić, gdy jest nowsza.
+private struct UpdatesSection: View {
+    @ObservedObject var updates: UpdateChecker
+    let pcVersion: String?
+    let pcKnownUpdate: String?
+
+    var body: some View {
+        if let phone = updates.phoneUpdate {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Jest Tandem \(phone.version) na iPhone'a", systemImage: "arrow.down.app.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accentText)
+                Text("Pobierz Tandem.ipa na komputer i zainstaluj przez Sideloadly – ustawienia i parowanie zostają.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Link(destination: UpdateChecker.ipaURL) {
+                    Label("Link do Tandem.ipa", systemImage: "link")
+                        .font(.subheadline)
+                }
+            }
+            .padding(.vertical, 4)
+        } else {
+            InfoRow(icon: "iphone", title: "Tandem na iPhonie", value: UpdateChecker.currentVersion)
+        }
+
+        if let pc = updates.pcUpdate(installed: pcVersion)?.version ?? pcKnownUpdate {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Jest Tandem \(pc) na PC", systemImage: "arrow.down.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accentText)
+                Text("Na komputerze: Tandem → Ustawienia → O programie → **Aktualizuj**.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+        }
+
+        Button {
+            Task { await updates.check(force: true) }
+        } label: {
+            HStack {
+                Label(updates.failed ? "Nie udało się sprawdzić – spróbuj ponownie" : "Sprawdź aktualizacje",
+                      systemImage: "arrow.triangle.2.circlepath")
+                Spacer()
+                if updates.checking { ProgressView() }
+            }
+        }
+        .disabled(updates.checking)
     }
 }

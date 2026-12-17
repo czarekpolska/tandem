@@ -5,6 +5,7 @@ enum PCClientError: LocalizedError {
     case unreachable
     case unauthorized
     case badResponse(Int)
+    case needsRepair
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +15,8 @@ enum PCClientError: LocalizedError {
             return "Nie widzę komputera. Sprawdź, czy Tandem działa na PC i czy oba urządzenia są w tej samej sieci Wi-Fi."
         case .unauthorized:
             return "Komputer odrzucił klucz. Zeskanuj kod QR jeszcze raz."
+        case .needsRepair:
+            return "Tandem szyfruje teraz połączenie z komputerem. Zaktualizuj Tandem na PC i zeskanuj nowy kod QR."
         case .badResponse(let code):
             return "Komputer odpowiedział błędem (\(code))."
         }
@@ -40,7 +43,7 @@ struct ClipboardItem: Decodable {
     }
 }
 
-/// Rozmowa z aplikacją Tandem na Windowsie przez HTTP w sieci lokalnej.
+/// Rozmowa z aplikacją Tandem na Windowsie przez HTTPS w sieci lokalnej (certyfikat PC przypięty – SecureConnection.swift).
 enum PCClient {
     static let tokenHeader = "X-Tandem-Token"
 
@@ -55,18 +58,22 @@ enum PCClient {
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 3
+        config.timeoutIntervalForRequest = 4
         config.timeoutIntervalForResource = 15
         config.waitsForConnectivity = false
-        return URLSession(configuration: config)
+        return TLSPin.session(config)
     }()
+
+    /// Zwykłe zapytania z dłuższym limitem (obrazy schowka itp.) – też tylko do przypiętego certyfikatu PC.
+    static let pinnedSession = TLSPin.session(.default)
 
     /// Próbuje kolejne adresy komputera, aż któryś odpowie.
     static func request(_ pairing: Pairing, method: String, path: String, body: Data? = nil) async throws -> Response {
         var sawUnauthorized = false
+        guard pairing.fingerprint != nil else { throw PCClientError.needsRepair }
 
         for ip in pairing.candidateIPs {
-            guard let url = URL(string: "http://\(ip):\(pairing.port)\(path)") else { continue }
+            guard let url = pairing.url(ip: ip, path: path) else { continue }
             var request = URLRequest(url: url)
             request.httpMethod = method
             request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)

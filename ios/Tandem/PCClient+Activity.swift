@@ -98,15 +98,15 @@ extension PCClient {
     @discardableResult
     static func sendClipboardImage(_ pairing: Pairing, data: Data, force: Bool) async throws -> Bool {
         let ip = pairing.lastGoodIP ?? pairing.candidateIPs.first ?? ""
-        guard let url = URL(string: "http://\(ip):\(pairing.port)/api/clipboard/image\(force ? "?force=1" : "")") else {
-            throw PCClientError.unreachable
+        guard let url = pairing.url(ip: ip, path: "/api/clipboard/image\(force ? "?force=1" : "")") else {
+            throw PCClientError.needsRepair
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 30
-        let (data, response) = try await URLSession.shared.upload(for: request, from: data)
+        let (data, response) = try await pinnedSession.upload(for: request, from: data)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw PCClientError.unauthorized }
         guard status == 200 else { throw PCClientError.badResponse(status) }
@@ -150,11 +150,11 @@ extension PCClient {
     /// GET z dłuższym limitem (obrazy), przez ostatni działający adres PC.
     static func getData(_ pairing: Pairing, path: String) async throws -> Data {
         let ip = pairing.lastGoodIP ?? pairing.candidateIPs.first ?? ""
-        guard let url = URL(string: "http://\(ip):\(pairing.port)\(path)") else { throw PCClientError.unreachable }
+        guard let url = pairing.url(ip: ip, path: path) else { throw PCClientError.needsRepair }
         var request = URLRequest(url: url)
         request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
         request.timeoutInterval = 20
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await pinnedSession.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw PCClientError.unauthorized }
         guard status == 200 else { throw PCClientError.badResponse(status) }

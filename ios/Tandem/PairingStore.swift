@@ -41,8 +41,12 @@ final class PairingStore: ObservableObject {
 
     private let lastAppliedKey = "lastAppliedClipboardID"
 
+    /// Był sparowany komputer sprzed szyfrowania – ekran startowy prosi o nowy kod QR.
+    @Published private(set) var needsRepair = false
+
     init() {
         pairing = Pairing.loadSaved()
+        needsRepair = pairing == nil && Pairing.hasLegacySaved
         ActivityStore.shared.store = self
     }
 
@@ -60,6 +64,11 @@ final class PairingStore: ObservableObject {
             status = .failed("To nie jest kod QR z Tandem.")
             return false
         }
+        guard newPairing.fingerprint != nil else {
+            status = .failed("Ten kod jest ze starszej wersji Tandem na PC. Zaktualizuj Tandem na komputerze i pokaż nowy kod.")
+            return false
+        }
+        needsRepair = false
         pairing = newPairing
         newPairing.save()
         UserDefaults.standard.removeObject(forKey: lastAppliedKey)
@@ -93,6 +102,18 @@ final class PairingStore: ObservableObject {
         await fetchClipboard(automatic: true)
         await refreshInbox()
         await ActivityStore.shared.refresh()
+        await announceUpdate()
+    }
+
+    /// Raz na nową wersję: pasek „Jest nowa wersja Tandem” (szczegóły w Ustawienia → Aktualizacje).
+    private func announceUpdate() async {
+        let updates = UpdateChecker.shared
+        await updates.check()
+        guard let update = updates.phoneUpdate else { return }
+        let key = "\(update.version)-\(update.build ?? 0)"
+        guard UserDefaults.standard.string(forKey: "updateAnnounced") != key else { return }
+        UserDefaults.standard.set(key, forKey: "updateAnnounced")
+        show("arrow.down.app.fill", "Jest Tandem \(update.version) na iPhone'a – Ustawienia → Aktualizacje")
     }
 
     // MARK: - Schowek

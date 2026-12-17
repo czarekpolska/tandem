@@ -16,7 +16,7 @@ public record HelloResponse(string PcName, string Version);
 public record ClipboardPush(string Text, bool? Force);
 public record LocalSendRequest(List<string> Paths);
 
-/// <summary>Serwer HTTP w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
+/// <summary>Serwer HTTPS w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
 public sealed class Server(Config config, ClipboardService clipboard, Outbox outbox, Dispatcher ui,
     ClipboardHistory clipboardHistory, TransferHistory transferHistory)
 {
@@ -64,9 +64,19 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             ContentRootPath = AppContext.BaseDirectory,
         });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls($"http://0.0.0.0:{config.Port}");
-        // Duże filmy z telefonu: bez limitu rozmiaru (plik i tak leci strumieniowo na dysk).
-        builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = null);
+        // Tylko HTTPS: certyfikat komputera (TlsIdentity), którego odcisk iPhone zna z kodu QR.
+        var certificate = TlsIdentity.Certificate;
+        builder.WebHost.ConfigureKestrel(o =>
+        {
+            // Duże filmy z telefonu: bez limitu rozmiaru (plik i tak leci strumieniowo na dysk).
+            o.Limits.MaxRequestBodySize = null;
+            o.ListenAnyIP(config.Port, listen =>
+            {
+                // HTTP/1.1 jak dotąd: WebSockety (kamera, galeria) i długie wysyłanie plików bez niespodzianek HTTP/2.
+                listen.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1;
+                listen.UseHttps(certificate);
+            });
+        });
 
         var app = builder.Build();
 
@@ -127,6 +137,7 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             uptimeSeconds = Environment.TickCount64 / 1000,
             tandemUptimeSeconds = (long)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds,
             screen = ScreenInfo(),
+            updateAvailable = Updater.Available?.Version.ToString(),
         });
 
         app.MapPost("/api/pc/lock", () =>

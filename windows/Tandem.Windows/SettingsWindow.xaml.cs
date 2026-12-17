@@ -35,7 +35,10 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         SourceInitialized += (_, _) => TandemTheme.ApplyFrame(this);
         VersionText.Text = $"Tandem {typeof(App).Assembly.GetName().Version?.ToString(3)}";
-        MachineText.Text = $"Komputer: {Environment.MachineName}";
+        MachineText.Text = $"Komputer: {Environment.MachineName} · połączenie z iPhone'em szyfrowane (TLS)";
+        Updater.AvailableChanged += OnUpdateAvailableChanged;
+        Closed += (_, _) => Updater.AvailableChanged -= OnUpdateAvailableChanged;
+        ShowUpdateState();
         ConfigFolderText.Text = Config.Folder;
         ConfigFolderText.ToolTip = Config.Folder;
         Refresh();
@@ -272,6 +275,86 @@ public partial class SettingsWindow : Window
         < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
         _ => $"{bytes / (1024.0 * 1024 * 1024):0.##} GB",
     };
+
+    // ---------------------------------------------------------------- aktualizacje
+
+    private bool _updating;
+
+    private void OnUpdateAvailableChanged() => Dispatcher.BeginInvoke(ShowUpdateState);
+
+    private void ShowUpdateState()
+    {
+        if (_updating) return;
+        if (Updater.Available is { } info)
+        {
+            UpdateTitle.Text = $"Jest nowa wersja: Tandem {info.Version}";
+            UpdateDesc.Text = $"Masz {Updater.Current}. Pobranie ~{info.Size / (1024 * 1024)} MB, potem instalator zapyta o zgodę administratora i sam uruchomi Tandem.";
+            UpdateButton.Content = "Aktualizuj";
+            UpdateButton.Style = (Style)FindResource("PrimaryButton");
+        }
+        else
+        {
+            UpdateTitle.Text = "Aktualizacje";
+            UpdateButton.Content = "Sprawdź";
+            UpdateButton.ClearValue(StyleProperty);
+        }
+    }
+
+    private async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updating) return;
+        _updating = true;
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            var info = Updater.Available;
+            if (info is null)
+            {
+                UpdateDesc.Text = "Sprawdzam…";
+                info = await Updater.CheckAsync();
+                if (info is null)
+                {
+                    UpdateDesc.Text = $"Masz najnowszą wersję ({Updater.Current}).";
+                    return;
+                }
+                _updating = false;
+                ShowUpdateState();
+                return; // drugi klik („Aktualizuj”) pobiera
+            }
+
+            UpdateTitle.Text = $"Pobieram Tandem {info.Version}…";
+            UpdateDesc.Text = "Możesz dalej korzystać z Tandem.";
+            UpdateBar.Value = 0;
+            UpdateBar.Visibility = Visibility.Visible;
+            var progress = new Progress<double>(p =>
+            {
+                UpdateBar.Value = p;
+                UpdateDesc.Text = $"{Math.Round(p * 100)}% z ~{info.Size / (1024 * 1024)} MB";
+            });
+            var path = await Updater.DownloadAsync(info, progress);
+            UpdateTitle.Text = "Instaluję…";
+            UpdateDesc.Text = "Potwierdź w oknie administratora. Tandem zamknie się na chwilę i wróci sam.";
+            if (!Updater.RunInstaller(path, _config.AutoStart))
+            {
+                UpdateTitle.Text = $"Tandem {info.Version} jest pobrany";
+                UpdateDesc.Text = "Aktualizacja wymaga zgody administratora. Kliknij „Aktualizuj”, aby spróbować ponownie.";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateTitle.Text = "Nie udało się zaktualizować";
+            UpdateDesc.Text = ex is System.Net.Http.HttpRequestException or TaskCanceledException
+                ? "Brak połączenia z GitHubem. Sprawdź internet i spróbuj ponownie."
+                : ex.Message;
+        }
+        finally
+        {
+            _updating = false;
+            UpdateButton.IsEnabled = true;
+            UpdateBar.Visibility = Visibility.Collapsed;
+            if (Updater.Available is not null) { UpdateButton.Content = "Aktualizuj"; UpdateButton.Style = (Style)FindResource("PrimaryButton"); }
+        }
+    }
 
     private async void ClearCache_Click(object sender, RoutedEventArgs e)
     {

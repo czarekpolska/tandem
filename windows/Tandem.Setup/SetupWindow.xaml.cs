@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -161,6 +161,13 @@ public partial class SetupWindow : Window
                 DoneTitle.Text = "Odinstalowano";
                 DoneText.Text = "Tandem został usunięty z komputera. Ustawienia zostały w folderze %APPDATA%\\Tandem.";
                 PairSteps.Visibility = LaunchBox.Visibility = Visibility.Collapsed;
+            }
+            else if (_args.Update)
+            {
+                // Aktualizacja z Tandem: bez ekranu „Gotowe” – od razu wraca nowa wersja.
+                try { Engine.LaunchApp(); } catch { }
+                Close();
+                return;
             }
             ShowPage(DonePage);
         }

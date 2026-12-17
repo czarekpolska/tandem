@@ -33,7 +33,7 @@ final class LinkClient: ObservableObject {
 
     private let queue = DispatchQueue(label: "tandem.link")
     private let work = DispatchQueue(label: "tandem.link.work", qos: .userInitiated)
-    private lazy var urlSession = URLSession(configuration: .default)
+    private lazy var urlSession = TLSPin.session(.default)
 
     // queue
     private var pairing: Pairing?
@@ -98,7 +98,7 @@ final class LinkClient: ObservableObject {
         let ips = pairing.candidateIPs
         guard !ips.isEmpty else { return }
         let ip = ips[ipIndex % ips.count]
-        guard let url = URL(string: "ws://\(ip):\(pairing.port)/api/link") else { return }
+        guard let url = pairing.url(ip: ip, path: "/api/link", websocket: true) else { return }
         var request = URLRequest(url: url)
         request.setValue(pairing.token, forHTTPHeaderField: PCClient.tokenHeader)
         request.timeoutInterval = 4

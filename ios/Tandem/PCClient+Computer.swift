@@ -19,6 +19,8 @@ struct PCInfo: Decodable {
     let uptimeSeconds: Int64
     let tandemUptimeSeconds: Int64?
     let screen: Screen?
+    /// Nowsza wersja, którą Tandem na PC już znalazł (od 0.9.9).
+    let updateAvailable: String?
 }
 
 extension PCClient {

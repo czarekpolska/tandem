@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     Instalator Tandem. .NET Framework 4.8 jest wbudowany w Windows 10/11, więc sam instalator jest mały,
@@ -34,6 +34,8 @@
     <Page Include="..\Shared\Theme\*.xaml" Link="Theme\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Theme\*.cs" Link="Theme\%(Filename)%(Extension)" />
     <Resource Include="..\Tandem.Windows\Assets\tandem.ico" Link="Assets\tandem.ico" />
+    <!-- Certyfikat podpisu Tandem: instalator dodaje go do zaufanych, żeby UAC pokazywał „Tandem” zamiast „Nieznany wydawca”. -->
+    <EmbeddedResource Include="..\signing\tandem-code.cer" LogicalName="signing.cer" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(PayloadZip)' != '' And '$(Uninstaller)' != 'true'">
@@ -43,6 +45,7 @@
   <ItemGroup>
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Security" />
     <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
 

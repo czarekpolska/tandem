@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -17,6 +17,8 @@
     <!-- Ikona: do zasobnika (EmbeddedResource) i do okien WPF (Resource). Generuje ją tools\make-icons.ps1. -->
     <EmbeddedResource Include="Assets\tandem.ico" LogicalName="Tandem.ico" />
     <Resource Include="Assets\tandem.ico" />
+    <!-- Publiczna część certyfikatu, którym CI podpisuje Tandem – aktualizacja sprawdza nim pobrany instalator. -->
+    <EmbeddedResource Include="..\signing\tandem-code.cer" LogicalName="Tandem.signing.cer" />
   </ItemGroup>
 
   <ItemGroup>

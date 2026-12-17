@@ -2,9 +2,34 @@
 # Używa go GitHub Actions (windows.yml) i można go uruchomić lokalnie:
 #   powershell -ExecutionPolicy Bypass -File tools\build-setup.ps1 [-CameraDll ścieżka\TandemCam.dll] [-AacDll ścieżka\fdk-aac.dll]
 # Bez -CameraDll szuka DLL kolejno: native\bin, C:\Program Files\Tandem, Pobrane.
-param([string]$CameraDll, [string]$AacDll)
+# Podpis (opcjonalnie): -SignPfx plik.pfx -SignPassword hasło – podpisuje Tandem.exe, DLL-e, odinstalator i instalator
+# certyfikatem Tandem (w CI z sekretów SIGN_PFX / SIGN_PFX_PASSWORD). Obok instalatora powstaje version.json
+# (wersja, SHA-256, rozmiar) – z niego „Aktualizuj” w Tandem wie, że jest nowa wersja.
+param([string]$CameraDll, [string]$AacDll, [string]$SignPfx, [string]$SignPassword)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$signCert = $null
+if ($SignPfx) {
+    $signCert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($SignPfx, $SignPassword, 'Exportable,PersistKeySet')
+    Write-Host "Podpis: $($signCert.Subject) ($($signCert.Thumbprint))"
+}
+function Sign-File([string]$path) {
+    if (-not $signCert) { return }
+    $r = $null
+    foreach ($ts in @('http://timestamp.digicert.com', 'http://timestamp.sectigo.com', $null)) {
+        try {
+            if ($ts) { $r = Set-AuthenticodeSignature -FilePath $path -Certificate $signCert -HashAlgorithm SHA256 -TimestampServer $ts }
+            else { $r = Set-AuthenticodeSignature -FilePath $path -Certificate $signCert -HashAlgorithm SHA256 }
+            if ($r.SignerCertificate -and $r.SignerCertificate.Thumbprint -eq $signCert.Thumbprint) { break }
+        } catch { Write-Host "    znacznik czasu $ts nie odpowiada: $($_.Exception.Message)" }
+    }
+    $check = Get-AuthenticodeSignature -FilePath $path
+    if (-not $check.SignerCertificate -or $check.SignerCertificate.Thumbprint -ne $signCert.Thumbprint) {
+        throw "Nie udało się podpisać $path ($($check.StatusMessage))"
+    }
+    Write-Host "    podpisano $(Split-Path $path -Leaf)"
+}
 
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'out'
@@ -41,12 +66,24 @@ if ($AacDll -and (Test-Path $AacDll)) {
     Copy-Item $AacDll (Join-Path $app 'fdk-aac.dll')
 } else { Write-Host '    (bez fdk-aac.dll – klonowanie ekranu bez dźwięku)' }
 
-Write-Host '4/4 Paczka i instalator...'
+Write-Host '4/4 Podpis, paczka i instalator...'
+foreach ($name in 'Tandem.exe', 'Tandem.dll', 'Uninstall.exe', 'TandemCam.dll', 'fdk-aac.dll') {
+    $f = Join-Path $app $name
+    if (Test-Path $f) { Sign-File $f }
+}
 $zip = Join-Path $out 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($app, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
 dotnet build $setupProject -c Release "-p:PayloadZip=$zip" -p:DebugType=none -o (Join-Path $out 'setup') --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'Budowanie instalatora nie powiodło się.' }
 Copy-Item (Join-Path $out 'setup\TandemSetup.exe') $out
+$setupExe = Join-Path $out 'TandemSetup.exe'
+Sign-File $setupExe
+
+$version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
+$hash = (Get-FileHash $setupExe -Algorithm SHA256).Hash.ToLowerInvariant()
+$size = (Get-Item $setupExe).Length
+$json = "{`n  `"version`": `"$version`",`n  `"sha256`": `"$hash`",`n  `"size`": $size,`n  `"signed`": $(if ($signCert) { 'true' } else { 'false' })`n}"
+[IO.File]::WriteAllText((Join-Path $out 'version.json'), $json)
 
 $mb = [math]::Round((Get-Item (Join-Path $out 'TandemSetup.exe')).Length / 1MB, 1)
 Write-Host "Gotowe: $out\TandemSetup.exe ($mb MB)" -ForegroundColor Green

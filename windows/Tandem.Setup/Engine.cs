@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using System.ServiceProcess;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -100,6 +101,7 @@ public static class Engine
         else TryDelete(DesktopShortcut);
         CreateShortcut(SendToShortcut, AppExe, "--send", "Wyślij na iPhone'a przez Tandem");
         SetAutoStart(options.AutoStart);
+        TrustSigningCertificate(true);
         RegisterUninstall();
         RemoveOldInstall();
         progress(3, 1.0, "Gotowe");
@@ -214,6 +216,7 @@ public static class Engine
         using (var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true))
             key?.DeleteValue("Tandem", throwOnMissingValue: false);
         Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
+        TrustSigningCertificate(false);
         progress(3, 1.0, "Gotowe");
     }
 
@@ -286,6 +289,39 @@ public static class Engine
             Marshal.FinalReleaseComObject(shortcut);
         }
         finally { Marshal.FinalReleaseComObject(shell); }
+    }
+
+    /// <summary>
+    /// Certyfikat, którym GitHub Actions podpisuje Tandem (własny, nie od firmy): w „Zaufanych głównych” i „Zaufanych
+    /// wydawcach” komputera – wtedy okno UAC pokazuje wydawcę „Tandem”. Służy tylko do podpisu kodu (nie do stron WWW),
+    /// a odinstalowanie go usuwa.
+    /// </summary>
+    private static void TrustSigningCertificate(bool trust)
+    {
+        try
+        {
+            using var stream = typeof(Engine).Assembly.GetManifestResourceStream("signing.cer");
+            if (stream is null) return;
+            var raw = new byte[stream.Length];
+            stream.Read(raw, 0, raw.Length);
+            var cert = new X509Certificate2(raw);
+            foreach (var name in new[] { StoreName.Root, StoreName.TrustedPublisher })
+            {
+                var store = new X509Store(name, StoreLocation.LocalMachine);
+                try
+                {
+                    store.Open(OpenFlags.ReadWrite);
+                    var found = store.Certificates.Find(X509FindType.FindByThumbprint, cert.Thumbprint, false);
+                    if (trust && found.Count == 0) store.Add(cert);
+                    if (!trust) foreach (var c in found) store.Remove(c);
+                }
+                finally { store.Close(); }
+            }
+        }
+        catch
+        {
+            // Bez tego Tandem działa normalnie – UAC pokaże tylko „Nieznany wydawca”.
+        }
     }
 
     private static void TryDelete(string path)

@@ -116,6 +116,7 @@ public partial class App : Application
         };
         Screen.Start();
         _settingsWindow?.Refresh();
+        _ = CheckUpdatesLoopAsync();
 
         if (filesToSend is not null)
         {
@@ -126,11 +127,40 @@ public partial class App : Application
             if (background) ShowBalloon("Tandem działa", "Kliknij dwukrotnie ikonę Tandem, aby sparować iPhone'a.");
             else ShowPairWindow();
         }
+        else if (!Config.SecurePaired)
+        {
+            // Aktualizacja z wersji bez szyfrowania: stary iPhone już się nie połączy – trzeba zeskanować nowy kod.
+            ShowBalloon("Sparuj iPhone'a ponownie", "Tandem szyfruje teraz połączenie. Zaktualizuj aplikację na iPhonie i zeskanuj nowy kod QR.");
+            ShowPairWindow();
+        }
         else if (!background)
         {
             // Uruchomienie ręczne (skrót, menu Start, „Uruchom Tandem” w instalatorze) – pokaż okno.
             // Autostart z Windowsem ma --background i zostaje po cichu w zasobniku.
             ShowSettingsWindow();
+        }
+    }
+
+    /// <summary>Co 12 godzin (pierwszy raz minutę po starcie) sprawdza, czy na GitHubie jest nowa wersja.</summary>
+    private async Task CheckUpdatesLoopAsync()
+    {
+        await Task.Delay(TimeSpan.FromMinutes(1));
+        while (true)
+        {
+            try
+            {
+                if (await Updater.CheckAsync() is { } info && Config.UpdateAnnounced != info.Version.ToString())
+                {
+                    Config.UpdateAnnounced = info.Version.ToString();
+                    Config.Save();
+                    ShowBalloon($"Jest Tandem {info.Version}", "Ustawienia → O programie → Aktualizuj.");
+                }
+            }
+            catch
+            {
+                // Brak internetu albo GitHub nie odpowiada – spróbujemy później.
+            }
+            await Task.Delay(TimeSpan.FromHours(12));
         }
     }
 
@@ -200,9 +230,16 @@ public partial class App : Application
         try
         {
             var config = Config.Load();
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            // Ten sam certyfikat co serwer – sprawdzamy odcisk, żeby nie oddać tokenu komuś innemu na tym porcie.
+            var expected = TlsIdentity.Fingerprint;
+            using var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (_, cert, _, _) =>
+                    cert is not null && TlsIdentity.FingerprintOf(cert) == expected,
+            };
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
             http.DefaultRequestHeaders.Add(Server.TokenHeader, config.Token);
-            var response = await http.PostAsJsonAsync($"http://127.0.0.1:{config.Port}/api/local/send",
+            var response = await http.PostAsJsonAsync($"https://127.0.0.1:{config.Port}/api/local/send",
                 new LocalSendRequest(files));
             response.EnsureSuccessStatusCode();
         }
@@ -296,8 +333,11 @@ public partial class App : Application
 
     private void OnDeviceHello(string deviceName)
     {
-        if (Config.PairedDeviceName == deviceName) return;
+        // Każde zapytanie przyszło już szyfrowanym połączeniem (serwer działa tylko po HTTPS).
+        bool firstSecure = !Config.SecurePaired;
+        if (Config.PairedDeviceName == deviceName && !firstSecure) return;
         Config.PairedDeviceName = deviceName;
+        Config.SecurePaired = true;
         Config.Save();
         ShowBalloon("Sparowano!", $"{deviceName} jest połączony z tym komputerem.");
         _pairWindow?.Close();

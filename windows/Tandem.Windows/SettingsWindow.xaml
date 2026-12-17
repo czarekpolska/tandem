@@ -843,6 +843,21 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
+                    <!-- Aktualizacje: wydanie „windows” na GitHubie, pobierane w aplikacji (bez SmartScreen). -->
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12" Margin="0,8,0,0">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE895;" />
+                                <Button x:Name="UpdateButton" DockPanel.Dock="Right" Content="Sprawdź" Click="Update_Click" VerticalAlignment="Center" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="UpdateTitle" Text="Aktualizacje" Style="{StaticResource RowTitle}" />
+                                    <TextBlock x:Name="UpdateDesc" Style="{StaticResource RowDesc}" TextWrapping="Wrap"
+                                               Text="Tandem sam sprawdza nowe wersje na GitHubie." />
+                                </StackPanel>
+                            </DockPanel>
+                            <ProgressBar x:Name="UpdateBar" Margin="36,10,0,0" Height="4" Maximum="1" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

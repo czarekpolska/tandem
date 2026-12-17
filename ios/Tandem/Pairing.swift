@@ -6,6 +6,8 @@ struct Pairing: Codable, Equatable {
     var ips: [String]
     var port: Int
     var token: String
+    /// Odcisk SHA-256 certyfikatu TLS komputera (z kodu QR). nil = parowanie sprzed szyfrowania (do 0.9.8).
+    var fingerprint: String?
     /// Adres, który ostatnio zadziałał - próbujemy go jako pierwszy.
     var lastGoodIP: String?
 
@@ -15,7 +17,7 @@ struct Pairing: Codable, Equatable {
         return [last] + ips.filter { $0 != last }
     }
 
-    /// tandem://pair?name=...&ips=a,b&port=...&token=...
+    /// tandem://pair?name=...&ips=a,b&port=...&token=...&fp=...
     init?(url: URL) {
         guard url.scheme?.lowercased() == "tandem",
               url.host?.lowercased() == "pair",
@@ -38,6 +40,7 @@ struct Pairing: Codable, Equatable {
         self.ips = ips
         self.port = port
         self.token = token
+        self.fingerprint = value("fp").flatMap { $0.isEmpty ? nil : $0 }
         self.lastGoodIP = nil
     }
 }
@@ -47,9 +50,21 @@ struct Pairing: Codable, Equatable {
 extension Pairing {
     private static let defaultsKey = "pairing"
 
+    /// Zapisany komputer. Parowanie bez odcisku certyfikatu (sprzed szyfrowania) się nie liczy – trzeba zeskanować nowy kod.
     static func loadSaved() -> Pairing? {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return nil }
-        return try? JSONDecoder().decode(Pairing.self, from: data)
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let pairing = try? JSONDecoder().decode(Pairing.self, from: data),
+              pairing.fingerprint != nil
+        else { return nil }
+        return pairing
+    }
+
+    /// Był sparowany komputer, ale jeszcze bez szyfrowania – pokażemy „sparuj ponownie”.
+    static var hasLegacySaved: Bool {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let pairing = try? JSONDecoder().decode(Pairing.self, from: data)
+        else { return false }
+        return pairing.fingerprint == nil
     }
 
     func save() {

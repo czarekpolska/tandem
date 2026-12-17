@@ -381,9 +381,11 @@ private struct NotPairedView: View {
             TandemMark(size: 96)
                 .shadow(color: Theme.accent.opacity(0.3), radius: 20, y: 10)
             VStack(spacing: 8) {
-                Text("Witaj w Tandem")
+                Text(store.needsRepair ? "Sparuj ponownie" : "Witaj w Tandem")
                     .font(.largeTitle.bold())
-                Text("Uruchom Tandem na komputerze i zeskanuj kod QR, który pokaże się na ekranie.")
+                Text(store.needsRepair
+                     ? "Tandem szyfruje teraz połączenie z komputerem. Zaktualizuj Tandem na PC (Ustawienia → O programie → Aktualizuj) i zeskanuj nowy kod QR."
+                     : "Uruchom Tandem na komputerze i zeskanuj kod QR, który pokaże się na ekranie.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)

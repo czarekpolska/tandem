@@ -46,7 +46,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private let sessionQueue = DispatchQueue(label: "tandem.camera.session")
     private let videoQueue = DispatchQueue(label: "tandem.camera.video")
     private let netQueue = DispatchQueue(label: "tandem.camera.net")
-    private let urlSession = URLSession(configuration: .default)
+    private let urlSession = TLSPin.session(.default)
     private let videoOutput = AVCaptureVideoDataOutput()
     private var device: AVCaptureDevice?
     private var activeLens: CameraLens = .wide
@@ -175,7 +175,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private func connect() {
         guard !stopped else { return }
         let ips = pairing.candidateIPs
-        guard !ips.isEmpty, let url = URL(string: "ws://\(ips[ipIndex % ips.count]):\(pairing.port)/api/camera") else {
+        guard !ips.isEmpty, let url = pairing.url(ip: ips[ipIndex % ips.count], path: "/api/camera", websocket: true) else {
             state = .failed("Brak adresu komputera")
             return
         }

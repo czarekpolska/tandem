@@ -20,6 +20,13 @@ final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate {
         guard totalBytesExpectedToSend > 0 else { return }
         onProgress?(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
     }
+
+    // Delegat zadania dostaje pytanie o certyfikat przed sesją – to samo przypinanie co w TLSPin.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let (disposition, credential) = TLSPin.evaluate(challenge)
+        completionHandler(disposition, credential)
+    }
 }
 
 extension PCClient {
@@ -36,7 +43,7 @@ extension PCClient {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 6 * 60 * 60
-        return URLSession(configuration: config)
+        return TLSPin.session(config)
     }()
 
     /// Szybkie sprawdzenie, który adres PC odpowiada.
@@ -52,7 +59,7 @@ extension PCClient {
     static func upload(fileURL: URL, name: String, ip: String, pairing: Pairing, quiet: Bool = false,
                        store: String? = nil, raw: Bool = false,
                        progress: ((Double) -> Void)? = nil) async throws -> String? {
-        guard let url = URL(string: "http://\(ip):\(pairing.port)/api/files") else { throw PCClientError.unreachable }
+        guard let url = pairing.url(ip: ip, path: "/api/files") else { throw PCClientError.needsRepair }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
@@ -81,9 +88,7 @@ extension PCClient {
 
     /// Pobiera plik z PC do folderu tymczasowego, z prawdziwą nazwą pliku.
     static func download(_ entry: OutboxEntry, ip: String, pairing: Pairing) async throws -> URL {
-        guard let url = URL(string: "http://\(ip):\(pairing.port)/api/outbox/\(entry.id)") else {
-            throw PCClientError.unreachable
-        }
+        guard let url = pairing.url(ip: ip, path: "/api/outbox/\(entry.id)") else { throw PCClientError.needsRepair }
         var request = URLRequest(url: url)
         request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
 

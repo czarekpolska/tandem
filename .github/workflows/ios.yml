@@ -81,3 +81,6 @@ jobs:
             gh release create ios --target "$GITHUB_SHA" --title "Tandem iOS (build #${{ github.run_number }})" --notes "$NOTES"
           fi
           gh release upload ios Tandem.ipa --clobber
+          # Dla „Jest nowa wersja” w aplikacji (po .ipa, żeby nie zapowiadać pliku, którego jeszcze nie ma).
+          printf '{\n  "version": "%s",\n  "build": %s\n}\n' "$(tr -d '[:space:]' < ../VERSION)" "${{ github.run_number }}" > version.json
+          gh release upload ios version.json --clobber

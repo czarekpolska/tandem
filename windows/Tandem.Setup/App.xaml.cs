@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -13,6 +13,8 @@ public sealed class SetupArgs
 {
     public bool Elevated { get; private set; }
     public bool Quiet { get; private set; }
+    /// <summary>Uruchomiony przez „Aktualizuj” w Tandem: instaluje od razu, potem sam uruchamia Tandem i się zamyka.</summary>
+    public bool Update { get; private set; }
     public bool Desktop { get; private set; } = true;
     public bool AutoStart { get; private set; } = true;
     public double? Left { get; private set; }
@@ -29,6 +31,7 @@ public sealed class SetupArgs
             {
                 case "--elevated": a.Elevated = true; break;
                 case "--quiet": a.Quiet = true; break;
+                case "--update": a.Update = true; break;
                 case "--desktop": a.Desktop = value != "0"; break;
                 case "--autostart": a.AutoStart = value != "0"; break;
                 case "--left": a.Left = Num(value); break;

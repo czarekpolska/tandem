@@ -23,6 +23,12 @@ public sealed class Config
     /// <summary>Nazwa ostatnio sparowanego telefonu (null = jeszcze nic nie sparowano).</summary>
     public string? PairedDeviceName { get; set; }
 
+    /// <summary>Telefon połączył się już szyfrowanym połączeniem (od 0.9.9). false po aktualizacji = trzeba sparować ponownie.</summary>
+    public bool SecurePaired { get; set; }
+
+    /// <summary>Wersja, o której dymek „Jest nowa wersja” już się pokazał (żeby nie powtarzać).</summary>
+    public string? UpdateAnnounced { get; set; }
+
     /// <summary>Start razem z Windowsem.</summary>
     public bool AutoStart { get; set; } = true;
 

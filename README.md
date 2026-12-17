@@ -15,7 +15,7 @@ Wszystko działa tylko w sieci lokalnej – dane nie wychodzą poza Twój dom.
 ## Instalacja
 
 **Windows 10/11**
-1. Pobierz [TandemSetup.exe](https://github.com/czarekpolska/tandem/releases/download/windows/TandemSetup.exe) i uruchom.
+1. Pobierz [TandemSetup.exe](https://github.com/czarekpolska/tandem/releases/download/windows/TandemSetup.exe) i uruchom. Kolejne wersje zainstalujesz z samego Tandem (Ustawienia → O programie → Aktualizuj).
 2. Przy pierwszym starcie Windows zapyta o zaporę – zaznacz tylko **sieci prywatne** i kliknij „Zezwól”.
 
 **iPhone (iOS 16+)** – aplikacji nie ma w App Store, instaluje się ją samemu:
@@ -27,7 +27,8 @@ Wszystko działa tylko w sieci lokalnej – dane nie wychodzą poza Twój dom.
 
 - Komputer i iPhone parują się kodem QR, który zawiera losowy, 256-bitowy klucz. Każde zapytanie do komputera musi go mieć – bez niego serwer odpowiada „401”.
 - Serwer działa tylko w sieci lokalnej (port `47821`). Nie wystawiaj go do internetu (bez przekierowania portów na routerze).
-- **Używaj w zaufanej sieci (dom).** Połączenie w sieci lokalnej nie jest jeszcze szyfrowane – w obcej sieci (szkoła, kawiarnia, hotel) ktoś podsłuchujący sieć mógłby przechwycić przesyłane dane. Szyfrowanie jest w planach.
+- **Połączenie jest szyfrowane (TLS).** Komputer tworzy własny certyfikat (`%APPDATA%\Tandem\tls.pfx`, zaszyfrowany kontem Windows), a jego odcisk SHA-256 jest w kodzie QR. iPhone łączy się tylko z komputerem, który ma dokładnie ten certyfikat – podsłuch ani podszycie się pod PC w tej samej sieci nic nie dadzą.
+- **Aktualizacje:** Tandem na PC sprawdza wydania w tym repozytorium (Ustawienia → O programie → Aktualizuj), sprawdza sumę SHA-256 i podpis instalatora certyfikatem Tandem, zanim go uruchomi. Instalator dodaje publiczny certyfikat podpisu (`windows/signing/tandem-code.cer`, tylko do podpisu kodu) do zaufanych na komputerze, żeby okno administratora pokazywało wydawcę „Tandem”; odinstalowanie go usuwa.
 - Klonowanie ekranu (AirPlay) widzą wszystkie urządzenia Apple w tej samej sieci, tak jak Apple TV. Możesz je wyłączyć w Tandem → Ekran.
 - Hasła z menedżerów haseł nie trafiają do wspólnego schowka.
 - Ustawienia i klucz parowania: `%APPDATA%\Tandem\config.json`. Ponowne parowanie tworzy nowy klucz.

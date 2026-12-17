@@ -24,7 +24,7 @@ public partial class PairWindow : Window
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     /// <summary>
-    /// tandem://pair?name=...&amp;ips=a,b&amp;port=...&amp;token=...
+    /// tandem://pair?name=...&amp;ips=a,b&amp;port=...&amp;token=...&amp;fp=... (fp = odcisk certyfikatu TLS komputera)
     /// Ten sam link zadziała też po zeskanowaniu zwykłym aparatem iPhone'a.
     /// </summary>
     private static string BuildPairUrl(List<string> ips, Config config) =>
@@ -32,7 +32,8 @@ public partial class PairWindow : Window
         $"?name={Uri.EscapeDataString(Environment.MachineName)}" +
         $"&ips={Uri.EscapeDataString(string.Join(",", ips))}" +
         $"&port={config.Port}" +
-        $"&token={Uri.EscapeDataString(config.Token)}";
+        $"&token={Uri.EscapeDataString(config.Token)}" +
+        $"&fp={TlsIdentity.Fingerprint}";
 
     private static BitmapImage RenderQr(string text)
     {
