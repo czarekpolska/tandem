@@ -25,6 +25,15 @@ public partial class App : Application
     /// <summary>Powiadomienia innych aplikacji z iPhone'a (Bluetooth).</summary>
     public Tandem.Bluetooth.PhoneNotifications PhoneNotifications { get; } = new();
     private readonly Tandem.Bluetooth.PhoneToasts _phoneToasts = new();
+
+    /// <summary>SMS-y z iPhone'a (Bluetooth) i ich historia na PC.</summary>
+    private readonly Tandem.Bluetooth.PhoneMessages _phoneMessages = new();
+    private MessageStore? _messageStore;
+    public MessageStore MessageStore => _messageStore ??= new MessageStore();
+    public string MessagesStatus { get; private set; } = "";
+    public bool MessagesRefreshing { get; private set; }
+    private bool _messagesAgain;
+    private const string MessagesAppId = "com.apple.MobileSMS";
     /// <summary>Klonowanie ekranu iPhone'a (AirPlay) – strona „Ekran” i okno „Ekran iPhone'a”.</summary>
     public Tandem.AirPlay.ScreenMirroring Screen { get; private set; } = null!;
     private ScreenWindow? _screenWindow;
@@ -125,6 +134,12 @@ public partial class App : Application
         PhoneNotifications.Added += n => Dispatcher.BeginInvoke(() => OnPhoneNotification(n));
         // Też przez wątek okna, żeby „usunięto” nigdy nie wyprzedziło „pokaż”.
         PhoneNotifications.Removed += uid => Dispatcher.BeginInvoke(() => _phoneToasts.Remove(uid));
+        _phoneToasts.Clicked += n => Dispatcher.BeginInvoke(() =>
+        {
+            if (n.AppId != MessagesAppId || !Config.PhoneMessages) return;
+            ShowSettingsWindow();
+            _settingsWindow?.ShowMessages(n.Title);
+        });
         _phoneToasts.ActionClicked += (uid, answer) => _ = AnswerCallAsync(uid, answer);
         ApplyPhoneNotifications();
         _settingsWindow?.Refresh();
@@ -373,7 +388,72 @@ public partial class App : Application
             _settingsWindow?.RefreshPhoneNotifications();
         }
         if (!app.Muted) _phoneToasts.Show(n, Config.PhoneNotificationsContent);
+        // Nowy SMS: dopisujemy go do historii (iPhone potrzebuje chwili, zanim poda go na liście).
+        if (n.AppId == MessagesAppId && Config.PhoneMessages) _ = RefreshMessagesAsync(TimeSpan.FromSeconds(1.5));
     }
+
+    // --- SMS-y (Bluetooth) ---
+
+    public async Task RefreshMessagesAsync(TimeSpan delay = default)
+    {
+        if (MessagesRefreshing)
+        {
+            _messagesAgain = true;
+            return;
+        }
+        MessagesRefreshing = true;
+        MessagesStatus = "Łączę z iPhone'em…";
+        _settingsWindow?.RefreshMessages();
+        try
+        {
+            do
+            {
+                _messagesAgain = false;
+                if (delay > TimeSpan.Zero) await Task.Delay(delay);
+                // Kopia listy: odczyt idzie w tle, a historię zmienia tylko wątek okna.
+                var store = MessageStore;
+                var known = store.Messages.ToList();
+                var messages = await _phoneMessages.ReadAsync(m => MessageStore.Contains(known, m));
+                store.Merge(messages);
+            }
+            while (_messagesAgain);
+            MessagesStatus = $"Zaktualizowano o {DateTime.Now:HH:mm}";
+        }
+        catch (Tandem.Bluetooth.PhoneMessagesException ex) { MessagesStatus = ex.Message; }
+        catch (Exception ex) { MessagesStatus = "Nie udało się pobrać wiadomości: " + ex.Message; }
+        finally
+        {
+            MessagesRefreshing = false;
+            _settingsWindow?.RefreshMessages();
+        }
+    }
+
+    public async Task SendMessageAsync(string address, string name, string text)
+    {
+        var message = new StoredMessage { Address = address, Name = name, Text = text, At = DateTimeOffset.Now, Outgoing = true, Status = MessageStatus.Sending };
+        MessageStore.Messages.Add(message);
+        MessageStore.Save();
+        _settingsWindow?.RefreshMessages();
+        try
+        {
+            await _phoneMessages.SendAsync(address, text);
+            message.Status = null;
+        }
+        catch (Tandem.Bluetooth.PhoneMessagesException ex)
+        {
+            message.Status = ex.MaybeSent ? MessageStatus.Unknown : MessageStatus.Failed;
+            MessagesStatus = ex.Message;
+        }
+        catch (Exception)
+        {
+            message.Status = MessageStatus.Unknown;
+            MessagesStatus = "Nieoczekiwany błąd wysyłania. Sprawdź na iPhonie, czy SMS wyszedł.";
+        }
+        MessageStore.Save();
+        _settingsWindow?.RefreshMessages();
+    }
+
+    public void UpdateMessagesBadge() => _settingsWindow?.UpdateMessagesBadge();
 
     private async Task AnswerCallAsync(uint uid, bool answer)
     {

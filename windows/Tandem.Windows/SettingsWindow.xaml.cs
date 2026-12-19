@@ -135,6 +135,29 @@ public partial class SettingsWindow : Window
 
         _loading = false;
         RefreshPhoneNotifications();
+        UpdateMessagesBadge();
+    }
+
+    // ---------------------------------------------------------------- SMS-y
+
+    public void RefreshMessages()
+    {
+        MessagesPage.Reload();
+        UpdateMessagesBadge();
+    }
+
+    public void UpdateMessagesBadge()
+    {
+        int unread = _config.PhoneMessages ? App.Current.MessageStore.UnreadCount : 0;
+        NavMessages.Content = unread > 0 ? $"Wiadomości ({unread})" : "Wiadomości";
+    }
+
+    /// <summary>Strona Wiadomości z otwartą rozmową: po nazwie (powiadomienie) albo numerze (Kontakty).</summary>
+    public void ShowMessages(string name, string? number = null)
+    {
+        NavMessages.IsChecked = true;
+        if (number is not null) MessagesPage.Open(number, name);
+        else MessagesPage.OpenByName(name);
     }
 
     // ---------------------------------------------------------------- powiadomienia iPhone'a (Bluetooth)
@@ -253,6 +276,7 @@ public partial class SettingsWindow : Window
         var page = sender == NavFiles ? FilesPage
                  : sender == NavGallery ? GalleryPage
                  : sender == NavContacts ? ContactsPage
+                 : sender == NavMessages ? MessagesPage
                  : sender == NavCamera ? CameraPage
                  : sender == NavScreen ? ScreenPage
                  : sender == NavClipboard ? ClipboardPage
@@ -262,6 +286,7 @@ public partial class SettingsWindow : Window
         UpdatePreviewActive();
         if (page == GalleryPage) GalleryPage.Activate();
         if (page == ContactsPage) ContactsPage.Activate();
+        if (page == MessagesPage) MessagesPage.Activate();
         if (page == ScreenPage) RefreshScreen();
         if (page == SettingsPage) _ = RefreshCacheSizeAsync();
         else if (_addressShown) SetAddressShown(false);

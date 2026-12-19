@@ -1,0 +1,185 @@
+<UserControl x:Class="Tandem.MessagesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="16,8,32,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Margin="0,8,0,16">
+            <StackPanel x:Name="HeaderButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource IconButton}" Content="&#xE70F;" ToolTip="Nowa wiadomość" Click="New_Click" />
+                <Button Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Wyczyść historię na tym komputerze" Click="Clear_Click" />
+                <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Odśwież" Click="Refresh_Click" />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="Wiadomości" Style="{StaticResource Title}" />
+                <TextBlock x:Name="StatusText" Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </DockPanel>
+
+        <Grid x:Name="Chat" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="5*" MinWidth="220" MaxWidth="320" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="8*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Rozmowy -->
+            <Border Style="{StaticResource Card}" Padding="0">
+                <ListBox x:Name="ConversationsList" BorderThickness="0" Background="Transparent" Padding="4,8"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
+                         SelectionChanged="Conversations_SelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Bg" CornerRadius="4" Margin="0,1" Padding="8,7" Background="Transparent">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource BgControlHoverBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource BgAccentSoftBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Left" Width="40" Height="40" Margin="0,0,12,0">
+                                    <Ellipse Fill="{DynamicResource BgAccentSoftBrush}" />
+                                    <TextBlock Text="{Binding Initials}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource AccentTextBrush}" />
+                                </Grid>
+                                <StackPanel VerticalAlignment="Center">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Style="{StaticResource Caption}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="NameText" Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource InkBrush}" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1,0,0">
+                                        <Ellipse x:Name="UnreadDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0"
+                                                 Fill="{DynamicResource AccentBrush}" Visibility="Collapsed" />
+                                        <TextBlock Text="{Binding Preview}" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Unread}" Value="True">
+                                    <Setter TargetName="UnreadDot" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="NameText" Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+
+            <!-- Rozmowa -->
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0">
+                <Grid>
+                    <DockPanel x:Name="Thread" Visibility="Collapsed">
+                        <Border DockPanel.Dock="Top" Padding="16,12" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}">
+                            <Grid>
+                                <StackPanel x:Name="ThreadHeader">
+                                    <TextBlock x:Name="ThreadName" Style="{StaticResource Subtitle}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="ThreadAddress" Style="{StaticResource Caption}" />
+                                </StackPanel>
+                                <DockPanel x:Name="NewHeader" Visibility="Collapsed">
+                                    <TextBlock Text="Do:" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <TextBox x:Name="NumberBox" MaxLength="24" ToolTip="Numer telefonu, np. +48 123 456 789" />
+                                </DockPanel>
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="CannotReply" DockPanel.Dock="Bottom" Style="{StaticResource Caption}" Margin="16,12" TextWrapping="Wrap"
+                                   Text="Na tę wiadomość nie da się odpisać – nadawca ma nazwę zamiast numeru." Visibility="Collapsed" />
+                        <DockPanel x:Name="ReplyRow" DockPanel.Dock="Bottom" Margin="12">
+                            <Button x:Name="SendButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" VerticalAlignment="Bottom"
+                                    Click="Send_Click" ToolTip="Wyślij (Enter)">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE724;" Foreground="{DynamicResource OnAccentBrush}" />
+                            </Button>
+                            <Grid>
+                                <TextBox x:Name="ReplyBox" MaxLength="1000" TextWrapping="Wrap" AcceptsReturn="True" Height="Auto" MaxHeight="120" MinHeight="32" Padding="8,6"
+                                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Center" SpellCheck.IsEnabled="False"
+                                         PreviewKeyDown="Reply_KeyDown" TextChanged="Reply_Changed" />
+                                <TextBlock x:Name="ReplyHint" Text="Wiadomość SMS" Margin="11,0,0,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource InkMutedBrush}" IsHitTestVisible="False" />
+                            </Grid>
+                        </DockPanel>
+                        <ScrollViewer x:Name="ThreadScroll" VerticalScrollBarVisibility="Auto" Padding="16,12">
+                            <ItemsControl x:Name="ThreadList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,3">
+                                            <TextBlock Text="{Binding Day}" Visibility="{Binding DayVisibility}" Style="{StaticResource Caption}"
+                                                       HorizontalAlignment="Center" Margin="0,10,0,8" />
+                                            <StackPanel x:Name="Side" HorizontalAlignment="Left">
+                                                <Border x:Name="Bubble" CornerRadius="14,14,14,4" Padding="12,8" MaxWidth="380"
+                                                        Background="{DynamicResource BgControlBrush}">
+                                                    <!-- Pole tylko do odczytu, żeby dało się zaznaczyć i skopiować np. kod. -->
+                                                    <TextBox x:Name="Body" Text="{Binding Text, Mode=OneWay}" Height="Auto" MinHeight="0" Padding="0" IsReadOnly="True" TextWrapping="Wrap" FontSize="14"
+                                                             Foreground="{DynamicResource InkBrush}">
+                                                        <TextBox.Template>
+                                                            <ControlTemplate TargetType="TextBox">
+                                                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalScrollBarVisibility="Disabled" />
+                                                            </ControlTemplate>
+                                                        </TextBox.Template>
+                                                    </TextBox>
+                                                </Border>
+                                                <TextBlock x:Name="Info" Text="{Binding Info}" Style="{StaticResource Caption}" FontSize="11" Margin="4,3,4,0" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Outgoing}" Value="True">
+                                                <Setter TargetName="Side" Property="HorizontalAlignment" Value="Right" />
+                                                <Setter TargetName="Bubble" Property="CornerRadius" Value="14,14,4,14" />
+                                                <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+                                                <Setter TargetName="Info" Property="HorizontalAlignment" Value="Right" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Problem}" Value="True">
+                                                <Setter TargetName="Info" Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <StackPanel x:Name="NoSelection" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8BD;" FontSize="32" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource InkMutedBrush}" />
+                        <TextBlock Style="{StaticResource Muted}" Text="Wybierz rozmowę z listy." Margin="0,10,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Przed włączeniem -->
+        <StackPanel x:Name="EmptyState" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420" Margin="0,0,0,80"
+                    Visibility="Collapsed">
+            <Border Width="64" Height="64" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" HorizontalAlignment="Center">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE8BD;" FontSize="28" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource AccentTextBrush}" />
+            </Border>
+            <TextBlock Text="SMS-y na komputerze" Style="{StaticResource Subtitle}" HorizontalAlignment="Center" Margin="0,16,0,0" />
+            <TextBlock Style="{StaticResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Czytaj i wysyłaj SMS-y przez Bluetooth. Najpierw na iPhonie: Ustawienia → Bluetooth → ⓘ przy tym komputerze → włącz Pokazuj powiadomienia." />
+            <TextBlock Style="{StaticResource Caption}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Text="Widać tylko najnowsze wiadomości. Historia zostaje zaszyfrowana na tym komputerze." />
+            <Button Content="Włącz" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center" Margin="0,16,0,0" Click="Enable_Click" />
+        </StackPanel>
+    </Grid>
+</UserControl>

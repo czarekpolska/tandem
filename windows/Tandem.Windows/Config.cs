@@ -51,6 +51,9 @@ public sealed class Config
     /// <summary>false = samo „Nowe powiadomienie”, bez nadawcy i treści.</summary>
     public bool PhoneNotificationsContent { get; set; } = true;
 
+    /// <summary>Eksperyment: SMS-y z iPhone'a na stronie Wiadomości (Bluetooth).</summary>
+    public bool PhoneMessages { get; set; }
+
     /// <summary>iPhone zapamiętany przy parowaniu Bluetooth (identyfikator Windowsa).</summary>
     public string? PhoneBluetoothId { get; set; }
 

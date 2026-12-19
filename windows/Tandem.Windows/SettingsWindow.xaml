@@ -64,6 +64,7 @@
             <RadioButton x:Name="NavFiles" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE8B7;" Content="Pliki" Checked="Nav_Checked" />
             <RadioButton x:Name="NavGallery" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE91B;" Content="Galeria" Checked="Nav_Checked" />
             <RadioButton x:Name="NavContacts" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE77B;" Content="Kontakty" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavMessages" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE8BD;" Content="Wiadomości" Checked="Nav_Checked" />
             <RadioButton x:Name="NavCamera" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE722;" Content="Kamera" Checked="Nav_Checked" />
             <RadioButton x:Name="NavScreen" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xEC15;" Content="Ekran" Checked="Nav_Checked" />
             <RadioButton x:Name="NavClipboard" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE77F;" Content="Schowek" Checked="Nav_Checked" />
@@ -238,6 +239,9 @@
             <!-- ============ Galeria / Kontakty (osobne kontrolki) ============ -->
             <local:GalleryPage x:Name="GalleryPage" Visibility="Collapsed" />
             <local:ContactsPage x:Name="ContactsPage" Visibility="Collapsed" />
+
+            <!-- ============ Wiadomości ============ -->
+            <local:MessagesPage x:Name="MessagesPage" Visibility="Collapsed" />
 
             <!-- ============ Ekran (klonowanie ekranu iPhone'a, AirPlay) ============ -->
             <ScrollViewer x:Name="ScreenPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">

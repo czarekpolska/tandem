@@ -25,6 +25,9 @@ public sealed class PhoneToasts
     /// <summary>Kliknięto „Odbierz” (true) albo „Odrzuć” (false) przy połączeniu.</summary>
     public event Action<uint, bool>? ActionClicked;
 
+    /// <summary>Kliknięto samo powiadomienie.</summary>
+    public event Action<PhoneNotification>? Clicked;
+
     public void Show(PhoneNotification n, bool showContent)
     {
         try
@@ -42,6 +45,7 @@ public sealed class PhoneToasts
             {
                 if (args is ToastActivatedEventArgs { Arguments: "answer" or "decline" } a)
                     ActionClicked?.Invoke(n.Uid, a.Arguments == "answer");
+                else Clicked?.Invoke(n);
             };
             lock (_lock)
             {
@@ -83,18 +87,20 @@ public sealed class PhoneToasts
 
         if (n.IncomingCall && (n.PositiveLabel ?? n.NegativeLabel) is not null)
         {
+            toast.Add(new XAttribute("useButtonStyle", "true")); // Windows 11: zielony i czerwony przycisk
             toast.Add(new XAttribute("scenario", "incomingCall")); // zostaje na ekranie, aż ktoś odbierze albo odrzuci
             var actions = new XElement("actions");
-            if (n.PositiveLabel is not null) actions.Add(Button("Odbierz na iPhonie", "answer"));
-            if (n.NegativeLabel is not null) actions.Add(Button("Odrzuć", "decline"));
+            if (n.PositiveLabel is not null) actions.Add(Button("Odbierz na iPhonie", "answer", "Success"));
+            if (n.NegativeLabel is not null) actions.Add(Button("Odrzuć", "decline", "Critical"));
             toast.Add(actions);
         }
         // iPhone i tak dzwoni; ciche powiadomienia zostają ciche.
         if (n.Silent || n.IncomingCall) toast.Add(new XElement("audio", new XAttribute("silent", "true")));
         return toast;
 
-        static XElement Button(string text, string arguments) =>
-            new("action", new XAttribute("content", text), new XAttribute("arguments", arguments), new XAttribute("activationType", "foreground"));
+        static XElement Button(string text, string arguments, string style) =>
+            new("action", new XAttribute("content", text), new XAttribute("arguments", arguments), new XAttribute("activationType", "foreground"),
+                new XAttribute("hint-buttonStyle", style));
     }
 
     /// <summary>Znaki sterujące w tekście (trafiają się w powiadomieniach) wywróciłyby XML.</summary>

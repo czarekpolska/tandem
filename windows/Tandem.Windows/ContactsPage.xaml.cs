@@ -363,7 +363,7 @@ public partial class ContactsPage : UserControl
 
     private void SmsValue_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: ContactValue v }) _ = AskPhoneAsync("phone.sms", v.Value);
+        if (sender is FrameworkElement { Tag: ContactValue v }) WriteSms(v.Value);
     }
 
     private void Call_Click(object sender, RoutedEventArgs e)
@@ -373,7 +373,15 @@ public partial class ContactsPage : UserControl
 
     private void Sms_Click(object sender, RoutedEventArgs e)
     {
-        if (ContactsList.SelectedItem is ContactRow { Contact.Phones: [var first, ..] }) _ = AskPhoneAsync("phone.sms", first.Value);
+        if (ContactsList.SelectedItem is ContactRow { Contact.Phones: [var first, ..] }) WriteSms(first.Value);
+    }
+
+    /// <summary>Gdy SMS-y na PC są włączone, piszemy w Tandem; inaczej iPhone otwiera Wiadomości.</summary>
+    private void WriteSms(string number)
+    {
+        if (App.Current.Config.PhoneMessages && Owner is { } window)
+            window.ShowMessages((ContactsList.SelectedItem as ContactRow)?.DisplayName ?? number, number);
+        else _ = AskPhoneAsync("phone.sms", number);
     }
 
     private void Mail_Click(object sender, RoutedEventArgs e)
