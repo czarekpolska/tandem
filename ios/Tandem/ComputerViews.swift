@@ -463,7 +463,7 @@ struct PCAccessInfo: View {
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
-            Text("Działa tylko, gdy Tandem jest otwarty na iPhonie. Dane nie wychodzą poza Twoją sieć Wi-Fi.")
+            Text("Działa, gdy Tandem jest otwarty na iPhonie albo działa w tle. Dane nie wychodzą poza Twoją sieć Wi-Fi.")
                 .font(.caption)
                 .foregroundStyle(Theme.inkMuted)
         }

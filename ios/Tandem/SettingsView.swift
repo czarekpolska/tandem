@@ -7,6 +7,8 @@ struct SettingsView: View {
     @EnvironmentObject private var store: PairingStore
     @AppStorage(AppSettings.autoReadPhoneClipboard) private var autoRead = true
     @AppStorage(AppSettings.autoCopyFromPC) private var autoCopy = true
+    @AppStorage(AppSettings.background) private var background = false
+    @ObservedObject private var keeper = BackgroundKeeper.shared
     @State private var showUnpairConfirm = false
     @ObservedObject private var computer = ComputerStore.shared
     @ObservedObject private var updates = UpdateChecker.shared
@@ -72,6 +74,36 @@ struct SettingsView: View {
                     Text("Schowek")
                 } footer: {
                     Text("Każdy wpis z historii skopiujesz też ręcznie w zakładce Schowek. Żeby iPhone nie pytał za każdym razem o wklejanie: Ustawienia → Tandem → **Wklej z innych aplikacji** → **Zezwalaj**.")
+                }
+
+                Section {
+                    Toggle(isOn: $background) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Działaj w tle")
+                                Text("EKSPERYMENT")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Theme.accentText)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Theme.accentSoft, in: Capsule())
+                            }
+                        } icon: {
+                            Image(systemName: "moon.zzz")
+                        }
+                    }
+                    .onChange(of: background) { on in
+                        if on { keeper.askForNotes() }
+                    }
+                    if background, let summary = keeper.summary {
+                        Text(summary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Działanie w tle")
+                } footer: {
+                    Text("Galeria, kontakty i schowek z PC działają także po wyjściu z Tandem. Zużywa więcej baterii. Nie zamykaj aplikacji przesunięciem w górę.")
                 }
 
                 Section {

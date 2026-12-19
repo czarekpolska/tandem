@@ -24,6 +24,8 @@ final class CableMonitor: ObservableObject {
     /// Było już pełne szukanie – wtedy nie zgadujemy na podstawie zapamiętanego adresu.
     private var searched = false
 
+    /// Działanie w tle: sprawdzamy rzadziej (bateria).
+    private var slow = false
     private var task: Task<Void, Never>?
     private var watchedToken: String?
 
@@ -76,20 +78,21 @@ final class CableMonitor: ObservableObject {
 
     /// Aplikacja na pierwszym planie i sparowana.
     @MainActor
-    func start(_ pairing: Pairing?) {
+    func start(_ pairing: Pairing?, slow: Bool = false) {
         guard let pairing, pairing.fingerprint != nil else {
             stop()
             update(ip: nil, cable: false)
             return
         }
-        if task != nil, watchedToken == pairing.token { return }
+        if task != nil, watchedToken == pairing.token, self.slow == slow { return }
         stop()
         watchedToken = pairing.token
+        self.slow = slow
         task = Task.detached(priority: .utility) { [weak self] in
             var misses = 0
             while !Task.isCancelled {
                 await self?.check(pairing, misses: &misses)
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                try? await Task.sleep(nanoseconds: slow ? 20_000_000_000 : 4_000_000_000)
             }
         }
     }

@@ -35,17 +35,24 @@ struct ContentView: View {
         // Za każdym razem, gdy wracasz do aplikacji: połączenie, schowek iPhone'a do historii, świeże dane z PC.
         .onChange(of: scenePhase) { phase in
             if phase == .active {
+                BackgroundKeeper.shared.leave()
+                LinkClient.shared.setBackground(false)
                 Task { await store.connect() }
                 LinkClient.shared.start(store.pairing)
                 CableMonitor.shared.start(store.pairing)
             } else if phase == .background {
-                LinkClient.shared.stop()
-                CableMonitor.shared.stop()
+                if BackgroundKeeper.shared.enter(store) {
+                    LinkClient.shared.setBackground(true)
+                    CableMonitor.shared.start(store.pairing, slow: true)
+                } else {
+                    LinkClient.shared.stop()
+                    CableMonitor.shared.stop()
+                }
             }
         }
         .onChange(of: store.pairing) { pairing in
             LinkClient.shared.start(pairing)
-            CableMonitor.shared.start(pairing)
+            CableMonitor.shared.start(pairing, slow: BackgroundKeeper.shared.running)
         }
         .onAppear {
             LinkClient.shared.start(store.pairing)

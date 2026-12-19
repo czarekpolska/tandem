@@ -29,6 +29,7 @@ struct MainTabs: View {
             }
             // Na PC zmieniła się historia (ktoś coś skopiował, przyszedł plik) – odświeżamy na bieżąco.
             .onChange(of: link.historyEvents) { _ in
+                guard !BackgroundKeeper.shared.running else { return } // w tle robi to BackgroundKeeper
                 Task {
                     await activity.refresh()
                     await store.fetchClipboard(automatic: true)

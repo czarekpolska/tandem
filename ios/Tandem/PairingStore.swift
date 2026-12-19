@@ -165,6 +165,7 @@ final class PairingStore: ObservableObject {
                 return
             }
 
+            let before = UIPasteboard.general.changeCount
             if item.kind == "image" {
                 guard let data = try? await PCClient.clipboardImage(current, id: item.id),
                       let image = UIImage(data: data) else { return }
@@ -172,6 +173,8 @@ final class PairingStore: ObservableObject {
             } else {
                 UIPasteboard.general.string = item.text
             }
+            // W tle iOS mógł odrzucić zapis: nie oznaczamy wpisu jako pobranego, wejdzie po otwarciu aplikacji.
+            guard BackgroundKeeper.clipboardAccepted(since: before) else { return }
             ActivityStore.shared.notePasteboardWritten()
             UserDefaults.standard.set(item.id, forKey: lastAppliedKey)
             lastClipboardText = item.text

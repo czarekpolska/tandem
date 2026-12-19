@@ -8,6 +8,8 @@ enum AppSettings {
     static let autoReadPhoneClipboard = "autoReadPhoneClipboard"
     /// Nowa rzecz skopiowana na PC od razu trafia do schowka iPhone'a.
     static let autoCopyFromPC = "autoCopyFromPC"
+    /// Eksperyment: połączenie z PC także po wyjściu z aplikacji (BackgroundKeeper). Domyślnie wyłączone.
+    static let background = "backgroundMode"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -188,8 +190,10 @@ final class ActivityStore: ObservableObject {
 
     /// PC wymusza wpis w schowku iPhone'a (przycisk „Wyślij na iPhone'a” w historii na PC).
     func setFromPC(text: String?, imageEntryID: String?) async -> Bool {
+        let before = UIPasteboard.general.changeCount
         if let text, !text.isEmpty {
             UIPasteboard.general.string = text
+            guard BackgroundKeeper.clipboardAccepted(since: before) else { return false }
             notePasteboardWritten()
             store?.show("arrow.down.doc.on.clipboard", "Z PC: \(Self.preview(text))")
             return true
@@ -199,6 +203,7 @@ final class ActivityStore: ObservableObject {
               let image = UIImage(data: data) else { return false }
         images[id] = image
         UIPasteboard.general.image = image
+        guard BackgroundKeeper.clipboardAccepted(since: before) else { return false }
         notePasteboardWritten()
         store?.show("photo.on.rectangle", "Obraz z PC jest w schowku")
         return true

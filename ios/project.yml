@@ -34,6 +34,9 @@ targets:
         NSPhotoLibraryAddUsageDescription: Tandem zapisuje w Zdjęciach zdjęcia, filmy i Live Photo przysłane z komputera.
         NSPhotoLibraryUsageDescription: Tandem pokazuje Twoje zdjęcia i filmy w oknie Galeria na komputerze i wysyła na PC te, które wybierzesz.
         NSContactsUsageDescription: Tandem pokazuje Twoje kontakty (ze zdjęciami) w oknie Kontakty na komputerze.
+        # Eksperyment „Działaj w tle” (BackgroundKeeper.swift): cisza w tle trzyma połączenie z PC.
+        UIBackgroundModes:
+          - audio
         # Folder "Tandem" w aplikacji Pliki (Na moim iPhonie) - tam lądują pliki z PC.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

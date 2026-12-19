@@ -43,6 +43,9 @@ final class LinkClient: ObservableObject {
     private var running = false
     private var isConnected = false
     private var retryDelay: TimeInterval = 1
+    /// Działanie w tle: aparatu nie włączymy, a PC szukamy rzadziej (bateria).
+    private var inBackground = false
+    private var cameraMissed = false
 
     // work – lista zdjęć zapamiętana między porcjami (offset/limit)
     private var fetchKey: String?
@@ -84,6 +87,21 @@ final class LinkClient: ObservableObject {
             self.running = true
             self.retryDelay = 1
             if self.socket == nil { self.connect() }
+        }
+    }
+
+    /// Wejście w działanie w tle i powrót (BackgroundKeeper).
+    func setBackground(_ value: Bool) {
+        queue.async {
+            guard value != self.inBackground else { return }
+            self.inBackground = value
+            guard !value, self.cameraMissed else { return }
+            // PC prosił w tle o kamerę. Łączymy się od nowa – jeśli nadal jej potrzebuje, poprosi jeszcze raz.
+            self.cameraMissed = false
+            guard self.running else { return }
+            self.closeSocket()
+            self.retryDelay = 1
+            self.connect()
         }
     }
 
@@ -160,7 +178,7 @@ final class LinkClient: ObservableObject {
         guard running else { return }
         ipIndex += 1 // następnym razem inny adres komputera
         let delay = retryDelay
-        retryDelay = min(retryDelay * 2, 10)
+        retryDelay = min(retryDelay * 2, inBackground ? 30 : 10)
         queue.asyncAfter(deadline: .now() + delay) {
             guard self.running, self.socket == nil else { return }
             self.connect()
@@ -242,6 +260,9 @@ final class LinkClient: ObservableObject {
                     self.fail(id, code: "failed", "Nie udało się ustawić schowka na iPhonie.", on: task)
                 }
             }
+        case "camera.open" where inBackground:
+            cameraMissed = true
+            fail(id, code: "background", "Otwórz Tandem na iPhonie – w tle iOS nie daje aparatu.", on: task)
         case "camera.open":
             DispatchQueue.main.async { self.cameraRequests += 1 }
             reply(id, [:] as [String: Any], on: task)
