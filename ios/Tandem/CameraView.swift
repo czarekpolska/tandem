@@ -335,21 +335,25 @@ private struct CameraScreen: View {
                 }
                 Spacer(minLength: 0)
                 if !model.sideways {
-                    hint(in: size)
                     if let panel = model.panel, panel != .format {
                         SliderPanel(panel: panel, model: model)
                             .padding(.horizontal, 16)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
+                // Na czas przytrzymania obiektywy znikają – w ich miejscu, tuż nad ikoną, stoi podpis.
                 LensPicker(model: model)
                     .padding(.bottom, 10)
+                    .opacity(model.hintID == nil ? 1 : 0)
+                    .animation(.easeOut(duration: 0.15), value: model.hintID == nil)
             }
+
+            hint(width: size.width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
             // Poziomo: to samo na środku podglądu, obrócone razem z telefonem.
             if model.sideways {
                 VStack(spacing: 10) {
-                    hint(in: size)
                     if let panel = model.panel {
                         if panel == .format {
                             FormatPanel(model: model)
@@ -365,46 +369,47 @@ private struct CameraScreen: View {
         }
     }
 
-    /// Podpis przycisku pod palcem. ZStack, bo przy przesuwaniu stary jeszcze znika, gdy nowy już wypływa.
-    private func hint(in size: CGSize) -> some View {
-        ZStack {
+    /// Podpis przycisku pod palcem, tuż nad jego ikoną. Poziomo jest obrócony razem z telefonem i też stoi przy ikonie.
+    /// ZStack, bo przy przesuwaniu stary jeszcze znika, gdy nowy już wypływa.
+    private func hint(width: CGFloat) -> some View {
+        ZStack(alignment: .bottom) {
             if let id = model.hintID, let index = buttonItems.firstIndex(where: { $0.id == id }) {
-                HintLabel(item: buttonItems[index])
-                    .offset(x: hintRest(index, width: size.width))
+                let item = buttonItems[index]
+                let rest = hintRest(item, index, width: width)
+                HintLabel(item: item)
+                    .rotationEffect(.degrees(model.uiAngle))
+                    .offset(rest)
                     .id(id)
-                    .transition(dropTransition(index, in: size))
+                    .transition(dropTransition(index, rest: rest))
             }
         }
+        .padding(.bottom, Self.hintGap)
         .allowsHitTesting(false)
     }
+
+    private static let hintGap: CGFloat = 4
 
     /// Środek ikony względem środka ekranu.
     private func iconX(_ index: Int) -> CGFloat {
         (CGFloat(index) - CGFloat(buttonItems.count - 1) / 2) * CameraControls.step
     }
 
-    /// Pionowo podpis stoi nad swoją ikoną (ale nie wychodzi za ekran), poziomo na środku podglądu.
-    private func hintRest(_ index: Int, width: CGFloat) -> CGFloat {
-        guard !model.sideways else { return 0 }
-        let limit = max(0, width / 2 - 130)
-        return min(max(iconX(index), -limit), limit)
+    /// Miejsce podpisu: nad środkiem ikony, odsunięty tylko tyle, żeby nie wyszedł za krawędź ekranu.
+    private func hintRest(_ item: HintItem, _ index: Int, width: CGFloat) -> CGSize {
+        let length = HintLabel.length(of: item)
+        if model.sideways {
+            // Obrócony podpis jest wysoki na całą długość tekstu – podnosimy go, żeby stał na dolnej krawędzi podglądu.
+            return CGSize(width: iconX(index), height: -(length - HintLabel.height) / 2)
+        }
+        let limit = max(0, (width - length) / 2 - 8)
+        return CGSize(width: min(max(iconX(index), -limit), limit), height: 0)
     }
 
-    /// Podpis wypływa z ikony, której dotyczy: startuje mały w jej miejscu, rośnie i dopływa na podgląd.
-    private func dropTransition(_ index: Int, in size: CGSize) -> AnyTransition {
+    /// Podpis wypływa z ikony, której dotyczy: startuje mały w jej miejscu, rośnie i staje tuż nad nią.
+    private func dropTransition(_ index: Int, rest: CGSize) -> AnyTransition {
         let scale: CGFloat = 0.15
-        let x = iconX(index)
-        let iconBelow = Self.gap + Self.buttons / 2
-        let start: CGSize
-        if model.sideways {
-            // Podpis jest na środku obróconej treści – przesunięcie liczymy w jej układzie.
-            let y = size.height / 2 + iconBelow
-            let angle = model.uiAngle * .pi / 180
-            start = CGSize(width: x * cos(angle) + y * sin(angle), height: y * cos(angle) - x * sin(angle))
-        } else {
-            // 86 = od dołu podglądu do środka podpisu (nad obiektywami)
-            start = CGSize(width: x - hintRest(index, width: size.width) * scale, height: 86 + iconBelow)
-        }
+        let down = Self.hintGap + HintLabel.height / 2 + Self.gap + Self.buttons / 2
+        let start = CGSize(width: iconX(index) - rest.width * scale, height: down - rest.height * scale)
         return .asymmetric(
             insertion: .modifier(active: DropEffect(offset: start, scale: scale, opacity: 0.2),
                                  identity: DropEffect(offset: .zero, scale: 1, opacity: 1)),
@@ -623,6 +628,19 @@ private struct DropEffect: ViewModifier {
 private struct HintLabel: View {
     let item: HintItem
 
+    static let height: CGFloat = 36
+
+    /// Długość podpisu w punktach (ten sam krój co niżej) – do ustawienia go nad ikoną bez wychodzenia za ekran.
+    static func length(of item: HintItem) -> CGFloat {
+        let font = UIFont.preferredFont(forTextStyle: .subheadline)
+        let bold = UIFont.systemFont(ofSize: font.pointSize, weight: .semibold)
+        var width = (item.title as NSString).size(withAttributes: [.font: bold]).width + 28
+        if let status = item.status {
+            width += 5 + ("· " + status as NSString).size(withAttributes: [.font: font]).width
+        }
+        return width.rounded(.up)
+    }
+
     var body: some View {
         HStack(spacing: 5) {
             Text(item.title)
@@ -637,7 +655,7 @@ private struct HintLabel: View {
         .fixedSize()
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .frame(height: Self.height)
         .glass(in: Capsule())
     }
 }

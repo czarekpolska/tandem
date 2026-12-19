@@ -10,11 +10,18 @@ enum AppSettings {
     static let autoCopyFromPC = "autoCopyFromPC"
     /// Eksperyment: połączenie z PC także po wyjściu z aplikacji (BackgroundKeeper). Domyślnie wyłączone.
     static let background = "backgroundMode"
+    /// Powiadomienia, gdy Tandem działa w tle – każde z osobnym przełącznikiem.
+    static let noteClipboard = "noteClipboard"
+    static let noteFiles = "noteFiles"
+    static let noteCamera = "noteCamera"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             autoReadPhoneClipboard: true,
             autoCopyFromPC: true,
+            noteClipboard: true,
+            noteFiles: true,
+            noteCamera: true,
         ])
     }
 }

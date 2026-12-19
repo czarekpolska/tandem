@@ -90,6 +90,11 @@ final class LinkClient: ObservableObject {
         }
     }
 
+    /// Stuknięto powiadomienie „PC prosi o kamerę”.
+    func openCamera() {
+        DispatchQueue.main.async { self.cameraRequests += 1 }
+    }
+
     /// Wejście w działanie w tle i powrót (BackgroundKeeper).
     func setBackground(_ value: Bool) {
         queue.async {
@@ -262,6 +267,7 @@ final class LinkClient: ObservableObject {
             }
         case "camera.open" where inBackground:
             cameraMissed = true
+            Task { @MainActor in BackgroundKeeper.shared.noteCamera() }
             fail(id, code: "background", "Otwórz Tandem na iPhonie – w tle iOS nie daje aparatu.", on: task)
         case "camera.open":
             DispatchQueue.main.async { self.cameraRequests += 1 }

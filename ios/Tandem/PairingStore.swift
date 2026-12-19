@@ -276,6 +276,7 @@ final class PairingStore: ObservableObject {
         guard await write(item, from: current) else { return }
         let after = UIPasteboard.general.changeCount
         if after != before { backgroundWrite = BackgroundWrite(id: item.id, before: before, after: after) }
+        BackgroundKeeper.shared.noteClipboard(item)
     }
 
     /// Schowek iPhone -> PC.

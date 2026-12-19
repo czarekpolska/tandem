@@ -14,6 +14,8 @@ final class BackgroundKeeper: ObservableObject {
 
     /// Wynik ostatniej pracy w tle: czas i bateria (do oceny eksperymentu).
     @Published private(set) var summary = UserDefaults.standard.string(forKey: Keys.summary)
+    /// Czy iOS pozwala Tandem pokazywać powiadomienia (nil = jeszcze nie wiadomo).
+    @Published private(set) var notesAllowed: Bool?
     private(set) var running = false
 
     private enum Keys {
@@ -26,6 +28,8 @@ final class BackgroundKeeper: ObservableObject {
         static let stopped = "tandem.background.stopped"
         static let file = "tandem.background.file"
         static let phone = "tandem.background.phone"
+        static let clipboard = "tandem.background.clipboard"
+        static let camera = "tandem.background.camera"
     }
 
     /// Zapis trwającej pracy w tle – przetrwa zamknięcie aplikacji przez iOS.
@@ -42,6 +46,8 @@ final class BackgroundKeeper: ObservableObject {
     private var observers: Set<AnyCancellable> = []
     private weak var store: PairingStore?
     private var knownFiles: Set<String> = []
+    private var notedClip: String?
+    private var lastCameraNote = Date.distantPast
 
     private init() {}
 
@@ -78,7 +84,7 @@ final class BackgroundKeeper: ObservableObject {
     /// Aplikacja wróciła na ekran (albo wystartowała od nowa po tym, jak iOS ją zamknął).
     func leave() {
         let center = UNUserNotificationCenter.current()
-        var notes = [NoteID.stopped, NoteID.file, NoteID.phone]
+        var notes = [NoteID.stopped, NoteID.file, NoteID.phone, NoteID.clipboard, NoteID.camera]
         if let id = UserDefaults.standard.string(forKey: Keys.runningNote) { notes.append(id) }
         center.removeDeliveredNotifications(withIdentifiers: notes)
         center.removePendingNotificationRequests(withIdentifiers: notes)
@@ -99,7 +105,14 @@ final class BackgroundKeeper: ObservableObject {
 
     /// Przy włączaniu przełącznika: zgoda na powiadomienia. Bez niej tryb działa, ale bez napisów i bez Zadzwoń / SMS.
     func askForNotes() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+            Task { @MainActor in await self.refreshNotesAllowed() }
+        }
+    }
+
+    func refreshNotesAllowed() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        notesAllowed = settings.authorizationStatus == .notDetermined ? nil : settings.authorizationStatus == .authorized
     }
 
     /// Zadzwoń / SMS z PC, gdy aplikacja jest w tle. iOS nie pozwala wtedy otworzyć Telefonu, więc prosimy o stuknięcie
@@ -193,9 +206,26 @@ final class BackgroundKeeper: ObservableObject {
         guard running else { return }
         let fresh = store.inbox.filter { !knownFiles.contains($0.id) }
         knownFiles = Set(store.inbox.map(\.id))
-        guard let file = fresh.last else { return }
+        guard !fresh.isEmpty, UserDefaults.standard.bool(forKey: AppSettings.noteFiles) else { return }
         post(NoteID.file, title: fresh.count == 1 ? "Plik z PC czeka" : "Z PC czeka \(plikow(fresh.count))",
-             body: fresh.count == 1 ? file.name : "Otwórz Tandem, aby je pobrać.")
+             body: "Stuknij, aby otworzyć Tandem i pobrać.", quiet: false)
+    }
+
+    /// Na PC skopiowano coś nowego. Zawsze po cichu i w jednym wpisie – na PC kopiuje się bardzo często.
+    func noteClipboard(_ item: ClipboardItem) {
+        guard running, notedClip != item.id, UserDefaults.standard.bool(forKey: AppSettings.noteClipboard) else { return }
+        notedClip = item.id
+        post(NoteID.clipboard, title: item.kind == "image" ? "Nowy obraz z PC" : "Nowy tekst z PC",
+             body: "Stuknij, aby mieć go w schowku.")
+    }
+
+    /// Aplikacja na PC chce obrazu z kamery, a w tle iOS nie daje aparatu. Najwyżej raz na minutę.
+    func noteCamera() {
+        guard running, UserDefaults.standard.bool(forKey: AppSettings.noteCamera),
+              Date().timeIntervalSince(lastCameraNote) > 60 else { return }
+        lastCameraNote = Date()
+        post(NoteID.camera, title: "PC prosi o kamerę", body: "Stuknij, aby włączyć obraz.", quiet: false,
+             info: [NoteRouter.cameraKey: true])
     }
 
     private func startHeartbeat() {
@@ -223,10 +253,19 @@ final class BackgroundKeeper: ObservableObject {
     // MARK: - Napisy
 
     private func postRunningNote() {
-        // Za każdym razem nowy identyfikator: usuwanie poprzedniego wpisu jest asynchroniczne i mogłoby trafić w nowy.
-        let id = "tandem.background.running." + UUID().uuidString
-        UserDefaults.standard.set(id, forKey: Keys.runningNote)
-        post(id, title: "Tandem działa w tle", body: "Dotknij, aby otworzyć.")
+        Task { @MainActor [weak self] in
+            // Chwila po wyjściu iOS potrafi jeszcze uważać aplikację za otwartą i wtedy pomija powiadomienie.
+            for _ in 0..<5 {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard let self, self.running else { return }
+                if Self.inBackground { break }
+            }
+            guard let self, self.running else { return }
+            // Za każdym razem nowy identyfikator: usuwanie poprzedniego wpisu jest asynchroniczne i mogłoby trafić w nowy.
+            let id = "tandem.background.running." + UUID().uuidString
+            UserDefaults.standard.set(id, forKey: Keys.runningNote)
+            self.post(id, title: "Tandem działa w tle", body: "Dotknij, aby otworzyć.")
+        }
     }
 
     /// Odsuwany co 5 minut. Pokaże się tylko wtedy, gdy iOS zamknął aplikację i nie ma jej kto odsunąć.
@@ -234,13 +273,19 @@ final class BackgroundKeeper: ObservableObject {
         post(NoteID.stopped, title: "Tandem nie działa już w tle", body: "Otwórz go, aby znów połączyć się z PC.", after: 12 * 60)
     }
 
-    /// Cichy wpis w Centrum powiadomień: bez dźwięku, bez banera i bez wybudzania ekranu.
-    private func post(_ id: String, title: String, body: String, after seconds: TimeInterval? = nil) {
+    /// quiet = cichy wpis w Centrum powiadomień: bez dźwięku, bez banera i bez wybudzania ekranu.
+    private func post(_ id: String, title: String, body: String, after seconds: TimeInterval? = nil, quiet: Bool = true,
+                      info: [String: Any] = [:]) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.interruptionLevel = .passive
-        content.threadIdentifier = "tandem.background"
+        content.userInfo = info
+        if quiet {
+            content.interruptionLevel = .passive
+            content.threadIdentifier = "tandem.background"
+        } else {
+            content.sound = .default
+        }
         let trigger = seconds.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
@@ -282,17 +327,32 @@ final class BackgroundKeeper: ObservableObject {
     }
 }
 
-/// Stuknięcie w powiadomienie „Zadzwoń: …” / „SMS: …” otwiera Telefon albo Wiadomości.
+/// Stuknięcie w powiadomienie: „Zadzwoń: …” / „SMS: …” otwiera Telefon albo Wiadomości, „PC prosi o kamerę” – Kamerę.
+/// Pozostałe tylko otwierają Tandem (schowek i pliki uzgadniają się wtedy same).
 final class NoteRouter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NoteRouter()
     static let urlKey = "url"
+    static let cameraKey = "camera"
+
+    /// Bez tego iOS po cichu wyrzuca powiadomienia wysłane, gdy uważa aplikację za otwartą (np. tuż po wyjściu z niej).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.list])
+    }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let raw = response.notification.request.content.userInfo[Self.urlKey] as? String
+        let info = response.notification.request.content.userInfo
+        let raw = info[Self.urlKey] as? String
+        let camera = info[Self.cameraKey] as? Bool == true
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         completionHandler()
-        guard tapped, let raw, let url = URL(string: raw), ["tel", "sms"].contains(url.scheme ?? "") else { return }
+        guard tapped else { return }
+        if camera {
+            LinkClient.shared.openCamera()
+            return
+        }
+        guard let raw, let url = URL(string: raw), ["tel", "sms"].contains(url.scheme ?? "") else { return }
         Task { @MainActor in
             // Aplikacja dopiero wraca na ekran – otwieranie innych aplikacji działa, gdy jest już aktywna.
             for _ in 0..<30 where UIApplication.shared.applicationState != .active {

@@ -9,6 +9,10 @@ struct SettingsView: View {
     @AppStorage(AppSettings.autoCopyFromPC) private var autoCopy = true
     @AppStorage(AppSettings.background) private var background = false
     @ObservedObject private var keeper = BackgroundKeeper.shared
+    @AppStorage(AppSettings.noteClipboard) private var noteClipboard = true
+    @AppStorage(AppSettings.noteFiles) private var noteFiles = true
+    @AppStorage(AppSettings.noteCamera) private var noteCamera = true
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showUnpairConfirm = false
     @ObservedObject private var computer = ComputerStore.shared
     @ObservedObject private var updates = UpdateChecker.shared
@@ -106,6 +110,8 @@ struct SettingsView: View {
                     Text("Galeria, kontakty i schowek z PC działają także po wyjściu z Tandem. Zużywa więcej baterii. Nie zamykaj aplikacji przesunięciem w górę.")
                 }
 
+                if background { notesSection }
+
                 Section {
                     PhoneAccessCard()
                         .listRowInsets(EdgeInsets())
@@ -154,7 +160,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.window.ignoresSafeArea())
             .navigationTitle("Ustawienia")
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { Task { await keeper.refreshNotesAllowed() } }
+            }
             .task {
+                await keeper.refreshNotesAllowed()
                 await computer.refresh(store.pairing)
                 await updates.check()
             }
@@ -163,6 +173,32 @@ struct SettingsView: View {
             } message: {
                 Text("Aby połączyć ponownie, zeskanujesz kod QR z komputera.")
             }
+        }
+    }
+
+    /// Powiadomienia Tandem – działają tylko razem z „Działaj w tle”.
+    private var notesSection: some View {
+        Section {
+            if keeper.notesAllowed == false {
+                Button {
+                    LinkPermissions.openSettings()
+                } label: {
+                    Label("Włącz powiadomienia w Ustawieniach iOS…", systemImage: "bell.slash")
+                }
+            }
+            Toggle(isOn: $noteClipboard) {
+                Label("Nowy tekst z PC", systemImage: "doc.on.clipboard")
+            }
+            Toggle(isOn: $noteFiles) {
+                Label("Plik z PC czeka", systemImage: "tray.and.arrow.down")
+            }
+            Toggle(isOn: $noteCamera) {
+                Label("PC prosi o kamerę", systemImage: "video")
+            }
+        } header: {
+            Text("Powiadomienia w tle")
+        } footer: {
+            Text("O nowym tekście Tandem informuje po cichu, bez dźwięku. Treści nie pokazuje.")
         }
     }
 
