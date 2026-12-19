@@ -33,10 +33,13 @@ targets:
         NSLocalNetworkUsageDescription: Tandem łączy się z Twoim komputerem w domowej sieci Wi-Fi.
         NSPhotoLibraryAddUsageDescription: Tandem zapisuje w Zdjęciach zdjęcia, filmy i Live Photo przysłane z komputera.
         NSPhotoLibraryUsageDescription: Tandem pokazuje Twoje zdjęcia i filmy w oknie Galeria na komputerze i wysyła na PC te, które wybierzesz.
+        NSBluetoothAlwaysUsageDescription: Tandem łączy się przez Bluetooth z Twoim komputerem, żeby pokazywać na nim powiadomienia iPhone'a.
         NSContactsUsageDescription: Tandem pokazuje Twoje kontakty (ze zdjęciami) w oknie Kontakty na komputerze.
         # Eksperyment „Działaj w tle” (BackgroundKeeper.swift): cisza w tle trzyma połączenie z PC.
         UIBackgroundModes:
           - audio
+          # Zgłaszanie się komputerowi przez Bluetooth (BluetoothBeacon.swift) także po wyjściu z aplikacji.
+          - bluetooth-peripheral
         # Folder "Tandem" w aplikacji Pliki (Na moim iPhonie) - tam lądują pliki z PC.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

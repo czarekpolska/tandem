@@ -9,6 +9,8 @@ struct SettingsView: View {
     @AppStorage(AppSettings.autoCopyFromPC) private var autoCopy = true
     @AppStorage(AppSettings.background) private var background = false
     @ObservedObject private var keeper = BackgroundKeeper.shared
+    @AppStorage(AppSettings.phoneNotifications) private var phoneNotifications = false
+    @ObservedObject private var beacon = BluetoothBeacon.shared
     @AppStorage(AppSettings.noteClipboard) private var noteClipboard = true
     @AppStorage(AppSettings.noteFiles) private var noteFiles = true
     @AppStorage(AppSettings.noteCamera) private var noteCamera = true
@@ -85,12 +87,7 @@ struct SettingsView: View {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Działaj w tle")
-                                Text("EKSPERYMENT")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(Theme.accentText)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(Theme.accentSoft, in: Capsule())
+                                ExperimentBadge()
                             }
                         } icon: {
                             Image(systemName: "moon.zzz")
@@ -111,6 +108,8 @@ struct SettingsView: View {
                 }
 
                 if background { notesSection }
+
+                bluetoothSection
 
                 Section {
                     PhoneAccessCard()
@@ -173,6 +172,49 @@ struct SettingsView: View {
             } message: {
                 Text("Aby połączyć ponownie, zeskanujesz kod QR z komputera.")
             }
+        }
+    }
+
+    /// Powiadomienia innych aplikacji na PC (Bluetooth). Treść wysyła sam iOS, Tandem tylko pomaga się połączyć.
+    private var bluetoothSection: some View {
+        Section {
+            Toggle(isOn: $phoneNotifications) {
+                Label {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Pokazuj na PC")
+                        ExperimentBadge()
+                    }
+                } icon: {
+                    Image(systemName: "bell.badge")
+                }
+            }
+            .onChange(of: phoneNotifications) { _ in beacon.refresh(store.pairing) }
+            if phoneNotifications {
+                switch beacon.status {
+                case .connected:
+                    Label("PC połączony przez Bluetooth", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.success)
+                case .bluetoothOff:
+                    Label("Włącz Bluetooth na iPhonie", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.warning)
+                case .denied:
+                    Button {
+                        LinkPermissions.openSettings()
+                    } label: {
+                        Label("Zezwól Tandem na Bluetooth…", systemImage: "hand.raised")
+                    }
+                case .failed:
+                    Label("Bluetooth nie wystartował", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.danger)
+                case .off, .waiting:
+                    Label("Czeka na PC…", systemImage: "antenna.radiowaves.left.and.right")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Powiadomienia iPhone'a na PC")
+        } footer: {
+            Text("Powiadomienia z innych aplikacji, np. z Messengera, przez Bluetooth.")
         }
     }
 
@@ -247,6 +289,18 @@ struct HiddenText: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { shown = false }
         }
+    }
+}
+
+/// Plakietka przy funkcjach na próbę.
+private struct ExperimentBadge: View {
+    var body: some View {
+        Text("EKSPERYMENT")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Theme.accentText)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Theme.accentSoft, in: Capsule())
     }
 }
 

@@ -47,6 +47,7 @@ final class BackgroundKeeper: ObservableObject {
     private weak var store: PairingStore?
     private var knownFiles: Set<String> = []
     private var notedClip: String?
+    private var clipboardNoteExpiry: Task<Void, Never>?
     private var lastCameraNote = Date.distantPast
 
     private init() {}
@@ -217,6 +218,13 @@ final class BackgroundKeeper: ObservableObject {
         notedClip = item.id
         post(NoteID.clipboard, title: item.kind == "image" ? "Nowy obraz z PC" : "Nowy tekst z PC",
              body: "Stuknij, aby mieć go w schowku.")
+        // Wpis sam znika po 15 minutach (nowszy tekst liczy czas od nowa).
+        clipboardNoteExpiry?.cancel()
+        clipboardNoteExpiry = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 15 * 60 * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [NoteID.clipboard])
+        }
     }
 
     /// Aplikacja na PC chce obrazu z kamery, a w tle iOS nie daje aparatu. Najwyżej raz na minutę.

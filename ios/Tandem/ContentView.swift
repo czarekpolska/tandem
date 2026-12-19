@@ -40,6 +40,7 @@ struct ContentView: View {
                 Task { await store.connect() }
                 LinkClient.shared.start(store.pairing)
                 CableMonitor.shared.start(store.pairing)
+                BluetoothBeacon.shared.refresh(store.pairing)
             } else if phase == .inactive {
                 BackgroundKeeper.shared.prepare()
             } else if phase == .background {
@@ -55,10 +56,12 @@ struct ContentView: View {
         .onChange(of: store.pairing) { pairing in
             LinkClient.shared.start(pairing)
             CableMonitor.shared.start(pairing, slow: BackgroundKeeper.shared.running)
+            BluetoothBeacon.shared.refresh(pairing)
         }
         .onAppear {
             LinkClient.shared.start(store.pairing)
             CableMonitor.shared.start(store.pairing)
+            BluetoothBeacon.shared.refresh(store.pairing)
         }
         .task { await store.connect() }
     }

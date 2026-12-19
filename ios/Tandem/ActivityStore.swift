@@ -14,6 +14,8 @@ enum AppSettings {
     static let noteClipboard = "noteClipboard"
     static let noteFiles = "noteFiles"
     static let noteCamera = "noteCamera"
+    /// Eksperyment: powiadomienia iPhone'a na PC przez Bluetooth (BluetoothBeacon). Domyślnie wyłączone.
+    static let phoneNotifications = "phoneNotifications"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
