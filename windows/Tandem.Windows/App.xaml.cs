@@ -22,6 +22,9 @@ public partial class App : Application
     public VirtualCamera Camera { get; } = new();
     public CameraLink CameraLink { get; private set; } = null!;
     public PhoneLink PhoneLink { get; } = new();
+    /// <summary>Powiadomienia innych aplikacji z iPhone'a (Bluetooth).</summary>
+    public Tandem.Bluetooth.PhoneNotifications PhoneNotifications { get; } = new();
+    private readonly Tandem.Bluetooth.PhoneToasts _phoneToasts = new();
     /// <summary>Klonowanie ekranu iPhone'a (AirPlay) – strona „Ekran” i okno „Ekran iPhone'a”.</summary>
     public Tandem.AirPlay.ScreenMirroring Screen { get; private set; } = null!;
     private ScreenWindow? _screenWindow;
@@ -118,6 +121,12 @@ public partial class App : Application
             if (Config.ScreenOpenWindow) ShowScreenWindow();
         };
         Screen.Start();
+        PhoneNotifications.StateChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPhoneNotifications());
+        PhoneNotifications.Added += n => Dispatcher.BeginInvoke(() => OnPhoneNotification(n));
+        // Też przez wątek okna, żeby „usunięto” nigdy nie wyprzedziło „pokaż”.
+        PhoneNotifications.Removed += uid => Dispatcher.BeginInvoke(() => _phoneToasts.Remove(uid));
+        _phoneToasts.ActionClicked += (uid, answer) => _ = AnswerCallAsync(uid, answer);
+        ApplyPhoneNotifications();
         _settingsWindow?.Refresh();
         _ = CheckUpdatesLoopAsync();
 
@@ -326,10 +335,53 @@ public partial class App : Application
     {
         Config.Token = Config.NewToken();
         Config.PairedDeviceName = null;
+        Config.PhoneBluetoothId = null;
         Config.Save();
+        ApplyPhoneNotifications();
         _pairWindow?.Close();
         _pairWindow = null;
         ShowPairWindow();
+    }
+
+    // --- Powiadomienia iPhone'a (Bluetooth) ---
+
+    public void ApplyPhoneNotifications()
+    {
+        if (Config.PhoneNotifications) PhoneNotifications.Start(Config.PhoneBluetoothId);
+        else PhoneNotifications.Stop();
+    }
+
+    /// <summary>Pierwsze połączenie Bluetooth. Zwraca powód niepowodzenia albo null, gdy się udało.</summary>
+    public async Task<string?> PairPhoneNotificationsAsync(Func<string, bool> confirmCode)
+    {
+        var serviceId = Tandem.Bluetooth.PhoneNotifications.ServiceId(Config.Token);
+        var (deviceId, error) = await PhoneNotifications.PairAsync(serviceId, async code => await Dispatcher.InvokeAsync(() => confirmCode(code)));
+        if (deviceId is null) return error;
+        Config.PhoneBluetoothId = deviceId;
+        Config.Save();
+        ApplyPhoneNotifications();
+        return null;
+    }
+
+    private void OnPhoneNotification(Tandem.Bluetooth.PhoneNotification n)
+    {
+        if (!Config.PhoneNotifications) return;
+        if (!Config.PhoneApps.TryGetValue(n.AppId, out var app) || app.Name != n.AppName)
+        {
+            Config.PhoneApps[n.AppId] = app = new PhoneApp { Name = n.AppName, Muted = app?.Muted ?? false };
+            Config.Save();
+            _settingsWindow?.RefreshPhoneNotifications();
+        }
+        if (!app.Muted) _phoneToasts.Show(n, Config.PhoneNotificationsContent);
+    }
+
+    private async Task AnswerCallAsync(uint uid, bool answer)
+    {
+        try { await PhoneNotifications.PerformAsync(uid, answer); }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException)
+        {
+            // Połączenie już się skończyło albo iPhone wyszedł z zasięgu.
+        }
     }
 
     // --- Zdarzenia od telefonu ---

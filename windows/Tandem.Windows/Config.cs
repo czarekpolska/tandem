@@ -12,6 +12,13 @@ public static class LiveModes
     public const string Still = "still";
 }
 
+/// <summary>Aplikacja z iPhone'a, która przysyła powiadomienia.</summary>
+public sealed class PhoneApp
+{
+    public string Name { get; set; } = "";
+    public bool Muted { get; set; }
+}
+
 /// <summary>Ustawienia zapisywane w %APPDATA%\Tandem\config.json.</summary>
 public sealed class Config
 {
@@ -37,6 +44,18 @@ public sealed class Config
 
     /// <summary>To, co przyjdzie ze schowka iPhone'a, od razu trafia do schowka Windowsa (inaczej tylko do historii).</summary>
     public bool AutoApplyPhoneClipboard { get; set; } = true;
+
+    /// <summary>Eksperyment: powiadomienia innych aplikacji z iPhone'a na PC przez Bluetooth.</summary>
+    public bool PhoneNotifications { get; set; }
+
+    /// <summary>false = samo „Nowe powiadomienie”, bez nadawcy i treści.</summary>
+    public bool PhoneNotificationsContent { get; set; } = true;
+
+    /// <summary>iPhone zapamiętany przy parowaniu Bluetooth (identyfikator Windowsa).</summary>
+    public string? PhoneBluetoothId { get; set; }
+
+    /// <summary>Aplikacje, które przysłały już powiadomienie (klucz = identyfikator w iOS) – do wyciszania na PC.</summary>
+    public Dictionary<string, PhoneApp> PhoneApps { get; set; } = [];
 
     /// <summary>Zamieniaj zdjęcia HEIC z iPhone'a na JPG.</summary>
     public bool ConvertHeic { get; set; } = true;

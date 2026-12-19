@@ -14,7 +14,7 @@ Wszystko działa tylko w sieci lokalnej – dane nie wychodzą poza Twój dom.
 
 ## Instalacja
 
-**Windows 10/11**
+**Windows 11** (kamerka „Tandem Camera” nie działa w Windows 10)
 1. Pobierz [TandemSetup.exe](https://github.com/czarekpolska/tandem/releases/download/windows/TandemSetup.exe) i uruchom. Kolejne wersje zainstalujesz z samego Tandem (Ustawienia → O programie → Aktualizuj).
 2. Przy pierwszym starcie Windows zapyta o zaporę – zaznacz tylko **sieci prywatne** i kliknij „Zezwól”.
 

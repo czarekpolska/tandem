@@ -10,6 +10,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Tandem.Theme;
+using PhoneLinkState = Tandem.Bluetooth.PhoneNotifications.LinkState;
 
 namespace Tandem;
 
@@ -133,6 +134,80 @@ public partial class SettingsWindow : Window
         }).IsChecked = true;
 
         _loading = false;
+        RefreshPhoneNotifications();
+    }
+
+    // ---------------------------------------------------------------- powiadomienia iPhone'a (Bluetooth)
+
+    public sealed record PhoneAppRow(string Id, string Name, bool Enabled);
+
+    public void RefreshPhoneNotifications()
+    {
+        bool wasLoading = _loading;
+        _loading = true;
+        PhoneNotesBox.IsChecked = _config.PhoneNotifications;
+        PhoneNotesContentBox.IsChecked = _config.PhoneNotificationsContent;
+        PhoneNotesDetails.Visibility = _config.PhoneNotifications ? Visibility.Visible : Visibility.Collapsed;
+        PhoneNotesCard.CornerRadius = _config.PhoneNotifications ? new CornerRadius(8, 8, 4, 4) : new CornerRadius(8);
+
+        var state = App.Current.PhoneNotifications.State;
+        var (tone, text, hint) = state switch
+        {
+            PhoneLinkState.Connected => (Tone.Ok, "Połączono", ""),
+            PhoneLinkState.Connecting => (Tone.Neutral, "Szukam iPhone'a w pobliżu…", ""),
+            PhoneLinkState.Pairing => (Tone.Wait, "Łączę…", "Patrz na iPhone'a – pokaże kod do potwierdzenia."),
+            PhoneLinkState.NoBluetooth => (Tone.Error, "Bluetooth nie działa", "Włącz Bluetooth w Windowsie. Jeśli jest włączony, uruchom komputer ponownie."),
+            PhoneLinkState.NeedsPairing => (Tone.Wait, "Trzeba połączyć iPhone'a",
+                "Na iPhonie otwórz Tandem → Ustawienia → Powiadomienia iPhone'a na PC → Pokazuj na PC, potem kliknij Połącz."),
+            _ => (Tone.Neutral, "Wyłączone", ""),
+        };
+        SetStatus(PhoneNotesDot, PhoneNotesStatus, tone, text);
+        PhoneNotesHint.Text = hint;
+        PhoneNotesHint.Visibility = hint.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PhoneNotesPairButton.Visibility = state == PhoneLinkState.NeedsPairing ? Visibility.Visible : Visibility.Collapsed;
+
+        var apps = _config.PhoneApps.Select(a => new PhoneAppRow(a.Key, a.Value.Name, !a.Value.Muted))
+            .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        PhoneAppsList.ItemsSource = apps;
+        PhoneAppsCard.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PhoneNotesContentCard.CornerRadius = apps.Count > 0 ? new CornerRadius(4) : new CornerRadius(4, 4, 8, 8);
+        _loading = wasLoading;
+    }
+
+    private void PhoneNotes_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.PhoneNotifications = PhoneNotesBox.IsChecked == true;
+        _config.Save();
+        App.Current.ApplyPhoneNotifications();
+        RefreshPhoneNotifications();
+    }
+
+    private void PhoneNotesContent_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.PhoneNotificationsContent = PhoneNotesContentBox.IsChecked == true;
+        _config.Save();
+    }
+
+    private void PhoneApp_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string id } box || !_config.PhoneApps.TryGetValue(id, out var app)) return;
+        app.Muted = box.IsChecked != true;
+        _config.Save();
+    }
+
+    private async void PhoneNotesPair_Click(object sender, RoutedEventArgs e)
+    {
+        var error = await App.Current.PairPhoneNotificationsAsync(code =>
+        {
+            Activate();
+            return MessageBox.Show(this, $"Czy iPhone pokazuje ten sam kod?\n\n{code}\n\nStuknij też „Paruj” na iPhonie.",
+                "Połącz iPhone'a", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        });
+        if (!IsLoaded) return;
+        if (error is null) ShowToast("iPhone połączony przez Bluetooth");
+        else MessageBox.Show(this, error, "Połącz iPhone'a", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private static (string Title, Tone Tone, string Status, string Hint) DescribeCamera(App app, bool phoneConnected)

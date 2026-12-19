@@ -684,6 +684,65 @@
                         </DockPanel>
                     </Border>
 
+                    <!-- Powiadomienia iPhone'a (Bluetooth) -->
+                    <TextBlock Text="Powiadomienia iPhone'a (eksperyment)" Style="{StaticResource SectionHeader}" />
+                    <Border x:Name="PhoneNotesCard" Style="{StaticResource GroupCard}" CornerRadius="8" Margin="0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEA8F;" />
+                            <CheckBox x:Name="PhoneNotesBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="PhoneNotes_Changed" Unchecked="PhoneNotes_Changed" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Pokazuj powiadomienia iPhone'a na komputerze" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Np. z Messengera, przez Bluetooth. iPhone musi być blisko komputera."
+                                           Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <StackPanel x:Name="PhoneNotesDetails">
+                        <Border Style="{StaticResource GroupCard}" Margin="0,2,0,0">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE702;" />
+                                <Button x:Name="PhoneNotesPairButton" DockPanel.Dock="Right" Content="Połącz" Click="PhoneNotesPair_Click" VerticalAlignment="Center" />
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Bluetooth" Style="{StaticResource RowTitle}" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                        <Ellipse x:Name="PhoneNotesDot" Style="{StaticResource StatusDot}" />
+                                        <TextBlock x:Name="PhoneNotesStatus" FontSize="12" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="PhoneNotesHint" Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="PhoneNotesContentCard" Style="{StaticResource GroupCard}" Margin="0,2,0,0">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7B3;" />
+                                <CheckBox x:Name="PhoneNotesContentBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="PhoneNotesContent_Changed" Unchecked="PhoneNotesContent_Changed" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Pokazuj nadawcę i treść" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Wyłączone – widać tylko, z której aplikacji jest powiadomienie." Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="PhoneAppsCard" Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0,2,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Aplikacje" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Lista uzupełnia się sama, gdy aplikacja przyśle pierwsze powiadomienie." Style="{StaticResource RowDesc}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <ItemsControl x:Name="PhoneAppsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,4">
+                                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" IsChecked="{Binding Enabled, Mode=OneTime}"
+                                                          Tag="{Binding Id}" Click="PhoneApp_Click" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource RowTitle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
                     <!-- Pliki i zdjęcia -->
                     <TextBlock Text="Pliki i zdjęcia" Style="{StaticResource SectionHeader}" />
                     <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
