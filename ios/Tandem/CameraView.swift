@@ -17,7 +17,11 @@ final class CameraModel: ObservableObject {
     /// Widoczny podpis przycisku (id) – też wstrzymuje wygaszanie.
     @Published var hintID: String?
     private var hintTask: Task<Void, Never>?
+    /// Przytrzymanie było już użyte – podpowiedź „Przytrzymaj ikonę…” znika na stałe.
+    static let hintUsedKey = "cameraHintUsed"
     let lenses = CameraLens.available
+    /// Tyle sekund bez dotyku, zanim ekran sam zgaśnie.
+    private static let dimAfter: TimeInterval = 7
 
     let streamer: CameraStreamer
     private var lastTouch = Date()
@@ -108,7 +112,7 @@ final class CameraModel: ObservableObject {
 
     var sideways: Bool { uiAngle != 0 }
 
-    /// Stuknięcie: pokaż podgląd na 5 s.
+    /// Stuknięcie: pokaż podgląd na 7 s (`dimAfter`).
     func touched() {
         lastTouch = Date()
         undim()
@@ -118,27 +122,28 @@ final class CameraModel: ObservableObject {
     func showHint(_ id: String) {
         touched()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) { hintID = id }
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.78)) { hintID = id }
+        UserDefaults.standard.set(true, forKey: Self.hintUsedKey)
         hintTask?.cancel()
         hintTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled, let self else { return }
             withAnimation(.easeOut(duration: 0.2)) { self.hintID = nil }
-            self.touched() // 5 s liczone od zniknięcia podpisu
+            self.touched() // czas do wygaszenia liczony od zniknięcia podpisu
         }
     }
 
     /// Coś jest otwarte (suwak, format, podpis) – nie gasimy ekranu.
     private var holdAwake: Bool { panel != nil || hintID != nil }
 
-    /// Po 5 s bez dotyku: czarny ekran i minimalna jasność (OLED – prawie zero prądu na ekran).
+    /// Po 7 s bez dotyku: czarny ekran i minimalna jasność (OLED – prawie zero prądu na ekran).
     private func dimIfIdle() {
         if holdAwake { lastTouch = Date(); return }
-        guard Date().timeIntervalSince(lastTouch) > 5 else { return }
+        guard Date().timeIntervalSince(lastTouch) > Self.dimAfter else { return }
         dim()
     }
 
-    /// Przycisk „Wygaś ekran”: od razu, bez czekania 5 s. Opóźnienie, bo to samo stuknięcie
+    /// Przycisk „Wygaś ekran”: od razu, bez czekania. Opóźnienie, bo to samo stuknięcie
     /// trafia też do `touched()` (gest na całym ekranie) – inaczej ekran od razu by się rozjaśnił.
     func dimNow() {
         hintTask?.cancel()
@@ -214,6 +219,7 @@ struct CameraView: View {
 /// w stałych kwadratach (`slot`). Dzięki temu układ nie zależy od mierzenia obróconego tekstu (do 0.9.11 uciekał poza ekran).
 private struct CameraScreen: View {
     @ObservedObject var model: CameraModel
+    @AppStorage(CameraModel.hintUsedKey) private var hintUsed = false
 
     fileprivate static let slot: CGFloat = 52
     private static let topBar: CGFloat = 58
@@ -239,6 +245,14 @@ private struct CameraScreen: View {
                 }
                 .frame(height: Self.statsBar)
                 .padding(.top, Self.gap / 2)
+                // Tylko do pierwszego przytrzymania i tylko tam, gdzie jest miejsce nad paskiem zakładek.
+                if !hintUsed, !model.sideways, spareHeight(in: proxy.size) >= 20 {
+                    Text("Przytrzymaj ikonę, aby zobaczyć opis")
+                        .font(.caption)
+                        .foregroundStyle(Theme.accentOnDark)
+                        .frame(height: 18)
+                        .transition(.opacity)
+                }
                 Spacer(minLength: 0)
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
@@ -250,8 +264,14 @@ private struct CameraScreen: View {
     /// 3:4 na całą szerokość, a na niskich ekranach tyle, ile zostaje między pasami.
     /// Pasek zakładek leży nad treścią (safeAreaInset na TabView tu nie dociera), więc jego wysokość odejmujemy sami.
     private func previewHeight(in size: CGSize) -> CGFloat {
-        let rest = Self.topBar + Self.buttons + Self.statsBar + Self.gap * 2.5 + GlassTabBar.height
-        return max(160, min(size.width * 4 / 3, size.height - rest))
+        max(160, min(size.width * 4 / 3, size.height - Self.barsHeight))
+    }
+
+    private static var barsHeight: CGFloat { topBar + buttons + statsBar + gap * 2.5 + GlassTabBar.height }
+
+    /// Wolne miejsce między statystykami a paskiem zakładek.
+    private func spareHeight(in size: CGSize) -> CGFloat {
+        size.height - Self.barsHeight - previewHeight(in: size)
     }
 
     // MARK: Pasy
@@ -409,10 +429,17 @@ struct HintItem: Identifiable {
 
 /// Okrągły przycisk: stuknięcie = działanie, przytrzymanie = podpis (nazwa i stan) na podglądzie na 2,5 s.
 /// Podczas gdy podpis jest widoczny, stuknięcie dalej działa i podpis od razu pokazuje nowy stan.
+/// Od dotknięcia przycisk rośnie, a wokół niego domyka się pierścień – widać, że warto przytrzymać.
 /// Ikona obraca się razem z telefonem; podpis rysuje `CameraScreen`.
 private struct HintButton: View {
     let item: HintItem
     @ObservedObject var model: CameraModel
+    @State private var pressing = false
+
+    private static let holdTime = 0.22
+
+    /// Palec na przycisku albo jego podpis jest właśnie pokazany.
+    private var lit: Bool { pressing || model.hintID == item.id }
 
     var body: some View {
         Image(systemName: item.icon)
@@ -420,13 +447,25 @@ private struct HintButton: View {
             .foregroundStyle(.white)
             .rotationEffect(.degrees(model.uiAngle))
             .frame(width: 46, height: 46)
-            .background(Circle().fill(item.active ? Color(hex: 0x5B54EA) : Color.clear))
+            .background(Circle().fill(item.active ? Color(hex: 0x5B54EA) : Color.white.opacity(lit ? 0.18 : 0)))
+            .overlay {
+                Circle()
+                    .trim(from: 0, to: lit ? 1 : 0)
+                    .stroke(item.active ? Color.white : Theme.accentOnDark, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .opacity(lit ? 1 : 0)
+                    .animation(lit ? .linear(duration: Self.holdTime) : .easeOut(duration: 0.2), value: lit)
+            }
+            .scaleEffect(lit ? 1.16 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: lit)
             .contentShape(Circle())
             .onTapGesture {
                 model.touched()
                 item.action()
             }
-            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 20) { model.showHint(item.id) }
+            .onLongPressGesture(minimumDuration: Self.holdTime, maximumDistance: 20) {
+                model.showHint(item.id)
+            } onPressingChanged: { pressing = $0 }
             .accessibilityElement()
             .accessibilityLabel(item.title)
             .accessibilityValue(item.detail)
