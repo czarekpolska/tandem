@@ -46,6 +46,9 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
     /// <summary>Stałe połączenie z aplikacją na iPhonie (WebSocket /api/link) – galeria, kontakty.</summary>
     public Func<System.Net.WebSockets.WebSocket, CancellationToken, Task>? LinkHandler { get; set; }
 
+    /// <summary>Ostatnie stałe połączenie iPhone'a (galeria albo kamera) przyszło kablem USB.</summary>
+    public bool PhoneOverCable { get; private set; }
+
     /// <summary>iPhone pobrał schowek PC (id wpisu). Wątek serwera.</summary>
     public event Action<string>? ClipboardFetched;
 
@@ -93,7 +96,8 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
 
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(5) });
 
-        app.MapGet("/api/ping", () => Results.Ok());
+        // iPhone szuka tak komputera w sieci swojego hotspotu; cable = połączenie po USB (od 0.9.11).
+        app.MapGet("/api/ping", (HttpContext ctx) => new { cable = NetworkInfo.IsPhoneCable(ctx.Connection.LocalIpAddress) });
 
         // --- Kamera: iPhone nadaje klatki H.264, PC odsyła start/stop ---
         app.Map("/api/camera", async (HttpContext ctx) =>
@@ -104,6 +108,7 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
                 return;
             }
             using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            PhoneOverCable = NetworkInfo.IsPhoneCable(ctx.Connection.LocalIpAddress);
             await CameraHandler(socket, ctx.RequestAborted);
         });
 
@@ -115,6 +120,7 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
                 return;
             }
             using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            PhoneOverCable = NetworkInfo.IsPhoneCable(ctx.Connection.LocalIpAddress);
             await LinkHandler(socket, ctx.RequestAborted);
         });
 

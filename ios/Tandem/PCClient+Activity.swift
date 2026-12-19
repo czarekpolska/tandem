@@ -97,7 +97,7 @@ extension PCClient {
     /// Obraz do schowka PC (PNG/JPEG/HEIC).
     @discardableResult
     static func sendClipboardImage(_ pairing: Pairing, data: Data, force: Bool) async throws -> Bool {
-        let ip = pairing.lastGoodIP ?? pairing.candidateIPs.first ?? ""
+        let ip = pairing.candidateIPs.first ?? ""
         guard let url = pairing.url(ip: ip, path: "/api/clipboard/image\(force ? "?force=1" : "")") else {
             throw PCClientError.needsRepair
         }
@@ -149,7 +149,7 @@ extension PCClient {
 
     /// GET z dłuższym limitem (obrazy), przez ostatni działający adres PC.
     static func getData(_ pairing: Pairing, path: String) async throws -> Data {
-        let ip = pairing.lastGoodIP ?? pairing.candidateIPs.first ?? ""
+        let ip = pairing.candidateIPs.first ?? ""
         guard let url = pairing.url(ip: ip, path: path) else { throw PCClientError.needsRepair }
         var request = URLRequest(url: url)
         request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)

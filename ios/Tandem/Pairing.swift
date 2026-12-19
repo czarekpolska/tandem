@@ -11,11 +11,19 @@ struct Pairing: Codable, Equatable {
     /// Adres, który ostatnio zadziałał - próbujemy go jako pierwszy.
     var lastGoodIP: String?
 
-    /// Kolejność prób: najpierw ostatnio działający adres, potem reszta.
+    /// Kolejność prób: kabel (CableMonitor), ostatnio działający adres, reszta z kodu QR,
+    /// na końcu stare adresy z hotspotu – bez kabla i tak nie odpowiedzą.
     var candidateIPs: [String] {
-        guard let last = lastGoodIP else { return ips }
-        return [last] + ips.filter { $0 != last }
+        let known = (lastGoodIP.map { [$0] } ?? []) + ips
+        let ordered = (CableMonitor.preferredIP.map { [$0] } ?? [])
+            + known.filter { !CableMonitor.isHotspotAddress($0) }
+            + known.filter { CableMonitor.isHotspotAddress($0) }
+        var seen = Set<String>()
+        return ordered.filter { seen.insert($0).inserted }
     }
+
+    /// Adres do pokazania w aplikacji: ten, od którego zaczynamy łączenie.
+    var displayAddress: String { "\(candidateIPs.first ?? "?"):\(port)" }
 
     /// tandem://pair?name=...&ips=a,b&port=...&token=...&fp=...
     init?(url: URL) {

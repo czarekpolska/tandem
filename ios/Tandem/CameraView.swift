@@ -230,8 +230,11 @@ private struct CameraOverlay: View {
         ZStack {
             VStack(spacing: 0) {
                 HStack(alignment: .top) {
-                    StatusPill(state: model.state, compact: model.sideways)
+                    // Poziomo statystyki są w kapsułce i obracają się razem z nią. Wysokość w układzie jest stała,
+                    // a dłuższa kapsułka wystaje w dół po lewej (tam jest pusto), więc nie ściska kolumny przycisków.
+                    StatusPill(state: model.state, stats: model.stats, sideways: model.sideways)
                         .deviceRotated(model.uiAngle)
+                        .frame(height: model.sideways ? 100 : nil, alignment: .top)
                     Spacer(minLength: 8)
                     FormatButton(model: model)
                         .deviceRotated(model.uiAngle)
@@ -271,7 +274,7 @@ private struct CameraOverlay: View {
                             .glass(in: Circle())
                         LensPicker(model: model)
                     }
-                    // Poziomo statystyki idą na górę (niżej) – obrócone w tym miejscu wjeżdżały na obiektywy i pasek zakładek.
+                    // Poziomo statystyki są w kapsułce statusu – obrócone w tym miejscu wjeżdżały na obiektywy i pasek zakładek.
                     if !model.sideways {
                         StatsLine(state: model.state, stats: model.stats)
                     }
@@ -279,20 +282,6 @@ private struct CameraOverlay: View {
                 // Nasz szklany pasek zakładek leży NAD obrazem (safeAreaInset na TabView nie dociera do zakładki),
                 // więc obiektywy i statystyki odsuwamy o jego wysokość – inaczej 0,5× / 1× / przód wchodzą pod pasek.
                 .padding(.bottom, 12 + (barVisibility.hidden ? 0 : GlassTabBar.height))
-            }
-
-            // Poziomo: statystyki pionowym paskiem u góry, między kapsułką statusu a formatem. Stała ramka,
-            // więc niczego nie przesuwają i nie zależą od pomiaru szerokości tekstu.
-            if model.sideways {
-                StatsLine(state: model.state, stats: model.stats)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .rotationEffect(.degrees(model.uiAngle))
-                    .frame(width: 24, height: 250)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 8)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
             }
 
             // Poziomo: suwak albo format na środku ekranu, obrócone razem z telefonem.
@@ -546,7 +535,7 @@ private struct WaitingInfo: View {
 
     private var subtitle: String {
         switch state {
-        case .connecting: return "Tandem musi działać na PC, a oba urządzenia być w tej samej sieci Wi-Fi."
+        case .connecting: return "Tandem musi działać na PC, a oba urządzenia być w tej samej sieci Wi-Fi albo połączone kablem (z Hotspotem osobistym)."
         case .waiting:
             return "Wybierz „Tandem Camera” w Zoomie, Teams, Discordzie albo aplikacji Aparat. Aparat włączy się sam, a do tego czasu nie zużywa baterii."
         case .live: return ""
@@ -557,8 +546,10 @@ private struct WaitingInfo: View {
 
 private struct StatusPill: View {
     let state: CameraStreamer.State
-    /// Poziomo tylko kropka i nazwa stanu – obrócona kapsułka nie zajmuje pół ekranu.
-    var compact = false
+    let stats: CameraStreamer.Stats
+    /// Poziomo: na żywo statystyki zamiast opisu, w innych stanach sama nazwa (opis jest na środku ekranu).
+    var sideways = false
+    @ObservedObject private var cable = CableMonitor.shared
 
     var body: some View {
         HStack(spacing: 9) {
@@ -569,7 +560,9 @@ private struct StatusPill: View {
                 Text(title)
                     .font(.caption.weight(.bold))
                     .tracking(0.5)
-                if !compact {
+                if sideways {
+                    StatsLine(state: state, stats: stats)
+                } else {
                     Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.78))
@@ -603,7 +596,7 @@ private struct StatusPill: View {
 
     private var subtitle: String {
         switch state {
-        case .live: return "PC odbiera obraz"
+        case .live: return cable.overCable ? "PC odbiera obraz po kablu" : "PC odbiera obraz"
         case .waiting: return "Aparat śpi, czeka na aplikację na PC"
         case .connecting: return "Szukam komputera…"
         case .failed: return "Ponawiam…"
@@ -611,7 +604,7 @@ private struct StatusPill: View {
     }
 }
 
-/// Drobne statystyki pod obiektywami (tylko na żywo).
+/// Drobne statystyki (tylko na żywo): pionowo pod obiektywami, poziomo w kapsułce statusu.
 private struct StatsLine: View {
     let state: CameraStreamer.State
     let stats: CameraStreamer.Stats

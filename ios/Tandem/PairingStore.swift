@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import UIKit
 
@@ -48,6 +49,28 @@ final class PairingStore: ObservableObject {
         pairing = Pairing.loadSaved()
         needsRepair = pairing == nil && Pairing.hasLegacySaved
         ActivityStore.shared.store = self
+        // Kabel podłączony / odłączony: krótki komunikat i sprawdzenie połączenia nową drogą.
+        cableWatch = CableMonitor.shared.$overCable.removeDuplicates().dropFirst().sink { [weak self] cable in
+            Task { @MainActor in self?.cableChanged(cable) }
+        }
+        routeWatch = NotificationCenter.default.publisher(for: CableMonitor.routeChanged).sink { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isConnected || CableMonitor.preferredIP == nil else { return }
+                await self.connect()
+            }
+        }
+    }
+
+    private var cableWatch: AnyCancellable?
+    private var routeWatch: AnyCancellable?
+
+    private func cableChanged(_ cable: Bool) {
+        guard pairing != nil else { return }
+        if cable {
+            show("cable.connector", "Połączono kablem")
+        } else {
+            show("wifi", "Kabel odłączony – wracam na Wi-Fi")
+        }
     }
 
     var isConnected: Bool {
@@ -184,7 +207,8 @@ final class PairingStore: ObservableObject {
     // MARK: - Pomocnicze
 
     func remember(ip: String, pcName: String? = nil) {
-        pairing?.lastGoodIP = ip
+        // Adresu z kabla nie zapisujemy jako „ostatni dobry” – pilnuje go CableMonitor, a po odłączeniu od razu próbujemy Wi-Fi.
+        if !CableMonitor.isHotspotAddress(ip) { pairing?.lastGoodIP = ip }
         if let pcName { pairing?.pcName = pcName }
         pairing?.save()
     }

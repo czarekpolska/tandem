@@ -37,7 +37,7 @@ struct SettingsView: View {
                     HStack {
                         Label("Adres", systemImage: "wifi")
                         Spacer()
-                        HiddenText(text: Self.address(of: pairing))
+                        HiddenText(text: (store.pairing ?? pairing).displayAddress)
                     }
                     if let info = computer.info {
                         InfoRow(icon: "app.badge", title: "Tandem na PC", value: info.version)
@@ -99,8 +99,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    UpdatesSection(updates: updates, pcVersion: computer.info?.version,
-                                   pcKnownUpdate: computer.info?.updateAvailable)
+                    UpdatesSection(updates: updates, computer: computer)
                 } header: {
                     Text("Aktualizacje")
                 } footer: {
@@ -132,12 +131,6 @@ struct SettingsView: View {
                 Text("Aby połączyć ponownie, zeskanujesz kod QR z komputera.")
             }
         }
-    }
-
-    /// Adres, pod którym iPhone łączy się z PC (ostatnio działający albo pierwszy z kodu QR).
-    private static func address(of pairing: Pairing) -> String {
-        let ip = pairing.lastGoodIP ?? pairing.ips.first ?? "?"
-        return "\(ip):\(pairing.port)"
     }
 
     private static var version: String {
@@ -210,9 +203,19 @@ private struct LockPCRow: View {
 /// Wiersze „Aktualizacje”: wersja na iPhonie i na PC, z informacją, co zrobić, gdy jest nowsza.
 private struct UpdatesSection: View {
     @ObservedObject var updates: UpdateChecker
-    let pcVersion: String?
-    let pcKnownUpdate: String?
+    @ObservedObject var computer: ComputerStore
+    @EnvironmentObject private var store: PairingStore
     @State private var result: CheckResult?
+    @State private var busy = false
+
+    /// Nowsza wersja dla PC niż ta, która na nim teraz działa.
+    private var pcUpdate: String? {
+        guard let info = computer.info else { return nil }
+        if let latest = updates.pcUpdate(installed: info.version) { return latest.version }
+        guard let known = info.updateAvailable,
+              UpdateChecker.compare(known, info.version) == .orderedDescending else { return nil }
+        return known
+    }
 
     enum CheckResult {
         case upToDate, found, failed
@@ -252,7 +255,7 @@ private struct UpdatesSection: View {
             InfoRow(icon: "iphone", title: "Tandem na iPhonie", value: UpdateChecker.currentVersion)
         }
 
-        if let pc = updates.pcUpdate(installed: pcVersion)?.version ?? pcKnownUpdate {
+        if let pc = pcUpdate {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Jest Tandem \(pc) na PC", systemImage: "arrow.down.circle.fill")
                     .font(.subheadline.weight(.semibold))
@@ -265,21 +268,25 @@ private struct UpdatesSection: View {
 
         Button {
             Task {
+                busy = true
+                defer { busy = false }
+                // Najpierw komputer: mógł się właśnie zaktualizować, a my pamiętamy starą wersję.
+                await computer.refresh(store.pairing)
                 await updates.check(force: true)
                 result = updates.failed ? .failed
-                    : (updates.phoneUpdate == nil && updates.pcUpdate(installed: pcVersion) == nil ? .upToDate : .found)
+                    : (updates.phoneUpdate == nil && pcUpdate == nil ? .upToDate : .found)
                 UINotificationFeedbackGenerator().notificationOccurred(result == .failed ? .error : .success)
             }
         } label: {
             HStack {
                 Label("Sprawdź aktualizacje", systemImage: "arrow.triangle.2.circlepath")
                 Spacer()
-                if updates.checking { ProgressView() }
+                if busy { ProgressView() }
             }
         }
-        .disabled(updates.checking)
+        .disabled(busy)
 
-        if let result, !updates.checking {
+        if let result, !busy {
             Label(result.text, systemImage: result.icon)
                 .font(.subheadline)
                 .foregroundStyle(result == .failed ? Theme.danger : Theme.success)

@@ -49,9 +49,25 @@ final class LinkClient: ObservableObject {
     private var fetchResult: PHFetchResult<PHAsset>?
     private let imageManager = PHCachingImageManager()
 
-    private init() {}
+    private init() {
+        NotificationCenter.default.addObserver(forName: CableMonitor.routeChanged, object: nil, queue: nil) { [weak self] _ in
+            self?.routeChanged()
+        }
+    }
 
     // MARK: - Połączenie
+
+    /// Kabel podłączony albo odłączony: łączymy się od nowa najlepszą drogą (chyba że już nią idziemy).
+    private func routeChanged() {
+        queue.async {
+            guard self.running, let best = self.pairing?.candidateIPs.first else { return }
+            if self.isConnected && self.socketIP == best { return }
+            self.closeSocket()
+            self.ipIndex = 0
+            self.retryDelay = 1
+            self.connect()
+        }
+    }
 
     /// Aplikacja na pierwszym planie i sparowana: łącz się (i wracaj po zerwaniu).
     func start(_ pairing: Pairing?) {

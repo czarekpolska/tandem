@@ -37,14 +37,20 @@ struct ContentView: View {
             if phase == .active {
                 Task { await store.connect() }
                 LinkClient.shared.start(store.pairing)
+                CableMonitor.shared.start(store.pairing)
             } else if phase == .background {
                 LinkClient.shared.stop()
+                CableMonitor.shared.stop()
             }
         }
         .onChange(of: store.pairing) { pairing in
             LinkClient.shared.start(pairing)
+            CableMonitor.shared.start(pairing)
         }
-        .onAppear { LinkClient.shared.start(store.pairing) }
+        .onAppear {
+            LinkClient.shared.start(store.pairing)
+            CableMonitor.shared.start(store.pairing)
+        }
         .task { await store.connect() }
     }
 }
@@ -177,6 +183,7 @@ struct TandemMark: View {
 
 struct StatusLine: View {
     let status: PairingStore.Status
+    @ObservedObject private var cable = CableMonitor.shared
 
     var body: some View {
         switch status {
@@ -188,7 +195,7 @@ struct StatusLine: View {
                 Text("Łączenie…").font(.subheadline).foregroundStyle(.secondary)
             }
         case .connected:
-            dot(Theme.success, "Połączono")
+            dot(Theme.success, cable.overCable ? "Połączono kablem" : "Połączono")
         case .failed(let message):
             Text(message)
                 .font(.footnote)
@@ -299,7 +306,7 @@ struct BackTapGuideView: View {
             } header: {
                 Text("3. Pierwsze użycie")
             } footer: {
-                Text("Tandem na PC musi być włączony, a oba urządzenia w tej samej sieci Wi-Fi.")
+                Text("Tandem na PC musi być włączony, a oba urządzenia w tej samej sieci Wi-Fi. Bez Wi-Fi: podłącz iPhone'a kablem i włącz Hotspot osobisty.")
             }
         }
         .navigationTitle("Stuknięcie w tył")

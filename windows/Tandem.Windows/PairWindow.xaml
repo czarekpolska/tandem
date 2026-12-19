@@ -30,7 +30,7 @@
         <StackPanel Margin="32,16,32,32">
             <TextBlock Text="Sparuj iPhone'a" Style="{StaticResource Title}" />
             <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,24"
-                       Text="Otwórz Tandem na iPhonie i zeskanuj ten kod. Telefon i komputer muszą być w tej samej sieci Wi-Fi." />
+                       Text="Otwórz Tandem na iPhonie i zeskanuj ten kod. Telefon i komputer muszą być w tej samej sieci Wi-Fi albo połączone kablem (z włączonym Hotspotem osobistym)." />
             <!-- Kod QR zawsze na białym tle – w ciemnym motywie też, żeby aparat go łatwo czytał. -->
             <Border Background="White" CornerRadius="8" Padding="16" HorizontalAlignment="Center"
                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">

@@ -85,7 +85,7 @@ public partial class SettingsWindow : Window
         {
             DeviceName.Text = name;
             SetStatus(PhoneDot, PhoneStatus, connected ? Tone.Ok : Tone.Neutral,
-                connected ? "Połączony" : "Sparowany · czeka na iPhone'a");
+                connected ? (app.PhoneOverCable ? "Połączony kablem" : "Połączony") : "Sparowany · czeka na iPhone'a");
         }
         else
         {

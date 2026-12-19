@@ -19,6 +19,14 @@ struct MainTabs: View {
         tabs
             // PC potrzebuje obrazu (Zoom/Teams albo podgląd w oknie Tandem) – sami przechodzimy do Kamery.
             .onChange(of: link.cameraRequests) { _ in tab = .camera }
+            // PC wrócił (np. po aktualizacji Tandem): świeża wersja i stan w Ustawieniach, bez restartu aplikacji.
+            .onChange(of: link.connected) { connected in
+                guard connected else { return }
+                Task {
+                    if !store.isConnected { await store.connect() }
+                    await ComputerStore.shared.refresh(store.pairing)
+                }
+            }
             // Na PC zmieniła się historia (ktoś coś skopiował, przyszedł plik) – odświeżamy na bieżąco.
             .onChange(of: link.historyEvents) { _ in
                 Task {
@@ -69,6 +77,7 @@ struct MainTabs: View {
 /// Kropka + nazwa komputera (w prawym górnym rogu zakładek).
 struct ConnectionPill: View {
     @EnvironmentObject private var store: PairingStore
+    @ObservedObject private var cable = CableMonitor.shared
     @State private var showComputer = false
 
     var body: some View {
@@ -76,6 +85,9 @@ struct ConnectionPill: View {
             Circle()
                 .fill(color)
                 .frame(width: 8, height: 8)
+            if store.isConnected && cable.overCable {
+                Image(systemName: "cable.connector").font(.caption2.weight(.semibold))
+            }
             Text(store.pairing?.pcName ?? "Komputer")
                 .font(.footnote.weight(.semibold))
                 .lineLimit(1)
@@ -103,7 +115,7 @@ struct ConnectionPill: View {
 
     private var label: String {
         switch store.status {
-        case .connected: return "Połączono z komputerem"
+        case .connected: return cable.overCable ? "Połączono z komputerem kablem" : "Połączono z komputerem"
         case .connecting: return "Łączenie"
         case .failed: return "Brak połączenia – stuknij, aby spróbować ponownie"
         case .idle: return "Nie połączono"

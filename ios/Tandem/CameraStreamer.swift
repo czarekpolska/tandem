@@ -86,6 +86,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var connected = false
     private var stopped = true
     private var ipIndex = 0
+    private var socketIP: String?
     private var inFlight = 0
     private var awaitingKeyframe = true
     private var sentFrames = 0
@@ -116,6 +117,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         snapInfo.lenses = lensPayloads // okno PC zna obiektywy, zanim aparat się włączy
         NotificationCenter.default.addObserver(self, selector: #selector(thermalChanged),
                                                name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(routeChanged),
+                                               name: CableMonitor.routeChanged, object: nil)
     }
 
     deinit {
@@ -172,6 +175,18 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     // MARK: - Połączenie z PC
 
+    /// Kabel podłączony albo odłączony: przełączamy obraz na najlepszą drogę (aparat działa dalej, PC przyśle „start”).
+    @objc private func routeChanged() {
+        netQueue.async {
+            guard !self.stopped, let best = self.pairing.candidateIPs.first else { return }
+            if self.connected && self.socketIP == best { return }
+            self.socket?.cancel(with: .goingAway, reason: nil)
+            self.socket = nil
+            self.ipIndex = 0
+            self.connect()
+        }
+    }
+
     private func connect() {
         guard !stopped else { return }
         let ips = pairing.candidateIPs
@@ -186,6 +201,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         let task = urlSession.webSocketTask(with: request)
         task.maximumMessageSize = 1 << 20
         socket = task
+        socketIP = ips[ipIndex % ips.count]
         connected = false
         inFlight = 0
         awaitingKeyframe = true
@@ -225,7 +241,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             ipIndex = 0
             state = .failed("Nie widzę komputera. Czy Tandem działa na PC?")
         }
-        netQueue.asyncAfter(deadline: .now() + (triedAll ? 3 : 0.3)) { self.connect() }
+        netQueue.asyncAfter(deadline: .now() + (triedAll ? 3 : 0.3)) {
+            guard self.socket == nil else { return } // w międzyczasie połączył się już po kablu
+            self.connect()
+        }
     }
 
     private func handleCommand(_ text: String) {

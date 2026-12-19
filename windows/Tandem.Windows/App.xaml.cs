@@ -13,6 +13,9 @@ public partial class App : Application
     private Forms.NotifyIcon? _tray;
     private Action? _balloonClick;
     private Server? _server;
+
+    /// <summary>iPhone łączy się po kablu USB (hotspot), a nie przez Wi-Fi.</summary>
+    public bool PhoneOverCable => _server?.PhoneOverCable == true;
     private ClipboardService? _clipboard;
     private PairWindow? _pairWindow;
     private SettingsWindow? _settingsWindow;

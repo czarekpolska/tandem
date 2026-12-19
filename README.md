@@ -1,6 +1,6 @@
 # Tandem
 
-Tandem łączy iPhone'a z komputerem z Windowsem w domowej sieci Wi-Fi – bez kabla, bez chmury i bez konta.
+Tandem łączy iPhone'a z komputerem z Windowsem w domowej sieci Wi-Fi – bez chmury i bez konta. Kabel nie jest potrzebny, ale gdy podłączysz iPhone'a przez USB i włączysz Hotspot osobisty, Tandem sam przejdzie na kabel.
 
 - **Schowek** – to, co skopiujesz na iPhonie, możesz wkleić na PC (i odwrotnie); wspólna historia schowka.
 - **Pliki i zdjęcia** – wysyłanie w obie strony; Live Photo jako Motion Photo albo zdjęcie + film; HEIC → JPG.

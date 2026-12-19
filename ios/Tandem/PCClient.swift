@@ -12,7 +12,7 @@ enum PCClientError: LocalizedError {
         case .notPaired:
             return "Najpierw sparuj Tandem z komputerem."
         case .unreachable:
-            return "Nie widzę komputera. Sprawdź, czy Tandem działa na PC i czy oba urządzenia są w tej samej sieci Wi-Fi."
+            return "Nie widzę komputera. Sprawdź, czy Tandem działa na PC i czy oba urządzenia są w tej samej sieci Wi-Fi (albo iPhone jest podłączony kablem z włączonym Hotspotem osobistym)."
         case .unauthorized:
             return "Komputer odrzucił klucz. Zeskanuj kod QR jeszcze raz."
         case .needsRepair:

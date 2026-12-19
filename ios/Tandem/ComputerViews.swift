@@ -88,7 +88,7 @@ struct ComputerSheet: View {
                         HStack {
                             Label("Adres", systemImage: "wifi")
                             Spacer()
-                            HiddenText(text: "\(pairing.lastGoodIP ?? pairing.ips.first ?? "?"):\(pairing.port)")
+                            HiddenText(text: pairing.displayAddress)
                         }
                     }
                     if let info = computer.info {
