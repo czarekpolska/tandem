@@ -404,8 +404,12 @@ public partial class ContactsPage : UserControl
         }
         try
         {
-            await link.RequestAsync(cmd, new JsonObject { ["number"] = number }, TimeSpan.FromSeconds(10));
-            Owner?.ShowToast(cmd == "phone.call" ? "Potwierdź połączenie na iPhonie" : "Wiadomości otwarte na iPhonie");
+            var name = (ContactsList.SelectedItem as ContactRow)?.DisplayName;
+            var reply = await link.RequestAsync(cmd, new JsonObject { ["number"] = number, ["name"] = name }, TimeSpan.FromSeconds(10));
+            // Tandem na iPhonie działa w tle: iOS każe najpierw stuknąć powiadomienie.
+            bool notified = reply.ValueKind == JsonValueKind.Object
+                && reply.TryGetProperty("notified", out var flag) && flag.ValueKind == JsonValueKind.True;
+            Owner?.ShowToast(notified ? "Stuknij powiadomienie na iPhonie" : cmd == "phone.call" ? "Potwierdź połączenie na iPhonie" : "Wiadomości otwarte na iPhonie");
         }
         catch (PhoneLinkException ex)
         {

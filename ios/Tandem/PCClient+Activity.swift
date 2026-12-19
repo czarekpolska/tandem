@@ -79,6 +79,8 @@ extension PCClient {
     private struct ClipboardPush: Encodable {
         let text: String
         let force: Bool
+        /// PC też ma coś nowego: tylko do historii, bez nadpisywania jego schowka (od 0.9.15).
+        let historyOnly: Bool
     }
 
     struct ApplyResult: Decodable { let applied: Bool? }
@@ -86,8 +88,8 @@ extension PCClient {
     /// Tekst do schowka PC. force = „Wklej na PC” (niezależnie od ustawienia na komputerze).
     /// Zwraca adres, który zadziałał, i czy PC wstawił tekst do swojego schowka.
     @discardableResult
-    static func sendClipboard(_ pairing: Pairing, text: String, force: Bool) async throws -> (ip: String, applied: Bool) {
-        let body = try JSONEncoder().encode(ClipboardPush(text: text, force: force))
+    static func sendClipboard(_ pairing: Pairing, text: String, force: Bool, historyOnly: Bool = false) async throws -> (ip: String, applied: Bool) {
+        let body = try JSONEncoder().encode(ClipboardPush(text: text, force: force, historyOnly: historyOnly))
         let r = try await request(pairing, method: "POST", path: "/api/clipboard", body: body)
         guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
         let applied = (try? JSONDecoder().decode(ApplyResult.self, from: r.data))?.applied ?? true
@@ -96,9 +98,10 @@ extension PCClient {
 
     /// Obraz do schowka PC (PNG/JPEG/HEIC).
     @discardableResult
-    static func sendClipboardImage(_ pairing: Pairing, data: Data, force: Bool) async throws -> Bool {
+    static func sendClipboardImage(_ pairing: Pairing, data: Data, force: Bool, historyOnly: Bool = false) async throws -> Bool {
         let ip = pairing.candidateIPs.first ?? ""
-        guard let url = pairing.url(ip: ip, path: "/api/clipboard/image\(force ? "?force=1" : "")") else {
+        let query = force ? "?force=1" : historyOnly ? "?history=1" : ""
+        guard let url = pairing.url(ip: ip, path: "/api/clipboard/image" + query) else {
             throw PCClientError.needsRepair
         }
         var request = URLRequest(url: url)

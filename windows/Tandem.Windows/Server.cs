@@ -12,8 +12,11 @@ namespace Tandem;
 
 public record HelloRequest(string DeviceName);
 public record HelloResponse(string PcName, string Version);
-/// <summary>Tekst z telefonu. Force = „wklej na PC” (zawsze do schowka Windowsa, niezależnie od ustawienia).</summary>
-public record ClipboardPush(string Text, bool? Force);
+/// <summary>
+/// Tekst z telefonu. Force = „wklej na PC” (zawsze do schowka Windowsa, niezależnie od ustawienia).
+/// HistoryOnly = na PC też jest coś nowego, więc tylko do historii – bez nadpisywania schowka.
+/// </summary>
+public record ClipboardPush(string Text, bool? Force, bool? HistoryOnly = null);
 public record LocalSendRequest(List<string> Paths);
 
 /// <summary>Serwer HTTPS w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
@@ -166,7 +169,7 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         app.MapPost("/api/clipboard", async (ClipboardPush push) =>
         {
             if (string.IsNullOrEmpty(push.Text)) return Results.BadRequest();
-            bool apply = push.Force == true || config.AutoApplyPhoneClipboard;
+            bool apply = push.Force == true || (config.AutoApplyPhoneClipboard && push.HistoryOnly != true);
             await ui.InvokeAsync(() => clipboard.SetFromPhone(push.Text, apply));
             return Results.Ok(new { applied = apply });
         });
@@ -177,7 +180,8 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             using var ms = new MemoryStream();
             await ctx.Request.Body.CopyToAsync(ms, ctx.RequestAborted);
             if (ms.Length == 0 || ms.Length > 50L * 1024 * 1024) return Results.BadRequest();
-            bool apply = ctx.Request.Query["force"] == "1" || config.AutoApplyPhoneClipboard;
+            bool apply = ctx.Request.Query["force"] == "1"
+                || (config.AutoApplyPhoneClipboard && ctx.Request.Query["history"] != "1");
             bool ok = await ui.InvokeAsync(() => clipboard.SetImageFromPhone(ms.ToArray(), apply));
             return ok ? Results.Ok(new { applied = apply }) : Results.BadRequest();
         });

@@ -75,36 +75,50 @@ final class ActivityStore: ObservableObject {
     /// Zmiana w schowku iPhone'a od ostatniego razu: wysyłamy ją do historii (PC wkleja wg swojego ustawienia).
     /// changeCount nie wywołuje pytania o zgodę – pytanie (albo nic, gdy w Ustawieniach jest „Zezwalaj”) pojawia się
     /// dopiero przy odczycie, czyli tylko wtedy, gdy naprawdę jest coś nowego.
-    func captureOnActivate() async {
-        guard UserDefaults.standard.bool(forKey: AppSettings.autoReadPhoneClipboard), let pairing else { return }
+    ///
+    /// historyOnly: na PC też jest coś nowego – dopisujemy tylko do historii. pcText: ten nowy tekst z PC.
+    /// Zwraca false, gdy na iPhonie jest dokładnie to samo co na PC (nie ma o czym mówić).
+    @discardableResult
+    func captureOnActivate(historyOnly: Bool = false, pcText: String? = nil) async -> Bool {
+        guard hasNewPhoneClipboard, let pairing else { return true }
         let pasteboard = UIPasteboard.general
-        let count = pasteboard.changeCount
-        guard count != UserDefaults.standard.integer(forKey: changeCountKey) else { return }
-        UserDefaults.standard.set(count, forKey: changeCountKey)
+        UserDefaults.standard.set(pasteboard.changeCount, forKey: changeCountKey)
 
         if pasteboard.hasStrings {
-            guard let text = pasteboard.string, !text.isEmpty else { return }
-            if clips.first(where: { !$0.isImage })?.text == text { return } // już jest na górze historii
+            guard let text = pasteboard.string, !text.isEmpty else { return true }
+            if text == pcText { return false }
+            if clips.first(where: { !$0.isImage })?.text == text { return true } // już jest na górze historii
             do {
-                let (ip, applied) = try await PCClient.sendClipboard(pairing, text: text, force: false)
+                let (ip, applied) = try await PCClient.sendClipboard(pairing, text: text, force: false, historyOnly: historyOnly)
                 store?.remember(ip: ip)
-                store?.show(applied ? "arrow.up.doc.on.clipboard" : "clock.arrow.circlepath",
-                            applied ? "Schowek iPhone'a jest już na PC" : "Schowek iPhone'a dodany do historii")
+                if !historyOnly {
+                    store?.show(applied ? "arrow.up.doc.on.clipboard" : "clock.arrow.circlepath",
+                                applied ? "Schowek iPhone'a jest już na PC" : "Schowek iPhone'a dodany do historii")
+                }
             } catch {
-                return
-            }
-        } else if pasteboard.hasImages {
-            guard let image = pasteboard.image, let data = Self.encode(image) else { return }
-            do {
-                let applied = try await PCClient.sendClipboardImage(pairing, data: data, force: false)
-                store?.show("photo.on.rectangle", applied ? "Obraz ze schowka jest już na PC" : "Obraz ze schowka dodany do historii")
-            } catch {
-                return
+                return true
             }
         } else {
-            return
+            guard let image = pasteboard.image, let data = Self.encode(image) else { return true }
+            do {
+                let applied = try await PCClient.sendClipboardImage(pairing, data: data, force: false, historyOnly: historyOnly)
+                if !historyOnly {
+                    store?.show("photo.on.rectangle", applied ? "Obraz ze schowka jest już na PC" : "Obraz ze schowka dodany do historii")
+                }
+            } catch {
+                return true
+            }
         }
         await refresh()
+        return true
+    }
+
+    /// Na iPhonie skopiowano tekst albo obraz, którego Tandem jeszcze nie wysłał (samo sprawdzenie, bez czytania treści).
+    var hasNewPhoneClipboard: Bool {
+        let pasteboard = UIPasteboard.general
+        return UserDefaults.standard.bool(forKey: AppSettings.autoReadPhoneClipboard)
+            && pasteboard.changeCount != UserDefaults.standard.integer(forKey: changeCountKey)
+            && (pasteboard.hasStrings || pasteboard.hasImages)
     }
 
     /// „Wklej na PC” z przycisku (PasteButton – bez pytania o zgodę).

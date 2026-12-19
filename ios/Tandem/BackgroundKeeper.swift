@@ -19,12 +19,13 @@ final class BackgroundKeeper: ObservableObject {
     private enum Keys {
         static let summary = "backgroundSummary"
         static let session = "backgroundSession"
+        static let runningNote = "backgroundRunningNote"
     }
 
     private enum NoteID {
-        static let running = "tandem.background.running"
         static let stopped = "tandem.background.stopped"
         static let file = "tandem.background.file"
+        static let phone = "tandem.background.phone"
     }
 
     /// Zapis trwającej pracy w tle – przetrwa zamknięcie aplikacji przez iOS.
@@ -44,11 +45,21 @@ final class BackgroundKeeper: ObservableObject {
 
     private init() {}
 
+    static var inBackground: Bool { UIApplication.shared.applicationState == .background }
+
+    private static var enabled: Bool { UserDefaults.standard.bool(forKey: AppSettings.background) }
+
     // MARK: - Wejście i wyjście
+
+    /// Aplikacja zaraz zejdzie z ekranu: ciszę włączamy już teraz, bo w tle iOS potrafi odmówić startu dźwięku.
+    func prepare() {
+        guard Self.enabled, !running, !Self.inBackground else { return }
+        _ = play()
+    }
 
     /// Aplikacja schodzi w tło. false = wyłączone albo się nie udało – połączenia trzeba zamknąć jak zwykle.
     func enter(_ store: PairingStore) -> Bool {
-        guard UserDefaults.standard.bool(forKey: AppSettings.background), store.pairing != nil else { return false }
+        guard Self.enabled, store.pairing != nil else { return false }
         if running { return true }
         guard play() else { return false }
         running = true
@@ -67,7 +78,8 @@ final class BackgroundKeeper: ObservableObject {
     /// Aplikacja wróciła na ekran (albo wystartowała od nowa po tym, jak iOS ją zamknął).
     func leave() {
         let center = UNUserNotificationCenter.current()
-        let notes = [NoteID.running, NoteID.stopped, NoteID.file]
+        var notes = [NoteID.stopped, NoteID.file, NoteID.phone]
+        if let id = UserDefaults.standard.string(forKey: Keys.runningNote) { notes.append(id) }
         center.removeDeliveredNotifications(withIdentifiers: notes)
         center.removePendingNotificationRequests(withIdentifiers: notes)
         if running {
@@ -75,21 +87,43 @@ final class BackgroundKeeper: ObservableObject {
             heartbeat?.cancel()
             heartbeat = nil
             observers.removeAll()
-            player?.stop()
-            player = nil
+        }
+        if let player {
+            player.stop()
+            self.player = nil
             try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         }
         finishSession()
+        if Self.enabled { askForNotes() } // 0.9.14 pytało bez dźwięku; przy udzielonej zgodzie iOS nie pyta drugi raz
     }
 
-    /// Przy włączaniu przełącznika: zgoda na cichy napis „Tandem działa w tle”. Bez zgody tryb też działa.
+    /// Przy włączaniu przełącznika: zgoda na powiadomienia. Bez niej tryb działa, ale bez napisów i bez Zadzwoń / SMS.
     func askForNotes() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    /// Zadzwoń / SMS z PC, gdy aplikacja jest w tle. iOS nie pozwala wtedy otworzyć Telefonu, więc prosimy o stuknięcie
+    /// w powiadomienie (dalej NoteRouter). false = użytkownik nie zgodził się na powiadomienia.
+    static func askToOpen(_ url: URL, title: String) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized, settings.alertSetting == .enabled else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = "Stuknij, aby przejść dalej."
+        content.sound = .default
+        content.userInfo = [NoteRouter.urlKey: url.absoluteString]
+        do {
+            try await center.add(UNNotificationRequest(identifier: NoteID.phone, content: content, trigger: nil))
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Czy zapis do schowka się przyjął – w tle iOS może go po cichu odrzucić.
     static func clipboardAccepted(since changeCount: Int) -> Bool {
-        UIApplication.shared.applicationState != .background || UIPasteboard.general.changeCount != changeCount
+        !inBackground || UIPasteboard.general.changeCount != changeCount
     }
 
     // MARK: - Cisza
@@ -189,7 +223,10 @@ final class BackgroundKeeper: ObservableObject {
     // MARK: - Napisy
 
     private func postRunningNote() {
-        post(NoteID.running, title: "Tandem działa w tle", body: "Dotknij, aby otworzyć.")
+        // Za każdym razem nowy identyfikator: usuwanie poprzedniego wpisu jest asynchroniczne i mogłoby trafić w nowy.
+        let id = "tandem.background.running." + UUID().uuidString
+        UserDefaults.standard.set(id, forKey: Keys.runningNote)
+        post(id, title: "Tandem działa w tle", body: "Dotknij, aby otworzyć.")
     }
 
     /// Odsuwany co 5 minut. Pokaże się tylko wtedy, gdy iOS zamknął aplikację i nie ma jej kto odsunąć.
@@ -242,5 +279,26 @@ final class BackgroundKeeper: ObservableObject {
         text += "."
         summary = text
         UserDefaults.standard.set(text, forKey: Keys.summary)
+    }
+}
+
+/// Stuknięcie w powiadomienie „Zadzwoń: …” / „SMS: …” otwiera Telefon albo Wiadomości.
+final class NoteRouter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NoteRouter()
+    static let urlKey = "url"
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let raw = response.notification.request.content.userInfo[Self.urlKey] as? String
+        let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+        completionHandler()
+        guard tapped, let raw, let url = URL(string: raw), ["tel", "sms"].contains(url.scheme ?? "") else { return }
+        Task { @MainActor in
+            // Aplikacja dopiero wraca na ekran – otwieranie innych aplikacji działa, gdy jest już aktywna.
+            for _ in 0..<30 where UIApplication.shared.applicationState != .active {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct TandemApp: App {
@@ -6,6 +7,8 @@ struct TandemApp: App {
 
     init() {
         AppSettings.registerDefaults()
+        // Musi być ustawione przed końcem startu – inaczej stuknięcie w powiadomienie przy zamkniętej aplikacji przepadnie.
+        UNUserNotificationCenter.current().delegate = NoteRouter.shared
     }
 
     var body: some Scene {

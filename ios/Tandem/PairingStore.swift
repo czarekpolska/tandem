@@ -17,6 +17,8 @@ final class PairingStore: ObservableObject {
         let icon: String
         let text: String
         var isError = false
+        /// Przycisk „Kopiuj” – bierze najnowszą rzecz ze schowka PC.
+        var offersPCClipboard = false
     }
 
     @Published private(set) var pairing: Pairing?
@@ -41,6 +43,29 @@ final class PairingStore: ObservableObject {
     }
 
     private let lastAppliedKey = "lastAppliedClipboardID"
+    private let backgroundWriteKey = "backgroundClipboardWrite"
+    private var clipboardSyncing = false
+
+    /// Zapis schowka zrobiony w tle. iOS mógł go odrzucić bez błędu, więc sprawdzamy go po otwarciu aplikacji.
+    private struct BackgroundWrite: Codable {
+        let id: String
+        let before: Int
+        let after: Int
+    }
+
+    private var backgroundWrite: BackgroundWrite? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: backgroundWriteKey) else { return nil }
+            return try? JSONDecoder().decode(BackgroundWrite.self, from: data)
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: backgroundWriteKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: backgroundWriteKey)
+            }
+        }
+    }
 
     /// Był sparowany komputer sprzed szyfrowania – ekran startowy prosi o nowy kod QR.
     @Published private(set) var needsRepair = false
@@ -120,9 +145,7 @@ final class PairingStore: ObservableObject {
             status = .failed(error.localizedDescription)
             return
         }
-        // Najpierw to, co skopiowano na iPhonie (żeby nie zginęło), potem nowości z PC.
-        await ActivityStore.shared.captureOnActivate()
-        await fetchClipboard(automatic: true)
+        await syncClipboards()
         await refreshInbox()
         await ActivityStore.shared.refresh()
         await announceUpdate()
@@ -141,48 +164,118 @@ final class PairingStore: ObservableObject {
 
     // MARK: - Schowek
 
+    /// Po otwarciu aplikacji: uzgodnienie obu schowków.
+    /// Nowe tylko po jednej stronie – kopiuje się na drugą. Nowe po obu – nikt nikogo nie nadpisuje (iOS nie mówi,
+    /// kiedy coś skopiowano, więc nie wiadomo, co jest nowsze): iPhone trafia do historii, a o PC mówi pasek z „Kopiuj”.
+    private func syncClipboards() async {
+        guard let current = pairing, !clipboardSyncing else { return }
+        clipboardSyncing = true
+        defer { clipboardSyncing = false }
+
+        let defaults = UserDefaults.standard
+        let item: ClipboardItem?
+        do {
+            item = try await PCClient.getClipboard(current).item
+        } catch {
+            return // bez wiedzy, co jest na PC, niczego nie wysyłamy – następne otwarcie spróbuje znowu
+        }
+        var pcNew = item.map { $0.source != "phone" && $0.id != defaults.string(forKey: lastAppliedKey) } ?? false
+
+        if let write = backgroundWrite {
+            backgroundWrite = nil
+            if let item, pcNew, write.id == item.id {
+                let count = UIPasteboard.general.changeCount
+                if count == write.after {
+                    // Zapis w tle jest ostatnią zmianą. Powtarzamy go po cichu, bo iOS mógł go przyjąć tylko pozornie.
+                    await apply(item, from: current, quiet: true)
+                    return
+                }
+                if count != write.before { pcNew = false } // przyjęty, a potem skopiowano coś na iPhonie
+            }
+        }
+
+        if ActivityStore.shared.hasNewPhoneClipboard {
+            // Oznaczamy od razu: wysłanie schowka iPhone'a zmienia historię i wywołałoby kolejne pobranie.
+            if let item { defaults.set(item.id, forKey: lastAppliedKey) }
+            let different = await ActivityStore.shared.captureOnActivate(
+                historyOnly: pcNew, pcText: pcNew && item?.kind != "image" ? item?.text : nil)
+            if pcNew, different {
+                show("doc.on.clipboard", item?.kind == "image" ? "Na PC też jest nowy obraz" : "Na PC też jest nowy tekst",
+                     offersPCClipboard: true)
+            }
+        } else if let item {
+            if pcNew, defaults.bool(forKey: AppSettings.autoCopyFromPC) {
+                await apply(item, from: current)
+            } else {
+                defaults.set(item.id, forKey: lastAppliedKey)
+            }
+        }
+    }
+
     /// Schowek PC -> iPhone.
-    /// automatic: przy otwarciu aplikacji - tylko jeśli na PC skopiowano coś nowego.
+    /// automatic: zmiana na PC przy działającym Tandem - tylko jeśli skopiowano coś nowego.
     func fetchClipboard(automatic: Bool) async {
         guard let current = pairing else { return }
+        if automatic, clipboardSyncing { return }
         if !automatic { clipboardBusy = true }
         defer { if !automatic { clipboardBusy = false } }
 
         do {
             let (ip, item) = try await PCClient.getClipboard(current)
             remember(ip: ip)
+            if automatic, clipboardSyncing { return }
 
             guard let item else {
                 if !automatic { show("doc.on.clipboard", "Schowek na komputerze jest pusty") }
                 return
             }
 
-            let lastApplied = UserDefaults.standard.string(forKey: lastAppliedKey)
-            let autoCopy = UserDefaults.standard.bool(forKey: AppSettings.autoCopyFromPC)
-            if automatic && (item.id == lastApplied || item.source == "phone" || !autoCopy) {
-                // Nic nowego albo to tekst, który sami wysłaliśmy z telefonu.
-                UserDefaults.standard.set(item.id, forKey: lastAppliedKey)
-                return
+            if automatic {
+                let defaults = UserDefaults.standard
+                if item.id == defaults.string(forKey: lastAppliedKey) || item.source == "phone"
+                    || !defaults.bool(forKey: AppSettings.autoCopyFromPC) {
+                    // Nic nowego albo to tekst, który sami wysłaliśmy z telefonu.
+                    defaults.set(item.id, forKey: lastAppliedKey)
+                    return
+                }
+                if BackgroundKeeper.inBackground {
+                    if backgroundWrite?.id != item.id { await applyInBackground(item, from: current) }
+                    return
+                }
             }
-
-            let before = UIPasteboard.general.changeCount
-            if item.kind == "image" {
-                guard let data = try? await PCClient.clipboardImage(current, id: item.id),
-                      let image = UIImage(data: data) else { return }
-                UIPasteboard.general.image = image
-            } else {
-                UIPasteboard.general.string = item.text
-            }
-            // W tle iOS mógł odrzucić zapis: nie oznaczamy wpisu jako pobranego, wejdzie po otwarciu aplikacji.
-            guard BackgroundKeeper.clipboardAccepted(since: before) else { return }
-            ActivityStore.shared.notePasteboardWritten()
-            UserDefaults.standard.set(item.id, forKey: lastAppliedKey)
-            lastClipboardText = item.text
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            show("arrow.down.doc.on.clipboard", item.kind == "image" ? "Obraz z PC jest w schowku" : "Skopiowano z PC: \(preview(item.text))")
+            await apply(item, from: current)
         } catch {
             if !automatic { showError(error) }
         }
+    }
+
+    private func write(_ item: ClipboardItem, from current: Pairing) async -> Bool {
+        if item.kind == "image" {
+            guard let data = try? await PCClient.clipboardImage(current, id: item.id),
+                  let image = UIImage(data: data) else { return false }
+            UIPasteboard.general.image = image
+        } else {
+            UIPasteboard.general.string = item.text
+        }
+        return true
+    }
+
+    private func apply(_ item: ClipboardItem, from current: Pairing, quiet: Bool = false) async {
+        guard await write(item, from: current) else { return }
+        ActivityStore.shared.notePasteboardWritten()
+        UserDefaults.standard.set(item.id, forKey: lastAppliedKey)
+        lastClipboardText = item.text
+        guard !quiet else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        show("arrow.down.doc.on.clipboard", item.kind == "image" ? "Obraz z PC jest w schowku" : "Skopiowano z PC: \(preview(item.text))")
+    }
+
+    /// W tle nie oznaczamy wpisu jako pobranego – rozstrzygnie to `syncClipboards` po otwarciu aplikacji.
+    private func applyInBackground(_ item: ClipboardItem, from current: Pairing) async {
+        let before = UIPasteboard.general.changeCount
+        guard await write(item, from: current) else { return }
+        let after = UIPasteboard.general.changeCount
+        if after != before { backgroundWrite = BackgroundWrite(id: item.id, before: before, after: after) }
     }
 
     /// Schowek iPhone -> PC.
@@ -226,11 +319,11 @@ final class PairingStore: ObservableObject {
         show("exclamationmark.triangle.fill", error.localizedDescription, isError: true)
     }
 
-    func show(_ icon: String, _ text: String, isError: Bool = false) {
-        let banner = Banner(icon: icon, text: text, isError: isError)
+    func show(_ icon: String, _ text: String, isError: Bool = false, offersPCClipboard: Bool = false) {
+        let banner = Banner(icon: icon, text: text, isError: isError, offersPCClipboard: offersPCClipboard)
         self.banner = banner
         Task {
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            try? await Task.sleep(nanoseconds: offersPCClipboard ? 8_000_000_000 : 3_500_000_000)
             if self.banner?.id == banner.id { self.banner = nil }
         }
     }

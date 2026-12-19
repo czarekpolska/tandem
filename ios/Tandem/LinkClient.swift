@@ -683,7 +683,16 @@ final class LinkClient: ObservableObject {
             fail(id, code: "bad-number", "Niepoprawny numer telefonu.", on: task)
             return
         }
-        DispatchQueue.main.async {
+        let name = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? raw
+        Task { @MainActor in
+            if BackgroundKeeper.inBackground {
+                if await BackgroundKeeper.askToOpen(url, title: (cmd == "phone.call" ? "Zadzwoń: " : "SMS: ") + name) {
+                    self.reply(id, ["notified": true], on: task)
+                } else {
+                    self.fail(id, code: "background", "Otwórz Tandem na iPhonie albo włącz mu powiadomienia.", on: task)
+                }
+                return
+            }
             UIApplication.shared.open(url, options: [:]) { ok in
                 if ok {
                     self.reply(id, [:] as [String: Any], on: task)

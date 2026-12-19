@@ -119,15 +119,21 @@ final class CameraModel: ObservableObject {
         undim()
     }
 
-    /// Podpis przycisku na 2,5 s (przytrzymanie). Stuknięcie w trakcie tylko odświeża stan w podpisie.
-    func showHint(_ id: String) {
+    /// Palec trzyma kroplę na tym przycisku: podpis zostaje, dopóki nie puści.
+    func holdHint(_ id: String) {
         touched()
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        hintTask?.cancel()
+        guard hintID != id else { return }
         withAnimation(Self.hintSpring) { hintID = id }
         UserDefaults.standard.set(true, forKey: Self.hintUsedKey)
+    }
+
+    /// Palec puszczony: podpis znika po chwili (zdąży się go doczytać).
+    func releaseHint() {
+        guard hintID != nil else { return }
         hintTask?.cancel()
         hintTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            try? await Task.sleep(nanoseconds: 900_000_000)
             guard !Task.isCancelled, let self else { return }
             withAnimation(.easeOut(duration: 0.2)) { self.hintID = nil }
             self.touched() // czas do wygaszenia liczony od zniknięcia podpisu
@@ -227,7 +233,6 @@ private struct CameraScreen: View {
     private static let buttons: CGFloat = 54
     private static let statsBar: CGFloat = 20
     private static let gap: CGFloat = 8
-    private static let buttonSpacing: CGFloat = 3
 
     var body: some View {
         GeometryReader { proxy in
@@ -237,7 +242,7 @@ private struct CameraScreen: View {
                 preview
                     .frame(width: proxy.size.width, height: previewHeight(in: proxy.size))
                     .clipped()
-                    .overlay { previewOverlay(height: previewHeight(in: proxy.size)) }
+                    .overlay { previewOverlay(size: CGSize(width: proxy.size.width, height: previewHeight(in: proxy.size))) }
                 controls
                     .frame(height: Self.buttons)
                     .padding(.top, Self.gap)
@@ -249,7 +254,7 @@ private struct CameraScreen: View {
                 .padding(.top, Self.gap / 2)
                 // Tylko do pierwszego przytrzymania i tylko tam, gdzie jest miejsce nad paskiem zakładek.
                 if !hintUsed, !model.sideways, spareHeight(in: proxy.size) >= 20 {
-                    Text("Przytrzymaj ikonę, aby zobaczyć opis")
+                    Text("Przytrzymaj i przesuń palcem po ikonach")
                         .font(.caption)
                         .foregroundStyle(Theme.accentOnDark)
                         .frame(height: 18)
@@ -295,14 +300,10 @@ private struct CameraScreen: View {
     }
 
     private var controls: some View {
-        HStack(spacing: Self.buttonSpacing) {
-            ForEach([dimItem] + items) { item in
-                HintButton(item: item, model: model)
-            }
-        }
-        .padding(4)
-        .glass(in: Capsule())
+        CameraControls(items: buttonItems, model: model)
     }
+
+    private var buttonItems: [HintItem] { [dimItem] + items }
 
     // MARK: Podgląd
 
@@ -323,7 +324,7 @@ private struct CameraScreen: View {
     }
 
     /// Na podglądzie na stałe są tylko obiektywy; suwak, format i podpis przycisku pojawiają się na chwilę.
-    private func previewOverlay(height: CGFloat) -> some View {
+    private func previewOverlay(size: CGSize) -> some View {
         ZStack {
             VStack(spacing: 10) {
                 if !model.sideways, model.panel == .format {
@@ -334,12 +335,7 @@ private struct CameraScreen: View {
                 }
                 Spacer(minLength: 0)
                 if !model.sideways {
-                    if let item = hintItem {
-                        HintLabel(item: item)
-                            .id(item.id)
-                            .transition(dropTransition(item, previewHeight: height))
-                            .allowsHitTesting(false)
-                    }
+                    hint(in: size)
                     if let panel = model.panel, panel != .format {
                         SliderPanel(panel: panel, model: model)
                             .padding(.horizontal, 16)
@@ -353,12 +349,7 @@ private struct CameraScreen: View {
             // Poziomo: to samo na środku podglądu, obrócone razem z telefonem.
             if model.sideways {
                 VStack(spacing: 10) {
-                    if let item = hintItem {
-                        HintLabel(item: item)
-                            .id(item.id)
-                            .transition(dropTransition(item, previewHeight: height))
-                            .allowsHitTesting(false)
-                    }
+                    hint(in: size)
                     if let panel = model.panel {
                         if panel == .format {
                             FormatPanel(model: model)
@@ -374,63 +365,80 @@ private struct CameraScreen: View {
         }
     }
 
+    /// Podpis przycisku pod palcem. ZStack, bo przy przesuwaniu stary jeszcze znika, gdy nowy już wypływa.
+    private func hint(in size: CGSize) -> some View {
+        ZStack {
+            if let id = model.hintID, let index = buttonItems.firstIndex(where: { $0.id == id }) {
+                HintLabel(item: buttonItems[index])
+                    .offset(x: hintRest(index, width: size.width))
+                    .id(id)
+                    .transition(dropTransition(index, in: size))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Środek ikony względem środka ekranu.
+    private func iconX(_ index: Int) -> CGFloat {
+        (CGFloat(index) - CGFloat(buttonItems.count - 1) / 2) * CameraControls.step
+    }
+
+    /// Pionowo podpis stoi nad swoją ikoną (ale nie wychodzi za ekran), poziomo na środku podglądu.
+    private func hintRest(_ index: Int, width: CGFloat) -> CGFloat {
+        guard !model.sideways else { return 0 }
+        let limit = max(0, width / 2 - 130)
+        return min(max(iconX(index), -limit), limit)
+    }
+
     /// Podpis wypływa z ikony, której dotyczy: startuje mały w jej miejscu, rośnie i dopływa na podgląd.
-    private func dropTransition(_ item: HintItem, previewHeight: CGFloat) -> AnyTransition {
-        let all = [dimItem] + items
-        let index = all.firstIndex { $0.id == item.id } ?? 0
-        let x = (CGFloat(index) - CGFloat(all.count - 1) / 2) * (HintButton.size + Self.buttonSpacing)
+    private func dropTransition(_ index: Int, in size: CGSize) -> AnyTransition {
+        let scale: CGFloat = 0.15
+        let x = iconX(index)
         let iconBelow = Self.gap + Self.buttons / 2
         let start: CGSize
         if model.sideways {
             // Podpis jest na środku obróconej treści – przesunięcie liczymy w jej układzie.
-            let y = previewHeight / 2 + iconBelow
+            let y = size.height / 2 + iconBelow
             let angle = model.uiAngle * .pi / 180
             start = CGSize(width: x * cos(angle) + y * sin(angle), height: y * cos(angle) - x * sin(angle))
         } else {
-            start = CGSize(width: x, height: 94 + iconBelow) // 94 = od dołu podglądu do środka podpisu (nad obiektywami)
+            // 86 = od dołu podglądu do środka podpisu (nad obiektywami)
+            start = CGSize(width: x - hintRest(index, width: size.width) * scale, height: 86 + iconBelow)
         }
         return .asymmetric(
-            insertion: .modifier(active: DropEffect(offset: start, scale: 0.15, opacity: 0.2),
+            insertion: .modifier(active: DropEffect(offset: start, scale: scale, opacity: 0.2),
                                  identity: DropEffect(offset: .zero, scale: 1, opacity: 1)),
-            removal: .opacity)
-    }
-
-    private var hintItem: HintItem? {
-        guard let id = model.hintID else { return nil }
-        return ([dimItem] + items).first { $0.id == id }
+            removal: .opacity.animation(.easeOut(duration: 0.1)))
     }
 
     private var dimItem: HintItem {
-        HintItem(id: "dim", icon: "moon.fill", title: "Wygaś ekran",
-                 detail: "Kamera nadaje dalej, ekran gaśnie też sam po chwili",
-                 active: false) { model.dimNow() }
+        HintItem(id: "dim", icon: "moon.fill", title: "Wygaś ekran", active: false) { model.dimNow() }
     }
 
-    /// Przyciski pod podglądem. Przytrzymanie pokazuje podpis z nazwą i stanem.
+    /// Przyciski pod podglądem. Przytrzymanie i przesuwanie pokazuje nazwę i stan.
     private var items: [HintItem] {
         let s = model.settings
         var list = [
             HintItem(id: "lock", icon: s.locked ? "lock.fill" : "lock.open.fill", title: "Blokada ostrości",
-                     detail: s.locked ? "Włączona – obraz nie „pływa”" : "Wyłączona – stuknij w obraz, by ustawić ostrość",
+                     status: s.locked ? "włączona" : "wyłączona",
                      active: s.locked) { model.change { $0.locked.toggle() } },
             HintItem(id: "exposure", icon: "sun.max.fill", title: "Jasność",
-                     detail: String(format: "%+.1f EV", s.exposureBias).replacingOccurrences(of: ".", with: ",") + " – stuknij, by zmienić",
+                     status: String(format: "%+.1f EV", s.exposureBias).replacingOccurrences(of: ".", with: ","),
                      active: model.panel == .exposure || abs(s.exposureBias) > 0.05) { toggle(.exposure) },
         ]
         if model.info?.hasTorch ?? (s.lens != .front) {
             list.append(HintItem(id: "torch", icon: s.torch > 0.01 ? "flashlight.on.fill" : "flashlight.off.fill", title: "Latarka",
-                                 detail: s.torch < 0.01 ? "Wyłączona – doświetli twarz w ciemnym pokoju" : "Włączona · \(Int(s.torch * 100))%",
+                                 status: s.torch < 0.01 ? "wyłączona" : "\(Int(s.torch * 100))%",
                                  active: model.panel == .torch || s.torch > 0.01) { toggle(.torch) })
         }
         list += [
             HintItem(id: "mirror", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", title: "Odbicie lustrzane",
-                     detail: s.mirrored ? "Włączone – rozmówcy widzą odbicie" : "Wyłączone",
+                     status: s.mirrored ? "włączone" : "wyłączone",
                      active: s.mirrored) { model.change { $0.mirrored.toggle() } },
             HintItem(id: "stabilization", icon: "hand.raised.fill", title: "Stabilizacja",
-                     detail: s.stabilization ? "Włączona – lekko przycina kadr" : "Wyłączona – włącz, gdy trzymasz telefon w ręce",
+                     status: s.stabilization ? "włączona" : "wyłączona",
                      active: s.stabilization) { model.change { $0.stabilization.toggle() } },
-            HintItem(id: "effects", icon: "wand.and.stars", title: "Efekty iOS",
-                     detail: "Portret i Studio z Centrum sterowania", active: false) { model.streamer.showSystemEffects() },
+            HintItem(id: "effects", icon: "wand.and.stars", title: "Efekty iOS", active: false) { model.streamer.showSystemEffects() },
         ]
         return list
     }
@@ -442,71 +450,161 @@ private struct CameraScreen: View {
 
 enum CameraPanel { case exposure, torch, format }
 
-/// Przycisk z rozwijanym podpisem.
+/// Przycisk Kamery z podpisem (nazwa i krótki stan).
 struct HintItem: Identifiable {
     let id: String
     let icon: String
     let title: String
-    let detail: String
+    var status: String?
     let active: Bool
     let action: () -> Void
 }
 
-/// Okrągły przycisk: stuknięcie = działanie, przytrzymanie = podpis (nazwa i stan) na podglądzie na 2,5 s.
-/// Podczas gdy podpis jest widoczny, stuknięcie dalej działa i podpis od razu pokazuje nowy stan.
-/// Zwykłe stuknięcie nie ma żadnego efektu przytrzymania: „kropla” rusza dopiero po `stretchDelay`.
-/// Ikona obraca się razem z telefonem; podpis rysuje `CameraScreen`.
-private struct HintButton: View {
-    let item: HintItem
+/// Rząd przycisków pod podglądem – jeden gest na całej kapsule, jak w pasku zakładek.
+/// Stuknięcie = działanie. Przytrzymanie wyciąga szklaną kroplę: idzie za palcem, a nad ikoną pod nią wypływa podpis.
+/// Puszczenie kropli niczego nie przełącza (samo oglądanie nie włączy np. latarki).
+private struct CameraControls: View {
+    let items: [HintItem]
     @ObservedObject var model: CameraModel
-    @State private var stretched = false
-    @State private var stretchTask: Task<Void, Never>?
 
-    static let size: CGFloat = 46
-    private static let stretchDelay = 0.12
-    private static let holdTime = 0.26
+    private static let size: CGFloat = 46
+    private static let spacing: CGFloat = 3
+    private static let inset: CGFloat = 4
+    /// Odległość między środkami sąsiednich ikon.
+    static let step: CGFloat = size + spacing
 
-    /// Przytrzymany albo jego podpis jest właśnie pokazany.
-    private var lit: Bool { stretched || model.hintID == item.id }
+    /// Palec na rzędzie (x w układzie kapsuły), gdy kropla jest wyciągnięta.
+    @State private var lensX: CGFloat?
+    @State private var hovered: Int?
+    @State private var pressX: CGFloat = 0
+    @State private var pressed = false
+    /// W tym dotknięciu kropla już była – puszczenie palca nie jest stuknięciem.
+    @State private var slid = false
+    @State private var holdTask: Task<Void, Never>?
+    /// Zeruje się także wtedy, gdy iOS przerwie gest (np. Centrum sterowania) – wtedy nie ma onEnded.
+    @GestureState private var touching = false
 
-    private func pressingChanged(_ down: Bool) {
-        stretchTask?.cancel()
-        guard down else {
-            stretched = false
-            return
+    private let space = "cameraControls"
+
+    var body: some View {
+        HStack(spacing: Self.spacing) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                icon(item, lit: lensX != nil && hovered == index)
+            }
         }
-        stretchTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(Self.stretchDelay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            stretched = true
+        .padding(Self.inset)
+        // Kropla POD ikonami – ikony zostają ostre.
+        .background(alignment: .topLeading) { lens }
+        .contentShape(Capsule())
+        .coordinateSpace(name: space)
+        .gesture(drag)
+        .glass(in: Capsule())
+        .scaleEffect(lensX != nil ? 1.03 : 1)
+        .onChange(of: touching) { down in
+            if !down { finish() }
         }
     }
 
-    var body: some View {
+    private func icon(_ item: HintItem, lit: Bool) -> some View {
         Image(systemName: item.icon)
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(lit && !item.active ? Theme.accentOnDark : Color.white)
             .rotationEffect(.degrees(model.uiAngle))
+            .scaleEffect(lit ? 1.15 : 1)
             .frame(width: Self.size, height: Self.size)
-            .background(Circle().fill(item.active ? Color(hex: 0x5B54EA) : Theme.accentOnDark.opacity(lit ? 0.3 : 0)))
-            // Kropla: ikona wyciąga się w stronę podglądu, zanim wypłynie z niej podpis.
-            .scaleEffect(x: stretched ? 1.06 : 1, y: stretched ? 1.16 : 1, anchor: .bottom)
-            .offset(y: stretched ? -4 : 0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.6), value: stretched)
-            .animation(.easeOut(duration: 0.15), value: lit)
-            .contentShape(Circle())
-            .onTapGesture {
-                model.touched()
-                item.action()
-            }
-            .onLongPressGesture(minimumDuration: Self.holdTime, maximumDistance: 20) {
-                model.showHint(item.id)
-            } onPressingChanged: { pressingChanged($0) }
+            .background(Circle().fill(item.active ? Color(hex: 0x5B54EA) : Color.clear))
             .accessibilityElement()
             .accessibilityLabel(item.title)
-            .accessibilityValue(item.detail)
+            .accessibilityValue(item.status ?? "")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { item.action() }
+    }
+
+    /// Ta sama kropla co w pasku zakładek: szkło trochę większe niż ikona, wystaje nad i pod kapsułę.
+    @ViewBuilder
+    private var lens: some View {
+        if let x = lensX {
+            let width: CGFloat = 70
+            let height: CGFloat = 62
+            let middle = min(max(x, center(of: 0)), center(of: items.count - 1))
+            Capsule()
+                .fill(Theme.accentSoft.opacity(0.88))
+                .liveGlass(in: Capsule(), tint: Theme.accentSoft)
+                .overlay(Capsule().strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1))
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+                .frame(width: width, height: height)
+                .offset(x: middle - width / 2, y: Self.inset + (Self.size - height) / 2)
+                .allowsHitTesting(false)
+                .transition(.scale(scale: 0.7).combined(with: .opacity))
+        }
+    }
+
+    private func center(of index: Int) -> CGFloat {
+        Self.inset + Self.size / 2 + CGFloat(index) * Self.step
+    }
+
+    private func index(at x: CGFloat) -> Int {
+        let raw = ((x - center(of: 0)) / Self.step).rounded()
+        return min(max(Int(raw), 0), items.count - 1)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(space))
+            .updating($touching) { _, state, _ in state = true }
+            .onChanged { value in
+                pressX = value.location.x
+                if !pressed {
+                    pressed = true
+                    slid = false
+                    holdTask?.cancel()
+                    holdTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 220_000_000)
+                        guard !Task.isCancelled, pressed, lensX == nil else { return }
+                        showLens()
+                    }
+                }
+                guard lensX != nil else {
+                    if abs(value.translation.width) > 8 { showLens() }
+                    return
+                }
+                withAnimation(.interactiveSpring(response: 0.22, dampingFraction: 0.86)) { lensX = pressX }
+                hover(index(at: pressX))
+            }
+            .onEnded { value in
+                // Stuknięcie: kropli nie było, a palec został na miejscu.
+                if !slid, abs(value.translation.height) < 20 {
+                    let item = items[index(at: value.location.x)]
+                    model.touched()
+                    item.action()
+                }
+                finish()
+            }
+    }
+
+    private func showLens() {
+        slid = true
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { lensX = pressX }
+        hover(index(at: pressX))
+    }
+
+    private func hover(_ index: Int) {
+        guard hovered != index else { return }
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { hovered = index }
+        UISelectionFeedbackGenerator().selectionChanged()
+        model.holdHint(items[index].id)
+    }
+
+    private func finish() {
+        holdTask?.cancel()
+        pressed = false
+        guard lensX != nil else { return }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            lensX = nil
+            hovered = nil
+        }
+        model.releaseHint()
     }
 }
 
@@ -521,24 +619,26 @@ private struct DropEffect: ViewModifier {
     }
 }
 
-/// Podpis przycisku: nazwa i stan na szkle.
+/// Podpis przycisku: „Stabilizacja · wyłączona” w jednym wierszu, na szkle.
 private struct HintLabel: View {
     let item: HintItem
 
     var body: some View {
-        VStack(spacing: 2) {
+        HStack(spacing: 5) {
             Text(item.title)
                 .font(.subheadline.weight(.semibold))
-            Text(item.detail)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.78))
+            if let status = item.status {
+                Text("· " + status)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.78))
+            }
         }
-        .multilineTextAlignment(.center)
+        .lineLimit(1)
+        .fixedSize()
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .padding(.horizontal, 16)
+        .glass(in: Capsule())
     }
 }
 

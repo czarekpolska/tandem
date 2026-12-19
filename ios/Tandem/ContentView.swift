@@ -17,7 +17,7 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) {
             if let banner = store.banner {
-                BannerView(banner: banner)
+                BannerView(banner: banner) { Task { await store.fetchClipboard(automatic: false) } }
                     .padding(.horizontal)
                     .padding(.top, 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -40,6 +40,8 @@ struct ContentView: View {
                 Task { await store.connect() }
                 LinkClient.shared.start(store.pairing)
                 CableMonitor.shared.start(store.pairing)
+            } else if phase == .inactive {
+                BackgroundKeeper.shared.prepare()
             } else if phase == .background {
                 if BackgroundKeeper.shared.enter(store) {
                     LinkClient.shared.setBackground(true)
@@ -435,6 +437,7 @@ private struct NotPairedView: View {
 
 private struct BannerView: View {
     let banner: PairingStore.Banner
+    let copyFromPC: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -445,6 +448,12 @@ private struct BannerView: View {
                 .font(.subheadline.weight(.medium))
                 .lineLimit(2)
             Spacer(minLength: 0)
+            if banner.offersPCClipboard {
+                Button("Kopiuj", action: copyFromPC)
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
