@@ -309,6 +309,7 @@ struct BackTapGuideView: View {
                 Text("Tandem na PC musi być włączony, a oba urządzenia w tej samej sieci Wi-Fi. Bez Wi-Fi: podłącz iPhone'a kablem i włącz Hotspot osobisty.")
             }
         }
+        .tabBarSpace()
         .navigationTitle("Stuknięcie w tył")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -351,6 +352,7 @@ struct ShareGuideView: View {
                 Text("iOS daje Skrótom około 30 sekund. Duże filmy lepiej wysyłać przyciskiem „Zdjęcia” w aplikacji – wtedy nie ma limitu.")
             }
         }
+        .tabBarSpace()
         .navigationTitle("Menu Udostępnij")
         .navigationBarTitleDisplayMode(.inline)
     }

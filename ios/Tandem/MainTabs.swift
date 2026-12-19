@@ -74,6 +74,18 @@ struct MainTabs: View {
 
 // MARK: - Wspólne kawałki zakładek
 
+extension View {
+    /// Wolne miejsce na dole listy, żeby ostatnie wiersze dało się przewinąć nad szklany pasek zakładek
+    /// (safeAreaInset na TabView nie dociera do środka zakładek). Dawać wprost na List / ScrollView.
+    func tabBarSpace() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: GlassTabBar.height + 8)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 /// Kropka + nazwa komputera (w prawym górnym rogu zakładek).
 struct ConnectionPill: View {
     @EnvironmentObject private var store: PairingStore

@@ -118,6 +118,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .tabBarSpace()
             .scrollContentBackground(.hidden)
             .background(Theme.window.ignoresSafeArea())
             .navigationTitle("Ustawienia")

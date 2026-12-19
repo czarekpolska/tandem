@@ -179,26 +179,14 @@ struct CameraView: View {
             Color.black.ignoresSafeArea()
 
             if !model.dimmed {
-                CameraPreview(session: model.streamer.session,
-                              zoom: model.settings.zoom,
-                              onFocus: { model.focus(at: $0) },
-                              onZoom: { model.setZoom($0) })
-                    .ignoresSafeArea()
-                    .opacity(model.state == .live ? 1 : 0)
-
-                if model.state != .live {
-                    WaitingInfo(state: model.state)
-                        .frame(maxWidth: 380)
-                        .rotationEffect(.degrees(model.uiAngle))
-                }
-                CameraOverlay(model: model)
+                CameraScreen(model: model)
             } else {
                 DimmedView(state: model.state)
             }
         }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { model.touched() })
-        // Wariant B: obraz na cały ekran, bez paska nawigacji – status i format pływają na górze.
+        // Bez paska nawigacji – status i format mają własny pas u góry (układ jak w Aparacie).
         .toolbar(.hidden, for: .navigationBar)
         // Kamera jest zakładką – po wygaszeniu znika też nasz pasek zakładek (czarny ekran OLED).
         .onChange(of: model.dimmed) { dimmed in TabBarVisibility.shared.hidden = dimmed }
@@ -218,98 +206,153 @@ struct CameraView: View {
     }
 }
 
-/// Wszystko, co pływa nad obrazem: status i format u góry, kolumna przycisków z prawej,
-/// wygaszanie, obiektywy i statystyki na dole.
-/// Po obróceniu telefonu poziomo (ekran zostaje w pionie) elementy obracają się w miejscu jak w Aparacie,
-/// a podpisy, suwaki i panel formatu pokazują się na środku, ułożone wzdłuż dłuższego boku.
-private struct CameraOverlay: View {
+/// Układ jak w Aparacie: u góry czarny pas (status, format), podgląd 3:4 na całą szerokość z obiektywami,
+/// pod nim czarny pas z przyciskami i statystykami, na samym dole nasz pasek zakładek.
+/// Podgląd przycina dłuższy bok obrazu 16:9 – na PC leci cały kadr.
+///
+/// Ekran zostaje w pionie. Po obróceniu telefonu NIC nie zmienia miejsca: ikony obracają się w swoich kółkach, a napisy
+/// w stałych kwadratach (`slot`). Dzięki temu układ nie zależy od mierzenia obróconego tekstu (do 0.9.11 uciekał poza ekran).
+private struct CameraScreen: View {
     @ObservedObject var model: CameraModel
-    @ObservedObject private var barVisibility = TabBarVisibility.shared
+
+    fileprivate static let slot: CGFloat = 52
+    private static let topBar: CGFloat = 58
+    private static let buttons: CGFloat = 54
+    private static let statsBar: CGFloat = 20
+    private static let gap: CGFloat = 8
 
     var body: some View {
-        ZStack {
+        GeometryReader { proxy in
             VStack(spacing: 0) {
-                HStack(alignment: .top) {
-                    // Poziomo statystyki są w kapsułce i obracają się razem z nią. Wysokość w układzie jest stała,
-                    // a dłuższa kapsułka wystaje w dół po lewej (tam jest pusto), więc nie ściska kolumny przycisków.
-                    StatusPill(state: model.state, stats: model.stats, sideways: model.sideways)
-                        .deviceRotated(model.uiAngle)
-                        .frame(height: model.sideways ? 100 : nil, alignment: .top)
-                    Spacer(minLength: 8)
-                    FormatButton(model: model)
-                        .deviceRotated(model.uiAngle)
+                topBar
+                    .frame(height: Self.topBar)
+                preview
+                    .frame(width: proxy.size.width, height: previewHeight(in: proxy.size))
+                    .clipped()
+                    .overlay { previewOverlay }
+                controls
+                    .frame(height: Self.buttons)
+                    .padding(.top, Self.gap)
+                // Poziomo statystyki są w górnym pasie; miejsce zostaje puste, żeby nic nie skakało.
+                ZStack {
+                    if !model.sideways { StatsLine(state: model.state, stats: model.stats) }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .frame(height: Self.statsBar)
+                .padding(.top, Self.gap / 2)
+                Spacer(minLength: 0)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.panel)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.hintID)
+    }
 
+    /// 3:4 na całą szerokość, a na niskich ekranach tyle, ile zostaje między pasami.
+    /// Pasek zakładek leży nad treścią (safeAreaInset na TabView tu nie dociera), więc jego wysokość odejmujemy sami.
+    private func previewHeight(in size: CGSize) -> CGFloat {
+        let rest = Self.topBar + Self.buttons + Self.statsBar + Self.gap * 2.5 + GlassTabBar.height
+        return max(160, min(size.width * 4 / 3, size.height - rest))
+    }
+
+    // MARK: Pasy
+
+    private var topBar: some View {
+        ZStack {
+            HStack {
+                StatusPill(state: model.state, angle: model.uiAngle)
+                Spacer(minLength: 8)
+                FormatButton(model: model)
+            }
+            if model.sideways {
+                StatsBlock(state: model.state, stats: model.stats)
+                    .slot(angle: model.uiAngle)
+                    .allowsHitTesting(false)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 3) {
+            ForEach([dimItem] + items) { item in
+                HintButton(item: item, model: model)
+            }
+        }
+        .padding(4)
+        .glass(in: Capsule())
+    }
+
+    // MARK: Podgląd
+
+    private var preview: some View {
+        ZStack {
+            Color.black
+            CameraPreview(session: model.streamer.session,
+                          zoom: model.settings.zoom,
+                          onFocus: { model.focus(at: $0) },
+                          onZoom: { model.setZoom($0) })
+                .opacity(model.state == .live ? 1 : 0)
+            if model.state != .live {
+                WaitingInfo(state: model.state)
+                    .frame(maxWidth: 380)
+                    .rotationEffect(.degrees(model.uiAngle))
+            }
+        }
+    }
+
+    /// Na podglądzie na stałe są tylko obiektywy; suwak, format i podpis przycisku pojawiają się na chwilę.
+    private var previewOverlay: some View {
+        ZStack {
+            VStack(spacing: 10) {
                 if !model.sideways, model.panel == .format {
                     FormatPanel(model: model)
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-
-                Spacer(minLength: 12)
-                HStack {
-                    Spacer()
-                    VStack(spacing: 4) {
-                        ForEach(items) { item in
-                            HintButton(item: item, hintEdge: .leading, model: model)
-                        }
+                Spacer(minLength: 0)
+                if !model.sideways {
+                    if let item = hintItem {
+                        HintLabel(item: item)
+                            .transition(.scale(scale: 0.8, anchor: .bottom).combined(with: .opacity))
+                            .allowsHitTesting(false)
                     }
-                    .padding(5)
-                    .glass(in: Capsule())
-                }
-                .padding(.trailing, 14)
-                Spacer(minLength: 12)
-
-                VStack(spacing: 10) {
-                    if !model.sideways, let panel = model.panel, panel != .format {
+                    if let panel = model.panel, panel != .format {
                         SliderPanel(panel: panel, model: model)
                             .padding(.horizontal, 16)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    HStack(spacing: 12) {
-                        HintButton(item: dimItem, hintEdge: .top, model: model)
-                            .glass(in: Circle())
-                        LensPicker(model: model)
-                    }
-                    // Poziomo statystyki są w kapsułce statusu – obrócone w tym miejscu wjeżdżały na obiektywy i pasek zakładek.
-                    if !model.sideways {
-                        StatsLine(state: model.state, stats: model.stats)
-                    }
                 }
-                // Nasz szklany pasek zakładek leży NAD obrazem (safeAreaInset na TabView nie dociera do zakładki),
-                // więc obiektywy i statystyki odsuwamy o jego wysokość – inaczej 0,5× / 1× / przód wchodzą pod pasek.
-                .padding(.bottom, 12 + (barVisibility.hidden ? 0 : GlassTabBar.height))
+                LensPicker(model: model)
+                    .padding(.bottom, 10)
             }
 
-            // Poziomo: suwak albo format na środku ekranu, obrócone razem z telefonem.
-            if model.sideways, let panel = model.panel {
-                Group {
-                    if panel == .format {
-                        FormatPanel(model: model)
-                    } else {
-                        SliderPanel(panel: panel, model: model)
+            // Poziomo: to samo na środku podglądu, obrócone razem z telefonem.
+            if model.sideways {
+                VStack(spacing: 10) {
+                    if let item = hintItem {
+                        HintLabel(item: item)
+                            .transition(.scale(scale: 0.8).combined(with: .opacity))
+                            .allowsHitTesting(false)
+                    }
+                    if let panel = model.panel {
+                        if panel == .format {
+                            FormatPanel(model: model)
+                        } else {
+                            SliderPanel(panel: panel, model: model)
+                        }
                     }
                 }
                 .frame(width: 330)
                 .rotationEffect(.degrees(model.uiAngle))
                 .transition(.opacity)
             }
-
-            // Poziomo: podpis przycisku na środku (pionowo rozwija się obok przycisku).
-            if model.sideways, let id = model.hintID,
-               let item = (items + [dimItem]).first(where: { $0.id == id }) {
-                HintLabel(item: item, alignment: .center)
-                    .frame(width: 300)
-                    .rotationEffect(.degrees(model.uiAngle))
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
-                    .allowsHitTesting(false)
-            }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.panel)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.hintID)
+    }
+
+    private var hintItem: HintItem? {
+        guard let id = model.hintID else { return nil }
+        return ([dimItem] + items).first { $0.id == id }
     }
 
     private var dimItem: HintItem {
@@ -318,7 +361,7 @@ private struct CameraOverlay: View {
                  active: false) { model.dimNow() }
     }
 
-    /// Przyciski w kolumnie. Przytrzymanie rozwija podpis z nazwą i stanem.
+    /// Przyciski pod podglądem. Przytrzymanie pokazuje podpis z nazwą i stanem.
     private var items: [HintItem] {
         let s = model.settings
         var list = [
@@ -364,12 +407,11 @@ struct HintItem: Identifiable {
     let action: () -> Void
 }
 
-/// Okrągły przycisk: stuknięcie = działanie, przytrzymanie = podpis (nazwa i stan) rozwija się obok na 2,5 s.
+/// Okrągły przycisk: stuknięcie = działanie, przytrzymanie = podpis (nazwa i stan) na podglądzie na 2,5 s.
 /// Podczas gdy podpis jest widoczny, stuknięcie dalej działa i podpis od razu pokazuje nowy stan.
-/// Ikona obraca się razem z telefonem; poziomo podpis rysuje `CameraOverlay` na środku ekranu.
+/// Ikona obraca się razem z telefonem; podpis rysuje `CameraScreen`.
 private struct HintButton: View {
     let item: HintItem
-    let hintEdge: Edge
     @ObservedObject var model: CameraModel
 
     var body: some View {
@@ -385,17 +427,6 @@ private struct HintButton: View {
                 item.action()
             }
             .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 20) { model.showHint(item.id) }
-            .overlay(alignment: hintEdge == .leading ? .trailing : .bottomLeading) {
-                if !model.sideways, model.hintID == item.id {
-                    HintLabel(item: item, alignment: hintEdge == .leading ? .trailing : .leading)
-                        .fixedSize()
-                        .offset(x: hintEdge == .leading ? -56 : 0, y: hintEdge == .top ? -56 : 0)
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.6, anchor: hintEdge == .leading ? .trailing : .bottomLeading).combined(with: .opacity),
-                            removal: .opacity))
-                        .allowsHitTesting(false)
-                }
-            }
             .accessibilityElement()
             .accessibilityLabel(item.title)
             .accessibilityValue(item.detail)
@@ -407,59 +438,32 @@ private struct HintButton: View {
 /// Podpis przycisku: nazwa i stan na szkle.
 private struct HintLabel: View {
     let item: HintItem
-    let alignment: HorizontalAlignment
 
     var body: some View {
-        VStack(alignment: alignment, spacing: 2) {
+        VStack(spacing: 2) {
             Text(item.title)
                 .font(.subheadline.weight(.semibold))
             Text(item.detail)
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.78))
         }
-        .multilineTextAlignment(textAlignment)
+        .multilineTextAlignment(.center)
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .frame(maxWidth: 250, alignment: frameAlignment)
         .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private var textAlignment: TextAlignment {
-        alignment == .trailing ? .trailing : alignment == .leading ? .leading : .center
-    }
-
-    private var frameAlignment: Alignment {
-        alignment == .trailing ? .trailing : alignment == .leading ? .leading : .center
-    }
-}
-
-/// Obrót „jak w Aparacie”: element obraca się w miejscu, a jego ramka zamienia szerokość z wysokością,
-/// żeby obrócony nie nachodził na sąsiadów ani nie wychodził poza ekran.
-private struct SizeKey: PreferenceKey {
-    static let defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
-}
-
-private struct DeviceRotated: ViewModifier {
-    let angle: Double
-    @State private var size = CGSize.zero
-
-    func body(content: Content) -> some View {
-        let sideways = angle != 0 && size != .zero
-        content
-            .fixedSize()
-            .background(GeometryReader { proxy in
-                Color.clear.preference(key: SizeKey.self, value: proxy.size)
-            })
-            .onPreferenceChange(SizeKey.self) { size = $0 }
-            .rotationEffect(.degrees(angle))
-            .frame(width: sideways ? size.height : nil, height: sideways ? size.width : nil)
+        .padding(.horizontal, 16)
     }
 }
 
 private extension View {
-    func deviceRotated(_ angle: Double) -> some View { modifier(DeviceRotated(angle: angle)) }
+    /// Obrót w miejscu: treść mieści się w stałym kwadracie, więc obrócona zajmuje dokładnie tyle samo.
+    func slot(angle: Double) -> some View {
+        self.lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(width: CameraScreen.slot, height: CameraScreen.slot)
+            .rotationEffect(.degrees(angle))
+    }
 }
 
 extension View {
@@ -546,34 +550,49 @@ private struct WaitingInfo: View {
 
 private struct StatusPill: View {
     let state: CameraStreamer.State
-    let stats: CameraStreamer.Stats
-    /// Poziomo: na żywo statystyki zamiast opisu, w innych stanach sama nazwa (opis jest na środku ekranu).
-    var sideways = false
+    /// 0 = pionowo: kapsułka z opisem. Poziomo: kwadrat z kropką i nazwą, obrócony w miejscu.
+    let angle: Double
     @ObservedObject private var cable = CableMonitor.shared
 
     var body: some View {
-        HStack(spacing: 9) {
-            Circle()
-                .fill(color)
-                .frame(width: 10, height: 10)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.caption.weight(.bold))
-                    .tracking(0.5)
-                if sideways {
-                    StatsLine(state: state, stats: stats)
-                } else {
+        if angle == 0 {
+            HStack(spacing: 9) {
+                dot
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.caption.weight(.bold))
+                        .tracking(0.5)
                     Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.78))
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
+            .foregroundStyle(.white)
+            .padding(.leading, 11)
+            .padding(.trailing, 14)
+            .padding(.vertical, 7)
+            .glass(in: Capsule())
+            .transition(.opacity)
+        } else {
+            VStack(spacing: 4) {
+                dot
+                Text(title)
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 3)
+            .slot(angle: angle)
+            .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .transition(.opacity)
         }
-        .foregroundStyle(.white)
-        .padding(.leading, 11)
-        .padding(.trailing, 14)
-        .padding(.vertical, 7)
-        .glass(in: Capsule())
+    }
+
+    private var dot: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 10, height: 10)
     }
 
     private var color: Color {
@@ -590,7 +609,7 @@ private struct StatusPill: View {
         case .live: return "NA ŻYWO"
         case .waiting: return "GOTOWE"
         case .connecting: return "ŁĄCZENIE"
-        case .failed: return "BRAK POŁĄCZENIA"
+        case .failed: return angle == 0 ? "BRAK POŁĄCZENIA" : "BRAK PC"
         }
     }
 
@@ -604,7 +623,13 @@ private struct StatusPill: View {
     }
 }
 
-/// Drobne statystyki (tylko na żywo): pionowo pod obiektywami, poziomo w kapsułce statusu.
+private extension CameraStreamer.Stats {
+    var sizeText: String { height > 0 ? "\(height)p" : "HD" }
+    var fpsText: String { String(format: "%.0f kl./s", fps) }
+    var rateText: String { String(format: "%.1f Mb/s", megabits).replacingOccurrences(of: ".", with: ",") }
+}
+
+/// Drobne statystyki pod przyciskami (tylko na żywo, telefon pionowo).
 private struct StatsLine: View {
     let state: CameraStreamer.State
     let stats: CameraStreamer.Stats
@@ -612,7 +637,7 @@ private struct StatsLine: View {
     var body: some View {
         if state == .live {
             HStack(spacing: 6) {
-                Text(text)
+                Text("\(stats.sizeText) · \(stats.fpsText) · \(stats.rateText)")
                 if stats.hot {
                     Label("gorąco", systemImage: "thermometer.sun.fill")
                         .foregroundStyle(.orange)
@@ -620,15 +645,25 @@ private struct StatsLine: View {
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))
-            .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
         }
     }
+}
 
-    private var text: String {
-        let size = stats.height > 0 ? "\(stats.height)p" : "HD"
-        return "\(size) · " + String(format: "%.0f kl./s · %.1f Mb/s", stats.fps, stats.megabits)
-            .replacingOccurrences(of: ".", with: ",")
-            .replacingOccurrences(of: "kl,/s", with: "kl./s")
+/// Te same statystyki w trzech krótkich wierszach – mieszczą się w kwadracie górnego pasa (telefon poziomo).
+private struct StatsBlock: View {
+    let state: CameraStreamer.State
+    let stats: CameraStreamer.Stats
+
+    var body: some View {
+        VStack(spacing: 1) {
+            if state == .live {
+                Text(stats.sizeText)
+                Text(stats.fpsText)
+                Text(stats.rateText)
+            }
+        }
+        .font(.system(size: 10, weight: .medium).monospacedDigit())
+        .foregroundStyle(stats.hot ? Color.orange : Color.white.opacity(0.85))
     }
 }
 
@@ -711,7 +746,8 @@ private struct CameraPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspect
+        view.previewLayer.videoGravity = .resizeAspectFill // podgląd 3:4, obraz 16:9 – końce dłuższego boku są poza podglądem
+        view.clipsToBounds = true
         view.backgroundColor = .black
         view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator,
                                                          action: #selector(Coordinator.tapped(_:))))
@@ -736,24 +772,43 @@ private struct FormatButton: View {
         Button {
             model.panel = model.panel == .format ? nil : .format
         } label: {
-            HStack(spacing: 4) {
-                Text(label)
-                Image(systemName: model.panel == .format ? "chevron.up" : "chevron.down")
-                    .font(.caption2.weight(.bold))
+            if model.sideways {
+                VStack(spacing: 2) {
+                    Text(resolution)
+                    if model.settings.fps != 0 { Text("\(model.settings.fps) kl.") }
+                    chevron
+                }
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .slot(angle: model.uiAngle)
+                .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
+                HStack(spacing: 4) {
+                    Text(label)
+                    chevron
+                }
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .fixedSize()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .glass(in: Capsule())
             }
-            .font(.footnote.weight(.semibold).monospacedDigit())
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .glass(in: Capsule())
         }
         .buttonStyle(.plain)
     }
 
+    private var chevron: some View {
+        Image(systemName: model.panel == .format ? "chevron.up" : "chevron.down")
+            .font(.system(size: model.sideways ? 8 : 11, weight: .bold))
+    }
+
+    private var resolution: String {
+        model.settings.resolution == .auto ? "Auto" : model.settings.resolution.label
+    }
+
     private var label: String {
-        let res = model.settings.resolution == .auto ? "Auto" : model.settings.resolution.label
-        let fps = model.settings.fps == 0 ? "" : " · \(model.settings.fps)"
-        return res + fps
+        model.settings.fps == 0 ? resolution : "\(resolution) · \(model.settings.fps)"
     }
 }
 
@@ -830,13 +885,14 @@ private struct LensPicker: View {
                     model.selectLens(lens)
                 } label: {
                     Text(selected && model.settings.zoom > 1.05 ? zoomLabel(lens) : lens.label)
-                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .font(.system(size: lens == .front ? 11 : 13, weight: .semibold).monospacedDigit())
+                        .fixedSize()
                         .foregroundStyle(selected ? Theme.accentOnDark : .white)
                         .rotationEffect(.degrees(model.uiAngle))
                         .frame(minWidth: 44, minHeight: 36)
                         .padding(.horizontal, 4)
                         .background(Circle().fill(.black.opacity(selected ? 0.55 : 0.3))
-                            .frame(width: selected ? 42 : 34, height: selected ? 42 : 34))
+                            .frame(width: selected ? 42 : 38, height: selected ? 42 : 38))
                 }
                 .buttonStyle(.plain)
             }

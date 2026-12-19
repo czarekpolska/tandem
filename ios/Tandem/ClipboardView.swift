@@ -36,6 +36,7 @@ struct ClipboardView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .tabBarSpace()
             .scrollContentBackground(.hidden)
             .background(Theme.window.ignoresSafeArea())
             .navigationTitle("Schowek")

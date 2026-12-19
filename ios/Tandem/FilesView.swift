@@ -56,6 +56,7 @@ struct FilesView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 24)
             }
+            .tabBarSpace()
             .background(Theme.window.ignoresSafeArea())
             .navigationTitle("Pliki")
             .toolbar {
