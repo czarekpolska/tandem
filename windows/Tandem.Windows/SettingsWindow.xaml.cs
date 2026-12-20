@@ -85,6 +85,7 @@ public partial class SettingsWindow : Window
         var app = App.Current;
         bool connected = app.CameraLink?.PhoneConnected == true || app.PhoneLink?.Connected == true;
         GalleryPage.OnConnectionChanged();
+        HomePage.OnConnectionChanged();
         ContactsPage.OnConnectionChanged();
         MessagesPage.OnConnectionChanged();
         RefreshScene(connected);
@@ -111,16 +112,15 @@ public partial class SettingsWindow : Window
         var (title, tone, status, hint) = DescribeCamera(app, connected);
         CameraTitle.Text = title;
         SetStatus(CameraDot, CameraStatus, tone, status);
-        SetStatus(HomeCameraDot, HomeCameraStatus, tone, status);
         SetStatus(SettingsCameraDot, SettingsCameraStatus, tone, status);
         CameraHint.Text = hint;
         CameraHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
         RefreshCamera();
 
         // Przełączniki (każdy jest w dwóch miejscach: Główna + swoja strona)
-        HomeHeicBox.IsChecked = FilesHeicBox.IsChecked = _config.ConvertHeic;
-        HomeClipboardBox.IsChecked = ClipboardBox.IsChecked = _config.ShareClipboard;
-        HomeAutoStartBox.IsChecked = AutoStartBox.IsChecked = _config.AutoStart;
+        FilesHeicBox.IsChecked = _config.ConvertHeic;
+        ClipboardBox.IsChecked = _config.ShareClipboard;
+        AutoStartBox.IsChecked = _config.AutoStart;
         AutoApplyBox.IsChecked = _config.AutoApplyPhoneClipboard;
         (_config.Theme switch
         {
@@ -142,9 +142,15 @@ public partial class SettingsWindow : Window
 
     // ---------------------------------------------------------------- SMS-y
 
+    /// <summary>Coś nowego dla strony Aktywność (powiadomienie z iPhone'a).</summary>
+    public void RefreshActivity() => HomePage.Reload();
+
+    public void ShowGallery() => NavGallery.IsChecked = true;
+
     public void RefreshMessages()
     {
         MessagesPage.Reload();
+        HomePage.Reload();
         UpdateMessagesBadge();
     }
 
@@ -342,6 +348,7 @@ public partial class SettingsWindow : Window
                  : (FrameworkElement)HomePage;
         foreach (FrameworkElement p in Pages.Children) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
         UpdatePreviewActive();
+        if (page == HomePage) HomePage.Activate();
         if (page == GalleryPage) GalleryPage.Activate();
         if (page == ContactsPage) ContactsPage.Activate();
         if (page == MessagesPage) MessagesPage.Activate();
@@ -623,6 +630,7 @@ public partial class SettingsWindow : Window
 
     public void RefreshClipboardHistory()
     {
+        if (IsLoaded) HomePage.Reload();
         var rows = App.Current.ClipboardHistory.Snapshot()
             .OrderByDescending(e => e.Pinned) // przypięte na górze, reszta od najnowszych
             .Select(e => new ClipRow(e, this)).ToList();
@@ -639,9 +647,10 @@ public partial class SettingsWindow : Window
         CopyClip_Click(sender, e);
     }
 
-    private void CopyClip_Click(object sender, RoutedEventArgs e)
+    private void CopyClip_Click(object sender, RoutedEventArgs e) => CopyClip(EntryOf(sender));
+
+    public void CopyClip(ClipboardEntry entry)
     {
-        var entry = EntryOf(sender);
         if (entry.ImagePath is { } path)
         {
             if (App.Current.Clipboard?.CopyImage(path) != true)
@@ -730,6 +739,7 @@ public partial class SettingsWindow : Window
 
     public void RefreshTransfers()
     {
+        if (IsLoaded) HomePage.Reload();
         var all = App.Current.TransferHistory.Snapshot();
         var rows = all.Take(_transferLimit).Select(e => new TransferRow(e, this)).ToList();
         TransfersList.ItemsSource = rows;

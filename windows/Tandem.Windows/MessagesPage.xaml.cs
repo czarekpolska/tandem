@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -114,7 +114,15 @@ public partial class MessagesPage : UserControl
         ThreadName.Text = string.IsNullOrWhiteSpace(name) ? _address : name;
         ThreadAddress.Text = _address;
         ThreadAddress.Visibility = ThreadName.Text == _address ? Visibility.Collapsed : Visibility.Visible;
+        var letters = ThreadName.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => char.IsLetter(w[0])).Take(2)
+            .Select(w => char.ToUpper(w[0], Polish));
+        var initials = string.Concat(letters);
+        ThreadInitials.Text = initials.Length > 0 ? initials : "#";
+        CallButton.Visibility = MessageStore.CanReply(_address) ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void Call_Click(object sender, RoutedEventArgs e) =>
+        _ = PhoneActions.AskAsync("phone.call", _address, ThreadName.Text == _address ? null : ThreadName.Text, Window.GetWindow(this) as SettingsWindow);
 
     private void ShowThread()
     {

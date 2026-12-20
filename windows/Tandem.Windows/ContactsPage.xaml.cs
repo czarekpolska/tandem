@@ -403,28 +403,8 @@ public partial class ContactsPage : UserControl
     }
 
     /// <summary>iPhone otwiera połączenie albo Wiadomości (iOS pyta o potwierdzenie na telefonie).</summary>
-    private async Task AskPhoneAsync(string cmd, string number)
-    {
-        var link = Link;
-        if (link?.Connected != true)
-        {
-            Owner?.ShowToast("Otwórz Tandem na iPhonie");
-            return;
-        }
-        try
-        {
-            var name = (ContactsList.SelectedItem as ContactRow)?.DisplayName;
-            var reply = await link.RequestAsync(cmd, new JsonObject { ["number"] = number, ["name"] = name }, TimeSpan.FromSeconds(10));
-            // Tandem na iPhonie działa w tle: iOS każe najpierw stuknąć powiadomienie.
-            bool notified = reply.ValueKind == JsonValueKind.Object
-                && reply.TryGetProperty("notified", out var flag) && flag.ValueKind == JsonValueKind.True;
-            Owner?.ShowToast(notified ? "Stuknij powiadomienie na iPhonie" : cmd == "phone.call" ? "Potwierdź połączenie na iPhonie" : "Wiadomości otwarte na iPhonie");
-        }
-        catch (PhoneLinkException ex)
-        {
-            Owner?.ShowToast(ex.Code == "unknown" ? "Zaktualizuj Tandem na iPhonie" : ex.Message);
-        }
-    }
+    private Task AskPhoneAsync(string cmd, string number) =>
+        PhoneActions.AskAsync(cmd, number, (ContactsList.SelectedItem as ContactRow)?.DisplayName, Owner);
 
     // ---------------------------------------------------------------- wiersze
 

@@ -214,58 +214,8 @@
         <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="20,0,0,0">
         <Grid Grid.Row="1" Grid.Column="1" x:Name="Pages">
 
-            <!-- ============ Główna ============ -->
-            <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto">
-                <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Aktywność" Style="{StaticResource PageTitle}" />
-                    <!-- (karta telefonu jest teraz pod telefonem po lewej) -->
-
-                    <TextBlock Text="Szybkie ustawienia" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE722;" />
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse x:Name="HomeCameraDot" Style="{StaticResource StatusDot}" />
-                                <TextBlock x:Name="HomeCameraStatus" FontSize="12" />
-                            </StackPanel>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Kamera iPhone'a" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Wybierz „Tandem Camera” w Discordzie, Teams albo Zoomie." Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
-                            <CheckBox x:Name="HomeHeicBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="Heic_Changed" Unchecked="Heic_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Zamieniaj zdjęcia HEIC na JPG" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Oryginał HEIC jest usuwany po udanej konwersji." Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE77F;" />
-                            <CheckBox x:Name="HomeClipboardBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="Clipboard_Changed" Unchecked="Clipboard_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Udostępniaj schowek telefonowi" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Hasła z menedżerów haseł nigdy nie są wysyłane." Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7E8;" />
-                            <CheckBox x:Name="HomeAutoStartBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
-                            <TextBlock Text="Uruchamiaj razem z Windowsem" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
-                        </DockPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
+            <!-- ============ Aktywność ============ -->
+            <local:ActivityPage x:Name="HomePage" />
 
             <!-- ============ Pliki ============ -->
             <ScrollViewer x:Name="FilesPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">

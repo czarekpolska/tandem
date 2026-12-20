@@ -98,6 +98,10 @@ public sealed class Config
     public static string DefaultReceiveFolder => Path.Combine(WindowsShell.DownloadsFolder, "Tandem");
 
     public static string Folder { get; } =
+#if DEBUG
+        // Tylko wersja deweloperska: osobny folder z przykładowymi danymi do sprawdzania wyglądu.
+        Environment.GetEnvironmentVariable("TANDEM_DATA_DIR") is { Length: > 0 } dev ? dev :
+#endif
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Tandem");
 
     /// <summary>Obrazki z historii schowka.</summary>

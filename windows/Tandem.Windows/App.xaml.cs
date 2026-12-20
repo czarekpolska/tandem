@@ -382,6 +382,12 @@ public partial class App : Application
         return null;
     }
 
+    /// <summary>Powiadomienie z iPhone'a zapamiętane dla strony Aktywność.</summary>
+    public sealed record LoggedNotification(Tandem.Bluetooth.PhoneNotification Notification, DateTimeOffset At);
+
+    /// <summary>Ostatnie powiadomienia (najnowsze pierwsze), tylko w pamięci.</summary>
+    public List<LoggedNotification> RecentNotifications { get; } = [];
+
     private void OnPhoneNotification(Tandem.Bluetooth.PhoneNotification n)
     {
         if (!Config.PhoneNotifications) return;
@@ -391,7 +397,17 @@ public partial class App : Application
             Config.Save();
             _settingsWindow?.RefreshPhoneNotifications();
         }
-        if (!app.Muted) _phoneToasts.Show(n, Config.PhoneNotificationsContent);
+        if (!app.Muted)
+        {
+            _phoneToasts.Show(n, Config.PhoneNotificationsContent);
+            // Do Aktywności (tylko w pamięci, do zamknięcia Tandem). SMS-y są tam z historii Wiadomości.
+            if (n.AppId != MessagesAppId || !Config.PhoneMessages)
+            {
+                RecentNotifications.Insert(0, new LoggedNotification(n, DateTimeOffset.Now));
+                if (RecentNotifications.Count > 50) RecentNotifications.RemoveAt(RecentNotifications.Count - 1);
+                _settingsWindow?.RefreshActivity();
+            }
+        }
         // Nowy SMS: dopisujemy go do historii (iPhone potrzebuje chwili, zanim poda go na liście).
         if (n.AppId == MessagesAppId && Config.PhoneMessages) _ = RefreshMessagesAsync(TimeSpan.FromSeconds(1.5));
     }

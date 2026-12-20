@@ -317,6 +317,21 @@
         </Setter>
     </Style>
 
+    <!-- Pole tekstowe bez własnej ramki – do środka zaokrąglonego Bordera (szukajka, pole wiadomości). -->
+    <Style x:Key="BareTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Height" Value="Auto" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                  Background="{TemplateBinding Background}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Pasek postępu: 4px, tor line, wypełnienie accent -->
     <Style TargetType="ProgressBar">
         <Setter Property="Height" Value="4" />
