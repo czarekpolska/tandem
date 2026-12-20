@@ -37,6 +37,7 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         SourceInitialized += (_, _) => TandemTheme.ApplyFrame(this);
         Phone.AppClicked += OnPhoneApp;
+        InitPhoneWidgets();
         TandemTheme.Changed += OnThemeChanged;
         Closed += (_, _) => TandemTheme.Changed -= OnThemeChanged;
         VersionText.Text = $"Tandem {typeof(App).Assembly.GetName().Version?.ToString(3)}";
@@ -89,6 +90,7 @@ public partial class SettingsWindow : Window
         ContactsPage.OnConnectionChanged();
         MessagesPage.OnConnectionChanged();
         RefreshScene(connected);
+        if (connected) _ = RefreshLatestPhotoAsync();
         SettingsDeviceName.Text = DeviceName.Text;
         SetStatus(SettingsPhoneDot, SettingsPhoneStatus, _config.PairedDeviceName is null ? Tone.Wait : connected ? Tone.Ok : Tone.Neutral,
             _config.PairedDeviceName is null ? "Nie sparowano – pokaż kod QR poniżej"
@@ -197,6 +199,7 @@ public partial class SettingsWindow : Window
         PhoneNotesHint.Visibility = hint.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         PhoneNotesPairButton.Visibility = state == PhoneLinkState.NeedsPairing ? Visibility.Visible : Visibility.Collapsed;
         SetConn(ConnBt, state == PhoneLinkState.Connected, "Bluetooth: połączony", "Bluetooth: niepołączony");
+        UpdateMusic();
 
         var apps = _config.PhoneApps.Select(a => new PhoneAppRow(a.Key, a.Value.Name, !a.Value.Muted))
             .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -346,6 +349,8 @@ public partial class SettingsWindow : Window
                  : sender == NavSettings ? SettingsPage
                  : (FrameworkElement)HomePage;
         foreach (FrameworkElement p in Pages.Children) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+        if (Phone.Editing) Phone.SetEditing(false);
+        _ = RefreshLatestPhotoAsync();
         UpdatePreviewActive();
         if (page == HomePage) HomePage.Activate();
         if (page == GalleryPage) GalleryPage.Activate();

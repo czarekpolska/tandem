@@ -54,7 +54,7 @@ public sealed class PhoneLink
         return JsonDocument.Parse(File.ReadAllText(json)).RootElement.Clone();
     }
 #else
-    private const string? Demo = null;
+    private static readonly string? Demo = null;
     private static Task<JsonElement> DemoRequestAsync(string cmd, JsonObject? args, Action<int, byte[]>? onBinary) => throw new InvalidOperationException();
 #endif
 

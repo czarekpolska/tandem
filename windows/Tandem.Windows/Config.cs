@@ -36,6 +36,15 @@ public sealed class Config
     /// <summary>Wersja, o której dymek „Jest nowa wersja” już się pokazał (żeby nie powtarzać).</summary>
     public string? UpdateAnnounced { get; set; }
 
+    /// <summary>Widżety na telefonie po lewej, od góry: battery, photo, music (usunięte w trybie układania znikają z listy).</summary>
+    public List<string> PhoneWidgets { get; set; } = ["battery", "photo", "music"];
+
+    /// <summary>Ikonki na ekranie telefonu po lewej (dok: Kontakty, Wiadomości, Kamera – stały).</summary>
+    public List<string> PhoneHomeApps { get; set; } = ["today", "photo", "file", "clip", "screen", "gear"];
+
+    /// <summary>Widżet Muzyka: "iphone" albo "pc".</summary>
+    public string PhoneMusicSource { get; set; } = "iphone";
+
     /// <summary>Wygląd: "system" (jak Windows), "light" albo "dark".</summary>
     public string Theme { get; set; } = "system";
 

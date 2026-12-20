@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Security.Cryptography;
@@ -36,6 +36,30 @@ public sealed class PhoneNotifications
     public event Action<PhoneNotification>? Added;
     /// <summary>Przeczytane albo usunięte na iPhonie.</summary>
     public event Action<uint>? Removed;
+
+    /// <summary>Bateria iPhone'a w % (null = nieznana / brak połączenia). Widżet na telefonie po lewej.</summary>
+    public int? Battery { get; private set; }
+    /// <summary>Muzyka grająca na iPhonie (null = nic albo brak połączenia).</summary>
+    public PhoneMedia? Media { get; private set; }
+    public event Action? BatteryChanged;
+    public event Action? MediaChanged;
+
+    private void SetBattery(int? level)
+    {
+        if (Battery == level) return;
+        Battery = level;
+        BatteryChanged?.Invoke();
+    }
+
+    private void SetMedia(PhoneMedia? media)
+    {
+        if (Media == media) return;
+        Media = media;
+        MediaChanged?.Invoke();
+    }
+
+    /// <summary>Pauza / następny utwór na iPhonie (PhoneExtras.TogglePlayPause, NextTrack…).</summary>
+    public Task<bool> MediaCommandAsync(byte command) => _connection?.Extras?.CommandAsync(command) ?? Task.FromResult(false);
 
     /// <summary>Identyfikator usługi Tandem na iPhonie – musi zgadzać się z BluetoothBeacon.serviceID(token:).</summary>
     public static Guid ServiceId(string token) =>
@@ -191,13 +215,19 @@ public sealed class PhoneNotifications
                     failures = 0;
                     _connection = connection;
                     SetState(LinkState.Connected, cancel);
+                    _ = connection.StartExtrasAsync();
                     await connection.Closed.WaitAsync(cancel);
                 }
                 else failures++;
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex) when (IsBluetoothError(ex)) { failures++; }
-            finally { _connection = null; }
+            finally
+            {
+                _connection = null;
+                SetBattery(null);
+                SetMedia(null);
+            }
 
             SetState(LinkState.Connecting, cancel);
             try { await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 2 + failures * 4)), cancel); }
@@ -245,6 +275,16 @@ public sealed class PhoneNotifications
         private GattCharacteristic? _source, _data, _control;
 
         public Task Closed => _closed.Task;
+        public PhoneExtras? Extras { get; private set; }
+
+        /// <summary>Bateria i muzyka (po powiadomieniach, żeby nie opóźniać tego, co najważniejsze).</summary>
+        public async Task StartExtrasAsync()
+        {
+            if (_device is null) return;
+            Extras = new PhoneExtras(owner.SetBattery, owner.SetMedia);
+            try { await Extras.StartAsync(_device); }
+            catch (Exception ex) when (IsBluetoothError(ex)) { }
+        }
 
         public async Task<bool> OpenAsync(string deviceId, CancellationToken cancel)
         {
@@ -361,6 +401,7 @@ public sealed class PhoneNotifications
             if (_device is not null) _device.ConnectionStatusChanged -= OnStatus;
             if (_data is not null) _data.ValueChanged -= OnData;
             if (_source is not null) _source.ValueChanged -= OnSource;
+            Extras?.Dispose();
             _closed.TrySetResult();
             _service?.Dispose();
             _session?.Dispose();

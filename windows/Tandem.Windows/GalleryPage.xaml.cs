@@ -1068,6 +1068,10 @@ public partial class GalleryPage : UserControl
         finally { _dragging = false; }
     }
 
+    /// <summary>Widżet „Najnowsze zdjęcie”: pobiera zdjęcie do pamięci podręcznej (jak przy przeciąganiu) i zwraca jego pliki.</summary>
+    public async Task<List<string>> CacheForDragAsync(PhoneAsset asset) =>
+        (await EnsureCachedAsync([new AssetTile(asset)], null)).Where(File.Exists).ToList();
+
     /// <summary>Pobiera brakujące zasoby do pamięci podręcznej; zwraca pliki wszystkich podanych (w kolejności).</summary>
     private async Task<List<string>> EnsureCachedAsync(List<AssetTile> tiles, Action<int, int>? progress)
     {

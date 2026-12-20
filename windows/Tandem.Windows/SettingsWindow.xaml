@@ -256,6 +256,9 @@
         <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="20,0,0,0">
         <Grid Grid.Row="1" Grid.Column="1" x:Name="Pages">
 
+            <!-- ============ Układanie telefonu (galeria widżetów) ============ -->
+            <local:PhoneLayoutPage x:Name="LayoutPage" Visibility="Collapsed" />
+
             <!-- ============ Aktywność ============ -->
             <local:ActivityPage x:Name="HomePage" />
 
@@ -886,6 +889,16 @@
                                 </StackPanel>
                             </Border>
                             <TextBlock Text="Motyw" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12" Margin="0,0,0,8">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
+                            <Button DockPanel.Dock="Right" Content="Ułóż" Height="34" FontWeight="SemiBold" BorderThickness="0" Click="ArrangePhone_Click" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Telefon po lewej" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Widżety i ikonki. Możesz też przytrzymać ekran telefonu." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
                         </DockPanel>
                     </Border>
 

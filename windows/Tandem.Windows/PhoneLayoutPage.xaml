@@ -1,0 +1,18 @@
+<UserControl x:Class="Tandem.PhoneLayoutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Układanie telefonu po lewej: galeria widżetów i ikonek do dodania (tryb układania). -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="32,22,32,24">
+            <TextBlock Text="Układanie telefonu" FontSize="28" FontWeight="SemiBold" />
+            <TextBlock FontSize="14" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
+                       Text="Przeciągnij ikonkę w nowe miejsce. Minus usuwa z ekranu, ale nie z Tandem. Gotowe – przycisk na telefonie." />
+            <TextBlock Text="Widżety" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,10" />
+            <UniformGrid x:Name="WidgetsGrid" Columns="3" />
+            <StackPanel x:Name="AppsSection">
+                <TextBlock Text="Ikonki" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,10" />
+                <WrapPanel x:Name="AppsPanel" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
