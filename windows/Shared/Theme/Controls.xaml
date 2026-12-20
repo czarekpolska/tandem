@@ -359,9 +359,10 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
     <!-- Karty w grupie stoją co 4px; Margin ustawia kod/XAML -->
+    <!-- Wiersze w grupie zlewają się w jedną kartę (wspólna kreska między nimi); pierwszy/ostatni ustawia rogi w XAML. -->
     <Style x:Key="GroupCard" TargetType="Border" BasedOn="{StaticResource Card}">
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Margin" Value="0,0,0,-1" />
         <Setter Property="Padding" Value="16,12" />
         <Setter Property="MinHeight" Value="60" />
     </Style>
@@ -377,14 +378,8 @@
     </Style>
 
     <!-- Przełącznik z opisem stanu po lewej („Włączone” / „Wyłączone”), jak w Ustawieniach Windows 11. -->
-    <Style x:Key="LabeledToggleSwitch" TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}">
-        <Setter Property="Content" Value="Wyłączone" />
-        <Style.Triggers>
-            <Trigger Property="IsChecked" Value="True">
-                <Setter Property="Content" Value="Włączone" />
-            </Trigger>
-        </Style.Triggers>
-    </Style>
+    <!-- Dawniej z napisem „Włączone/Wyłączone”; w nowym wyglądzie sam przełącznik (jak na iPhonie). -->
+    <Style x:Key="LabeledToggleSwitch" TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}" />
 
     <!-- Pozycja menu bocznego: RadioButton, Tag = znak z Segoe Fluent Icons. Zaznaczona: tło, kreska accent, ikona accent-text. -->
     <Style x:Key="NavItem" TargetType="RadioButton">

@@ -352,6 +352,7 @@ public partial class SettingsWindow : Window
         if (page == ContactsPage) ContactsPage.Activate();
         if (page == MessagesPage) MessagesPage.Activate();
         if (page == ScreenPage) RefreshScreen();
+        else Phone.SetMirror(false);
         if (page == SettingsPage) _ = RefreshCacheSizeAsync();
         else if (_addressShown) SetAddressShown(false);
 
@@ -372,6 +373,21 @@ public partial class SettingsWindow : Window
 
     /// <summary>Otwiera stronę Ustawienia (np. z przycisku „Ustawienia…” na stronach Pliki i Schowek).</summary>
     public void ShowSettingsPage() => NavSettings.IsChecked = true;
+
+    /// <summary>Ustawienia na konkretnej stronie: "SetConnection", "SetNotes"…</summary>
+    public void ShowSettingsPage(string section)
+    {
+        NavSettings.IsChecked = true;
+        if (FindName("Nav" + section) is RadioButton nav) nav.IsChecked = true;
+    }
+
+    private void SettingsNav_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string name } || SettingsScroll is null) return;
+        foreach (var section in new[] { SetLook, SetGeneral, SetConnection, SetNotes, SetFiles, SetClipboard, SetAbout, SetCamera })
+            if (section is not null) section.Visibility = section.Name == name ? Visibility.Visible : Visibility.Collapsed;
+        SettingsScroll.ScrollToTop();
+    }
 
     // ---------------------------------------------------------------- zasłonięty adres IP (Ustawienia → Połączenie)
 

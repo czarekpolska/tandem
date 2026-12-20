@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using Tandem.AirPlay;
 
@@ -61,6 +61,7 @@ public partial class SettingsWindow
                 ? $"iPhone wysyła dźwięk w formacie, którego Tandem jeszcze nie zna (ct={screen.AudioCodec})."
                 : "Gra z głośników komputera – Discord przekaże go razem z oknem.";
         UpdateScreenStats();
+        UpdatePhoneMirror();
 
         if (ScreenPage.Visibility == Visibility.Visible)
         {
@@ -80,14 +81,28 @@ public partial class SettingsWindow
             return;
         }
         ScreenStatsText.Text = screen.Streaming && screen.Width > 0
-            ? $"{screen.Width}×{screen.Height} · {screen.Fps:0} kl./s" + (screen.AudioSupported && App.Current.Config.ScreenAudio ? " · dźwięk" : "")
-            : screen.Running ? "Odbiornik gotowy" : "";
+            ? $"{screen.Width} × {screen.Height} · {screen.Fps:0} kl/s" + (screen.AudioSupported && App.Current.Config.ScreenAudio ? " · dźwięk" : "")
+            : "";
+        UpdatePhoneMirror();
         if (ScreenLogBox.Visibility == Visibility.Visible) ScreenLogBox.Text = string.Join("\n", screen.RecentLog);
+    }
+
+    /// <summary>Na zakładce Ekran telefon po lewej pokazuje sklonowany ekran iPhone'a.</summary>
+    private void UpdatePhoneMirror()
+    {
+        var screen = App.Current.Screen;
+        bool on = ScreenPage.Visibility == Visibility.Visible;
+        bool enabled = App.Current.Config.ScreenMirroring;
+        Phone.SetMirror(on, screen.Frame,
+            enabled ? "Czekam na iPhone'a" : "Klonowanie wyłączone",
+            enabled ? "Centrum sterowania → Klonowanie ekranu → " + screen.DefaultName : "Włącz „Odbieraj klonowanie ekranu”.",
+            screen.Streaming && screen.Fps > 0 ? $"Na żywo · {screen.Fps:0} kl/s" : "Na żywo");
     }
 
     /// <summary>Nowa klatka innego rozmiaru (np. obrót telefonu) – podgląd dostaje nowy obraz.</summary>
     public void OnScreenFrameChanged()
     {
+        UpdatePhoneMirror();
         ScreenPreview.Source = App.Current.Screen.Frame;
         ScreenPreviewOverlay.Visibility = App.Current.Screen.Frame is null ? Visibility.Visible : Visibility.Collapsed;
     }

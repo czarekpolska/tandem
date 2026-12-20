@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Tandem;
@@ -37,6 +38,19 @@ public partial class PhoneView : UserControl
                    : sender == AppMsg ? "msg"
                    : "cam";
         AppClicked?.Invoke(key);
+    }
+
+    /// <summary>Zakładka Ekran: telefon pokazuje sklonowany ekran iPhone'a (frame = null → czekanie z podpowiedzią).</summary>
+    public void SetMirror(bool on, ImageSource? frame = null, string title = "", string text = "", string live = "Na żywo")
+    {
+        Mirror.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        if (!ReferenceEquals(MirrorImage.Source, frame)) MirrorImage.Source = frame;
+        MirrorWaiting.Visibility = frame is null ? Visibility.Visible : Visibility.Collapsed;
+        MirrorLive.Visibility = frame is null ? Visibility.Collapsed : Visibility.Visible;
+        MirrorTitle.Text = title;
+        MirrorText.Text = text;
+        MirrorLiveText.Text = live;
     }
 
     /// <summary>Niepołączony telefon: przyciemniony ekran z podpowiedzią.</summary>

@@ -141,6 +141,33 @@
             <Setter Property="FontSize" Value="28" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <!-- Pozycja menu Ustawień (lewa kolumna) -->
+        <Style x:Key="SettingsNavItem" TargetType="RadioButton">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="Foreground" Value="{DynamicResource InkMutedBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="8" Padding="14,0" Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgControlHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Kwadracik z ikonką na początku wiersza ustawień -->
         <Style x:Key="RowBadge" TargetType="Border">
             <Setter Property="Width" Value="32" />
@@ -350,336 +377,346 @@
             <!-- ============ Wiadomości ============ -->
             <local:MessagesPage x:Name="MessagesPage" Visibility="Collapsed" />
 
-            <!-- ============ Ekran (klonowanie ekranu iPhone'a, AirPlay) ============ -->
+            <!-- ============ Ekran (klonowanie ekranu iPhone'a, AirPlay) – podgląd na żywo jest w telefonie po lewej ============ -->
             <ScrollViewer x:Name="ScreenPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Ekran iPhone'a" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource Card}">
+                <StackPanel Margin="32,22,32,24">
+                    <DockPanel>
+                        <Button x:Name="ScreenDisconnectButton" DockPanel.Dock="Right" Margin="8,0,0,0" Height="40" Click="ScreenDisconnect_Click"
+                                Background="#D92D20" Foreground="White" BorderThickness="0" FontWeight="SemiBold"
+                                ToolTip="Rozłącz iPhone'a (na telefonie klonowanie się wyłączy)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE71A;" Foreground="White" Margin="0,0,8,0" />
+                                <TextBlock Text="Zakończ" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ScreenWindowButton" DockPanel.Dock="Right" Height="40" BorderThickness="0" FontWeight="SemiBold" Click="ScreenWindow_Click"
+                                ToolTip="Osobne okno z samym ekranem telefonu – do udostępnienia w Discordzie">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" Margin="0,0,8,0" />
+                                <TextBlock Text="Otwórz okno" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Text="Ekran iPhone'a" Style="{StaticResource PageHeading}" />
+                    </DockPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <Ellipse x:Name="ScreenDot" Style="{StaticResource StatusDot}" />
+                        <TextBlock x:Name="ScreenTitle" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" />
+                        <TextBlock Text=" · " FontSize="13" Foreground="{DynamicResource InkMutedBrush}" />
+                        <TextBlock x:Name="ScreenStatus" FontSize="13" />
+                    </StackPanel>
+
+                    <Border CornerRadius="16" Background="{DynamicResource BgControlBrush}" Padding="18,14" Margin="0,14,0,0">
                         <DockPanel>
-                            <Border Width="48" Height="48" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" Margin="0,0,16,0">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xEC15;" FontSize="24" HorizontalAlignment="Center"
-                                           Foreground="{DynamicResource AccentTextBrush}" />
-                            </Border>
-                            <Button x:Name="ScreenDisconnectButton" DockPanel.Dock="Right" Content="Zakończ" VerticalAlignment="Center"
-                                    Margin="12,0,0,0" Click="ScreenDisconnect_Click" ToolTip="Rozłącz iPhone'a (na telefonie klonowanie się wyłączy)" />
-                            <Button x:Name="ScreenWindowButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center"
-                                    Margin="12,0,0,0" Click="ScreenWindow_Click">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" Foreground="{DynamicResource OnAccentBrush}" Margin="0,0,8,0" />
-                                    <TextBlock Text="Otwórz okno" />
-                                </StackPanel>
-                            </Button>
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8EA;" FontSize="22" Foreground="{DynamicResource InkMutedBrush}" Margin="0,0,14,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="ScreenStatsText" DockPanel.Dock="Right" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" />
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="ScreenTitle" FontWeight="SemiBold" />
-                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                    <Ellipse x:Name="ScreenDot" Style="{StaticResource StatusDot}" />
-                                    <TextBlock x:Name="ScreenStatus" FontSize="12" />
-                                </StackPanel>
-                                <TextBlock x:Name="ScreenHint" Style="{StaticResource RowDesc}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="Podgląd na żywo jest w telefonie po lewej" FontWeight="SemiBold" />
+                                <TextBlock x:Name="ScreenHint" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
-
-                    <!-- Podgląd -->
-                    <TextBlock Text="Podgląd" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
-                        <StackPanel>
-                            <Grid Height="338" Background="#0E0E12">
-                                <Image x:Name="ScreenPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                                <StackPanel x:Name="ScreenPreviewOverlay" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xEC15;" FontSize="32" HorizontalAlignment="Center" Foreground="#A3A3AF" />
-                                    <TextBlock x:Name="ScreenPreviewTitle" Foreground="#F2F2F6" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                               Margin="0,12,0,0" Text="Czekam na iPhone'a" />
-                                    <TextBlock x:Name="ScreenPreviewText" Foreground="#A3A3AF" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
-                                               Margin="0,4,0,0" />
-                                </StackPanel>
-                            </Grid>
-                            <TextBlock x:Name="ScreenStatsText" Style="{StaticResource Caption}" Margin="16,10" />
+                    <!-- Stary podgląd: obraz trafia teraz do telefonu po lewej (zostaje dla kodu, niewidoczny) -->
+                    <Grid Visibility="Collapsed">
+                        <Image x:Name="ScreenPreview" />
+                        <StackPanel x:Name="ScreenPreviewOverlay">
+                            <TextBlock x:Name="ScreenPreviewTitle" />
+                            <TextBlock x:Name="ScreenPreviewText" />
                         </StackPanel>
-                    </Border>
+                    </Grid>
 
-                    <!-- Ustawienia -->
-                    <TextBlock Text="Ustawienia" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xEC15;" />
-                            <CheckBox x:Name="ScreenEnabledBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="ScreenEnabled_Changed" Unchecked="ScreenEnabled_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Odbieraj klonowanie ekranu" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Komputer jest widoczny na iPhonie w Centrum sterowania → Klonowanie ekranu." Style="{StaticResource RowDesc}" />
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.25*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource Card}" Padding="0" VerticalAlignment="Top">
+                            <StackPanel>
+                                <DockPanel Margin="16,12">
+                                    <Border Style="{StaticResource RowBadge}"><TextBlock Style="{StaticResource Icon}" Text="&#xEC15;" HorizontalAlignment="Center" /></Border>
+                                    <CheckBox x:Name="ScreenEnabledBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                              Checked="ScreenEnabled_Changed" Unchecked="ScreenEnabled_Changed" AutomationProperties.Name="Odbieraj klonowanie ekranu" />
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="Odbieraj klonowanie ekranu" FontWeight="SemiBold" />
+                                        <TextBlock Text="Komputer widać w Centrum sterowania → Klonowanie ekranu." FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border Height="1" Background="{DynamicResource LineBrush}" />
+                                <DockPanel Margin="16,12">
+                                    <Border Style="{StaticResource RowBadge}"><TextBlock Style="{StaticResource Icon}" Text="&#xE767;" HorizontalAlignment="Center" /></Border>
+                                    <CheckBox x:Name="ScreenAudioBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                              Checked="ScreenAudio_Changed" Unchecked="ScreenAudio_Changed" AutomationProperties.Name="Dźwięk z iPhone'a" />
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="Dźwięk z iPhone'a" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="ScreenAudioDesc" Text="Gra z głośników komputera – Discord przekaże go razem z oknem." FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border Height="1" Background="{DynamicResource LineBrush}" />
+                                <DockPanel Margin="16,12">
+                                    <Border Style="{StaticResource RowBadge}"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" HorizontalAlignment="Center" /></Border>
+                                    <CheckBox x:Name="ScreenOpenWindowBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                              Checked="ScreenOpenWindow_Changed" Unchecked="ScreenOpenWindow_Changed" AutomationProperties.Name="Otwieraj okno po połączeniu" />
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="Otwieraj okno po połączeniu" FontWeight="SemiBold" />
+                                        <TextBlock Text="Osobne okno z samym ekranem telefonu – to je udostępniasz w Discordzie." FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border Height="1" Background="{DynamicResource LineBrush}" />
+                                <StackPanel Margin="16,12">
+                                    <DockPanel>
+                                        <Border Style="{StaticResource RowBadge}"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AC;" HorizontalAlignment="Center" /></Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Nazwa na iPhonie" FontWeight="SemiBold" />
+                                            <TextBlock Text="Tak komputer widać w „Klonowaniu ekranu”." FontSize="13" Foreground="{DynamicResource InkMutedBrush}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="46,8,0,0">
+                                        <Button DockPanel.Dock="Right" Content="Zapisz" Height="34" FontWeight="SemiBold" BorderThickness="0" Margin="8,0,0,0" Click="ScreenName_Click" />
+                                        <TextBox x:Name="ScreenNameBox" Height="34" AutomationProperties.Name="Nazwa na iPhonie" />
+                                    </DockPanel>
+                                </StackPanel>
                             </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE767;" />
-                            <CheckBox x:Name="ScreenAudioBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="ScreenAudio_Changed" Unchecked="ScreenAudio_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Dźwięk z iPhone'a" Style="{StaticResource RowTitle}" />
-                                <TextBlock x:Name="ScreenAudioDesc" Text="Gra z głośników komputera – Discord przekaże go razem z oknem." Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                        </Border>
+                        <Border Grid.Column="2" CornerRadius="16" Background="{DynamicResource BgControlBrush}" Padding="18,16" VerticalAlignment="Top">
+                            <StackPanel>
+                                <TextBlock Text="Jak streamować na Discordzie" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <DockPanel Margin="0,8,0,0">
+                                    <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource BgSurfaceBrush}" Margin="0,0,10,0" VerticalAlignment="Top">
+                                        <TextBlock Text="1" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap">Na iPhonie: Centrum sterowania → <Run FontWeight="SemiBold" Foreground="{DynamicResource InkBrush}">Klonowanie ekranu</Run> → <Run x:Name="ScreenNameRun" FontWeight="SemiBold" Foreground="{DynamicResource InkBrush}" />. Ta sama sieć Wi-Fi.</TextBlock>
+                                </DockPanel>
+                                <DockPanel Margin="0,8,0,0">
+                                    <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource BgSurfaceBrush}" Margin="0,0,10,0" VerticalAlignment="Top">
+                                        <TextBlock Text="2" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap">Otworzy się okno <Run FontWeight="SemiBold" Foreground="{DynamicResource InkBrush}">„Ekran iPhone'a”</Run> (albo „Otwórz okno”).</TextBlock>
+                                </DockPanel>
+                                <DockPanel Margin="0,8,0,0">
+                                    <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource BgSurfaceBrush}" Margin="0,0,10,0" VerticalAlignment="Top">
+                                        <TextBlock Text="3" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap">W Discordzie: <Run FontWeight="SemiBold" Foreground="{DynamicResource InkBrush}">Udostępnij ekran → Aplikacje → „Ekran iPhone'a”</Run>.</TextBlock>
+                                </DockPanel>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                           Text="Wskazówka: telefon obrócony poziomo (np. w grach) daje szeroki obraz na cały stream. Pierwsze połączenie może wymagać zgody zapory Windows." />
+                                <Button Style="{StaticResource SubtleButton}" HorizontalAlignment="Left" Margin="-12,6,0,0" FontSize="13"
+                                        Foreground="{DynamicResource InkMutedBrush}" Click="ScreenLog_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE943;" FontSize="13" Margin="0,0,6,0" />
+                                        <TextBlock Text="Szczegóły połączenia (dla Claude'a)" />
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8A7;" />
-                            <CheckBox x:Name="ScreenOpenWindowBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                      Checked="ScreenOpenWindow_Changed" Unchecked="ScreenOpenWindow_Changed" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Otwieraj okno po połączeniu" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Osobne okno z samym ekranem telefonu – to je udostępniasz w Discordzie." Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8AC;" />
-                            <Button DockPanel.Dock="Right" Content="Zapisz" VerticalAlignment="Center" Margin="8,0,0,0" Click="ScreenName_Click" />
-                            <TextBox x:Name="ScreenNameBox" DockPanel.Dock="Right" Width="200" VerticalAlignment="Center" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Nazwa na iPhonie" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Tak komputer wygląda na liście „Klonowanie ekranu”." Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-
-                    <!-- Jak to działa -->
-                    <TextBlock Text="Jak streamować na Discordzie" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock TextWrapping="Wrap" Style="{StaticResource Body}">
-                                <Run FontWeight="SemiBold">1.</Run> Na iPhonie: Centrum sterowania → <Run FontWeight="SemiBold">Klonowanie ekranu</Run> → wybierz
-                                <Run x:Name="ScreenNameRun" FontWeight="SemiBold" />. iPhone i komputer muszą być w tej samej sieci Wi-Fi.
-                            </TextBlock>
-                            <TextBlock TextWrapping="Wrap" Style="{StaticResource Body}" Margin="0,8,0,0">
-                                <Run FontWeight="SemiBold">2.</Run> Otworzy się okno <Run FontWeight="SemiBold">„Ekran iPhone'a”</Run> (albo kliknij „Otwórz okno”).
-                            </TextBlock>
-                            <TextBlock TextWrapping="Wrap" Style="{StaticResource Body}" Margin="0,8,0,0">
-                                <Run FontWeight="SemiBold">3.</Run> W Discordzie: <Run FontWeight="SemiBold">Udostępnij ekran → Aplikacje → „Ekran iPhone'a”</Run>. Dźwięk z telefonu idzie razem z oknem.
-                            </TextBlock>
-                            <TextBlock TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,10,0,0"
-                                       Text="Wskazówka: telefon obrócony poziomo (np. w grach) daje szeroki obraz na cały stream. Pierwsze połączenie może wymagać zgody zapory Windows." />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Diagnostyka -->
-                    <Button Style="{StaticResource SubtleButton}" Content="Szczegóły połączenia (dla Claude'a)" HorizontalAlignment="Left"
-                            Margin="0,16,0,0" Click="ScreenLog_Click" />
-                    <TextBox x:Name="ScreenLogBox" IsReadOnly="True" FontFamily="Consolas" FontSize="11" Height="220" Margin="0,8,0,0"
+                        </Border>
+                    </Grid>
+                    <TextBox x:Name="ScreenLogBox" IsReadOnly="True" FontFamily="Consolas" FontSize="11" Height="220" Margin="0,12,0,0"
                              VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" Visibility="Collapsed" />
                 </StackPanel>
             </ScrollViewer>
 
-            <ScrollViewer x:Name="CameraPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Kamera" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource Card}">
+            <Grid x:Name="CameraPage" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="372" />
+                </Grid.ColumnDefinitions>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="32,22,16,24">
                         <DockPanel>
-                            <Border Width="48" Height="48" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" Margin="0,0,16,0">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE722;" FontSize="24" HorizontalAlignment="Center"
-                                           Foreground="{DynamicResource AccentTextBrush}" />
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="CameraTitle" FontWeight="SemiBold" />
-                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                    <Ellipse x:Name="CameraDot" Style="{StaticResource StatusDot}" />
-                                    <TextBlock x:Name="CameraStatus" FontSize="12" />
-                                </StackPanel>
-                                <TextBlock x:Name="CameraHint" Style="{StaticResource RowDesc}" Margin="0,8,0,0" />
-                            </StackPanel>
+                            <CheckBox x:Name="PreviewToggle" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" Content="Podgląd" VerticalAlignment="Center"
+                                      Foreground="{DynamicResource InkBrush}" FontWeight="SemiBold" FontSize="13"
+                                      Checked="Preview_Changed" Unchecked="Preview_Changed" AutomationProperties.Name="Podgląd" />
+                            <TextBlock Text="Kamera" Style="{StaticResource PageHeading}" />
                         </DockPanel>
-                    </Border>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
+                            <Ellipse x:Name="CameraDot" Style="{StaticResource StatusDot}" />
+                            <TextBlock x:Name="CameraTitle" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" />
+                            <TextBlock Text=" · " FontSize="13" Foreground="{DynamicResource InkMutedBrush}" />
+                            <TextBlock x:Name="CameraStatus" FontSize="13" />
+                        </StackPanel>
+                        <TextBlock x:Name="CameraHint" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" Margin="0,-6,0,12" TextWrapping="Wrap" />
 
-                    <!-- Podgląd -->
-                    <DockPanel Margin="0,24,0,8">
-                        <CheckBox x:Name="PreviewToggle" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                  Checked="Preview_Changed" Unchecked="Preview_Changed" />
-                        <TextBlock Text="Podgląd" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <Border Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
-                        <StackPanel>
-                            <Grid x:Name="PreviewArea" Height="338" Background="#0E0E12">
+                        <Border CornerRadius="16" Background="#0E0E12" ClipToBounds="True">
+                            <Grid x:Name="PreviewArea" Height="242">
+                                <Grid.Clip>
+                                    <RectangleGeometry Rect="0,0,2000,242" RadiusX="16" RadiusY="16" />
+                                </Grid.Clip>
                                 <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Cross" MouseLeftButtonUp="Preview_Click"
                                        RenderOptions.BitmapScalingMode="HighQuality" ToolTip="Kliknij, aby ustawić ostrość i jasność w tym miejscu" />
                                 <Canvas IsHitTestVisible="False">
-                                    <Border x:Name="FocusRing" Width="56" Height="56" BorderThickness="1.5" CornerRadius="4"
-                                            BorderBrush="{DynamicResource AccentTextBrush}" Opacity="0" />
+                                    <Border x:Name="FocusRing" Width="56" Height="56" BorderThickness="1.5" CornerRadius="4" BorderBrush="#FFD60A" Opacity="0" />
                                 </Canvas>
-                                <StackPanel x:Name="PreviewOverlay" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400">
-                                    <TextBlock x:Name="PreviewOverlayIcon" Style="{StaticResource Icon}" Text="&#xE714;" FontSize="32"
+                                <StackPanel x:Name="PreviewOverlay" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="360">
+                                    <TextBlock x:Name="PreviewOverlayIcon" Style="{StaticResource Icon}" Text="&#xE714;" FontSize="30"
                                                HorizontalAlignment="Center" Foreground="#A3A3AF" />
                                     <TextBlock x:Name="PreviewOverlayTitle" Foreground="#F2F2F6" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                               Margin="0,12,0,0" Text="Podgląd jest wyłączony" />
+                                               Margin="0,10,0,0" Text="Podgląd jest wyłączony" />
                                     <TextBlock x:Name="PreviewOverlayText" Foreground="#A3A3AF" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
                                                Margin="0,4,0,0" />
-                                    <Button x:Name="PreviewOnButton" Style="{StaticResource PrimaryButton}" Content="Włącz podgląd" Margin="0,16,0,0"
-                                            HorizontalAlignment="Center" Click="PreviewOn_Click" />
+                                    <Button x:Name="PreviewOnButton" Content="Włącz podgląd" Margin="0,14,0,0" Height="36" FontWeight="SemiBold"
+                                            Background="White" Foreground="#171717" BorderThickness="0" HorizontalAlignment="Center" Click="PreviewOn_Click" />
                                 </StackPanel>
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" Padding="9,3" CornerRadius="10" Background="#80000000">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=CameraStatsText}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock x:Name="CameraStatsText" Foreground="White" FontSize="12" />
+                                </Border>
                             </Grid>
-                            <DockPanel Margin="16,10">
-                                <TextBlock x:Name="CameraHotText" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource WarningBrush}"
-                                           Text="iPhone się grzeje – mniej klatek" Visibility="Collapsed" />
-                                <TextBlock x:Name="CameraStatsText" Style="{StaticResource Caption}" />
-                            </DockPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Obraz -->
-                    <TextBlock Text="Obraz" Style="{StaticResource SectionHeader}" />
-                    <TextBlock x:Name="CameraControlsHint" Style="{StaticResource Caption}" Margin="0,-4,0,8" TextWrapping="Wrap"
-                               Text="Ustawienia zmienisz, gdy na iPhonie będzie otwarta karta Kamera." />
-                    <StackPanel x:Name="CameraControlsPanel">
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE740;" />
-                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="ResAuto" GroupName="Res" Style="{StaticResource Segment}" Content="Auto" Tag="auto" Checked="Res_Checked" />
-                                        <RadioButton x:Name="Res720" GroupName="Res" Style="{StaticResource Segment}" Content="720p" Tag="720p" Checked="Res_Checked" />
-                                        <RadioButton x:Name="Res1080" GroupName="Res" Style="{StaticResource Segment}" Content="1080p" Tag="1080p" Checked="Res_Checked" />
-                                    </StackPanel>
-                                </Border>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Rozdzielczość" Style="{StaticResource RowTitle}" />
-                                    <TextBlock x:Name="ResDesc" Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
                         </Border>
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE916;" />
-                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="FpsAuto" GroupName="Fps" Style="{StaticResource Segment}" Content="Auto" Tag="0" Checked="Fps_Checked" />
-                                        <RadioButton x:Name="Fps24" GroupName="Fps" Style="{StaticResource Segment}" Content="24" Tag="24" Checked="Fps_Checked" />
-                                        <RadioButton x:Name="Fps30" GroupName="Fps" Style="{StaticResource Segment}" Content="30" Tag="30" Checked="Fps_Checked" />
-                                        <RadioButton x:Name="Fps60" GroupName="Fps" Style="{StaticResource Segment}" Content="60" Tag="60" Checked="Fps_Checked" />
-                                    </StackPanel>
-                                </Border>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Klatki na sekundę" Style="{StaticResource RowTitle}" />
-                                    <TextBlock x:Name="FpsDesc" Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE9E9;" />
-                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="QLow" GroupName="Quality" Style="{StaticResource Segment}" Content="Niska" Tag="low" Checked="Quality_Checked" />
-                                        <RadioButton x:Name="QMedium" GroupName="Quality" Style="{StaticResource Segment}" Content="Średnia" Tag="medium" Checked="Quality_Checked" />
-                                        <RadioButton x:Name="QHigh" GroupName="Quality" Style="{StaticResource Segment}" Content="Wysoka" Tag="high" Checked="Quality_Checked" />
-                                        <RadioButton x:Name="QMax" GroupName="Quality" Style="{StaticResource Segment}" Content="Maks." Tag="max" Checked="Quality_Checked" />
-                                    </StackPanel>
-                                </Border>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Jakość" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Wyższa = ostrzej, ale więcej danych przez Wi-Fi i więcej prądu." Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
+                        <Border x:Name="CameraHotBar" CornerRadius="10" Padding="12,8" Margin="0,10,0,0" Background="#1FA15C07"
+                                Visibility="{Binding Visibility, ElementName=CameraHotText}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" Foreground="{DynamicResource WarningBrush}" Margin="0,0,8,0" />
+                                <TextBlock x:Name="CameraHotText" FontSize="13" Foreground="{DynamicResource WarningBrush}" Text="iPhone się grzeje – mniej klatek"
+                                           Visibility="Collapsed" />
+                            </StackPanel>
                         </Border>
 
-                        <!-- Aparat -->
-                        <TextBlock Text="Aparat" Style="{StaticResource SectionHeader}" />
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE722;" />
-                                <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}">
-                                    <StackPanel x:Name="LensPanel" Orientation="Horizontal" />
+                        <TextBlock Text="Jak włączyć" FontSize="16" FontWeight="SemiBold" Margin="0,16,0,0" />
+                            <DockPanel Margin="0,8,0,0">
+                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource BgControlBrush}" Margin="0,0,10,0" VerticalAlignment="Top">
+                                    <TextBlock Text="1" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Obiektyw" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Szeroki, główny, tele albo przedni aparat." Style="{StaticResource RowDesc}" />
-                                </StackPanel>
+                                <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" Text="Na iPhonie otwórz Tandem i przejdź do karty Kamera." />
                             </DockPanel>
-                        </Border>
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE71E;" />
-                                <TextBlock x:Name="ZoomText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center" />
-                                <Slider x:Name="ZoomSlider" DockPanel.Dock="Right" Width="220" Minimum="1" Maximum="5" VerticalAlignment="Center"
-                                        ValueChanged="CameraSlider_Changed" />
-                                <TextBlock Text="Zoom" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                            <DockPanel Margin="0,8,0,0">
+                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource BgControlBrush}" Margin="0,0,10,0" VerticalAlignment="Top">
+                                    <TextBlock Text="2" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" Text="W Discordzie, Teams, Zoomie albo aplikacji Kamera wybierz „Tandem Camera”." />
                             </DockPanel>
-                        </Border>
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE706;" />
-                                <TextBlock x:Name="ExposureText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center" />
-                                <Slider x:Name="ExposureSlider" DockPanel.Dock="Right" Width="220" Minimum="-2" Maximum="2" VerticalAlignment="Center"
-                                        ValueChanged="CameraSlider_Changed" />
-                                <TextBlock Text="Jasność" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                            <DockPanel Margin="0,8,0,0">
+                                <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource BgControlBrush}" Margin="0,0,10,0" VerticalAlignment="Top">
+                                    <TextBlock Text="3" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" Text="Aparat iPhone'a włącza się sam, gdy ktoś używa kamery, i usypia, gdy nikt nie patrzy." />
                             </DockPanel>
-                        </Border>
-                        <Border x:Name="TorchRow" Style="{StaticResource GroupCard}" CornerRadius="4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE754;" />
-                                <TextBlock x:Name="TorchText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center" />
-                                <Slider x:Name="TorchSlider" DockPanel.Dock="Right" Width="220" Minimum="0" Maximum="1" VerticalAlignment="Center"
-                                        ValueChanged="CameraSlider_Changed" />
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Latarka" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Doświetlenie twarzy w ciemnym pokoju." Style="{StaticResource RowDesc}" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE72E;" />
-                                <CheckBox x:Name="LockBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" />
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Zablokuj ostrość i ekspozycję" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Obraz nie „pływa”, gdy ktoś przejdzie za Tobą." Style="{StaticResource RowDesc}" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="4">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8AB;" />
-                                <CheckBox x:Name="MirrorBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" />
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Odbicie lustrzane" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Rozmówcy widzą obraz odwrócony w poziomie." Style="{StaticResource RowDesc}" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-                        <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7F2;" />
-                                <CheckBox x:Name="StabilizationBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
-                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" />
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Stabilizacja" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Pomaga, gdy trzymasz telefon w ręce. Lekko przycina kadr i dodaje opóźnienia." Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
                     </StackPanel>
+                </ScrollViewer>
 
-                    <TextBlock Text="Jak włączyć" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <DockPanel>
-                                <Border Style="{StaticResource StepNumber}"><TextBlock Text="1" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
-                                <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center" Text="Na iPhonie otwórz Tandem i przejdź do karty Kamera." />
+                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8,22,24,24">
+                        <TextBlock Text="Obraz" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock x:Name="CameraControlsHint" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap"
+                                   Text="Ustawienia zmienisz, gdy na iPhonie będzie otwarta karta Kamera." />
+                        <StackPanel x:Name="CameraControlsPanel">
+                            <StackPanel Margin="0,10,0,0">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE740;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Rozdzielczość" FontSize="13" Width="78" VerticalAlignment="Center" />
+                                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Stretch">
+                                        <UniformGrid Rows="1">
+                                            <RadioButton x:Name="ResAuto" GroupName="Res" Style="{StaticResource Segment}" Content="Auto" Tag="auto" Checked="Res_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="Res720" GroupName="Res" Style="{StaticResource Segment}" Content="720p" Tag="720p" Checked="Res_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="Res1080" GroupName="Res" Style="{StaticResource Segment}" Content="1080p" Tag="1080p" Checked="Res_Checked" MinWidth="0" Padding="6,0" />
+                                        </UniformGrid>
+                                    </Border>
+                                </DockPanel>
+                                <TextBlock x:Name="ResDesc" FontSize="11" Foreground="{DynamicResource InkMutedBrush}" Margin="27,2,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Margin="0,10,0,0">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE916;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Klatki/s" FontSize="13" Width="78" VerticalAlignment="Center" />
+                                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Stretch">
+                                        <UniformGrid Rows="1">
+                                            <RadioButton x:Name="FpsAuto" GroupName="Fps" Style="{StaticResource Segment}" Content="Auto" Tag="0" Checked="Fps_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="Fps24" GroupName="Fps" Style="{StaticResource Segment}" Content="24" Tag="24" Checked="Fps_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="Fps30" GroupName="Fps" Style="{StaticResource Segment}" Content="30" Tag="30" Checked="Fps_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="Fps60" GroupName="Fps" Style="{StaticResource Segment}" Content="60" Tag="60" Checked="Fps_Checked" MinWidth="0" Padding="6,0" />
+                                        </UniformGrid>
+                                    </Border>
+                                </DockPanel>
+                                <TextBlock x:Name="FpsDesc" FontSize="11" Foreground="{DynamicResource InkMutedBrush}" Margin="27,2,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Margin="0,10,0,0">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE9E9;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Jakość" FontSize="13" Width="78" VerticalAlignment="Center" />
+                                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Stretch">
+                                        <UniformGrid Rows="1">
+                                            <RadioButton x:Name="QLow" GroupName="Quality" Style="{StaticResource Segment}" Content="Niska" Tag="low" Checked="Quality_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="QMedium" GroupName="Quality" Style="{StaticResource Segment}" Content="Śr." Tag="medium" Checked="Quality_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="QHigh" GroupName="Quality" Style="{StaticResource Segment}" Content="Wys." Tag="high" Checked="Quality_Checked" MinWidth="0" Padding="6,0" />
+                                            <RadioButton x:Name="QMax" GroupName="Quality" Style="{StaticResource Segment}" Content="Maks." Tag="max" Checked="Quality_Checked" MinWidth="0" Padding="6,0" />
+                                        </UniformGrid>
+                                    </Border>
+                                </DockPanel>
+                            </StackPanel>
+                            <TextBlock Text="Wyższa = ostrzej, ale więcej danych przez Wi-Fi i prądu." FontSize="12" Foreground="{DynamicResource InkMutedBrush}"
+                                       Margin="0,6,0,0" TextWrapping="Wrap" />
+
+                            <TextBlock Text="Aparat" FontSize="16" FontWeight="SemiBold" Margin="0,18,0,0" />
+                            <StackPanel Margin="0,10,0,0">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE722;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Obiektyw" FontSize="13" Width="78" VerticalAlignment="Center" />
+                                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Stretch">
+                                        <StackPanel x:Name="LensPanel" Orientation="Horizontal" />
+                                    </Border>
+                                </DockPanel>
+                            </StackPanel>
+                            <StackPanel Margin="0,10,0,0">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE71E;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Zoom" FontSize="13" Width="78" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ZoomText" DockPanel.Dock="Right" Width="40" TextAlignment="Right" FontSize="12" VerticalAlignment="Center" />
+                                    <Slider x:Name="ZoomSlider" Minimum="1" Maximum="5" VerticalAlignment="Center" ValueChanged="CameraSlider_Changed" />
+                                </DockPanel>
+                            </StackPanel>
+                            <StackPanel Margin="0,10,0,0">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE706;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Jasność" FontSize="13" Width="78" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ExposureText" DockPanel.Dock="Right" Width="40" TextAlignment="Right" FontSize="12" VerticalAlignment="Center" />
+                                    <Slider x:Name="ExposureSlider" Minimum="-2" Maximum="2" VerticalAlignment="Center" ValueChanged="CameraSlider_Changed" />
+                                </DockPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="TorchRow">
+                            <StackPanel Margin="0,10,0,0" ToolTip="Doświetlenie twarzy w ciemnym pokoju.">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE754;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Latarka" FontSize="13" Width="78" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TorchText" DockPanel.Dock="Right" Width="40" TextAlignment="Right" FontSize="12" VerticalAlignment="Center" />
+                                    <Slider x:Name="TorchSlider" Minimum="0" Maximum="1" VerticalAlignment="Center" ValueChanged="CameraSlider_Changed" />
+                                </DockPanel>
+                            </StackPanel>
+                            </StackPanel>
+                            <StackPanel Margin="0,8,0,0">
+                            <DockPanel Margin="0,8,0,0" ToolTip="Obraz nie „pływa”, gdy ktoś przejdzie za Tobą.">
+                                <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource LineBrush}" Margin="0,0,0,8" />
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <CheckBox x:Name="LockBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" AutomationProperties.Name="Zablokuj ostrość i ekspozycję" />
+                                <TextBlock Text="Zablokuj ostrość i ekspozycję" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
-                            <DockPanel Margin="0,12,0,0">
-                                <Border Style="{StaticResource StepNumber}"><TextBlock Text="2" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
-                                <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center" Text="W Discordzie, Teams, Zoomie albo aplikacji Kamera wybierz „Tandem Camera”." />
+                            <DockPanel Margin="0,8,0,0" ToolTip="Rozmówcy widzą obraz odwrócony w poziomie.">
+                                <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource LineBrush}" Margin="0,0,0,8" />
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <CheckBox x:Name="MirrorBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" AutomationProperties.Name="Odbicie lustrzane" />
+                                <TextBlock Text="Odbicie lustrzane" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
-                            <DockPanel Margin="0,12,0,0">
-                                <Border Style="{StaticResource StepNumber}"><TextBlock Text="3" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
-                                <TextBlock Style="{StaticResource Body}" VerticalAlignment="Center" Text="Aparat iPhone'a włącza się sam, gdy ktoś używa kamery, i usypia, gdy nikt nie patrzy." />
+                            <DockPanel Margin="0,8,0,0" ToolTip="Pomaga, gdy trzymasz telefon w ręce. Lekko przycina kadr i dodaje opóźnienia.">
+                                <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource LineBrush}" Margin="0,0,0,8" />
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE7F2;" Foreground="{DynamicResource InkMutedBrush}" Width="17" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <CheckBox x:Name="StabilizationBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="CameraToggle_Changed" Unchecked="CameraToggle_Changed" AutomationProperties.Name="Stabilizacja" />
+                                <TextBlock Text="Stabilizacja" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
+                            </StackPanel>
                         </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
 
             <!-- ============ Schowek ============ -->
             <ScrollViewer x:Name="ClipboardPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
@@ -812,13 +849,29 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- ============ Ustawienia (wszystkie w jednym miejscu) ============ -->
-            <ScrollViewer x:Name="SettingsPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Ustawienia" Style="{StaticResource PageTitle}" />
+            <!-- ============ Ustawienia: menu po lewej, jedna strona na raz ============ -->
+            <Grid x:Name="SettingsPage" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="178" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource LineBrush}">
+                    <StackPanel Margin="14,22,10,0">
+                    <RadioButton x:Name="NavSetLook" GroupName="SettingsNav" Style="{StaticResource SettingsNavItem}" Content="Wygląd" Tag="SetLook" Checked="SettingsNav_Checked" IsChecked="True" />
+                    <RadioButton x:Name="NavSetGeneral" GroupName="SettingsNav" Style="{StaticResource SettingsNavItem}" Content="Ogólne" Tag="SetGeneral" Checked="SettingsNav_Checked" />
+                    <RadioButton x:Name="NavSetConnection" GroupName="SettingsNav" Style="{StaticResource SettingsNavItem}" Content="Połączenie" Tag="SetConnection" Checked="SettingsNav_Checked" />
+                    <RadioButton x:Name="NavSetNotes" GroupName="SettingsNav" Style="{StaticResource SettingsNavItem}" Content="Powiadomienia" Tag="SetNotes" Checked="SettingsNav_Checked" />
+                    <RadioButton x:Name="NavSetFiles" GroupName="SettingsNav" Style="{StaticResource SettingsNavItem}" Content="Pliki i zdjęcia" Tag="SetFiles" Checked="SettingsNav_Checked" />
+                    <RadioButton x:Name="NavSetClipboard" GroupName="SettingsNav" Style="{StaticResource SettingsNavItem}" Content="Schowek" Tag="SetClipboard" Checked="SettingsNav_Checked" />
+                    <RadioButton x:Name="NavSetAbout" GroupName="SettingsNav" Style="{StaticResource SettingsNavItem}" Content="O programie" Tag="SetAbout" Checked="SettingsNav_Checked" />
+                    </StackPanel>
+                </Border>
+                <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="32,22,32,24">
 
+                    <StackPanel x:Name="SetLook">
                     <!-- Wygląd -->
-                    <TextBlock Text="Wygląd" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
+                    <TextBlock Text="Wygląd" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
                     <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12" Margin="0,0,0,8">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE790;" />
@@ -836,9 +889,11 @@
                         </DockPanel>
                     </Border>
 
+                    </StackPanel>
+                    <StackPanel x:Name="SetGeneral" Visibility="Collapsed">
                     <!-- Ogólne -->
-                    <TextBlock Text="Ogólne" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                    <TextBlock Text="Ogólne" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="14,14,0,0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7E8;" />
                             <CheckBox x:Name="AutoStartBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
@@ -849,7 +904,7 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="0,0,14,14" Margin="0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;" />
                             <Button DockPanel.Dock="Right" Content="Otwórz" Style="{StaticResource SubtleButton}" Click="OpenConfigFolder_Click" VerticalAlignment="Center" />
@@ -860,9 +915,11 @@
                         </DockPanel>
                     </Border>
 
+                    </StackPanel>
+                    <StackPanel x:Name="SetClipboard" Visibility="Collapsed">
                     <!-- Schowek -->
-                    <TextBlock Text="Schowek" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                    <TextBlock Text="Schowek" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="14,14,0,0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE77F;" />
                             <CheckBox x:Name="ClipboardBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
@@ -874,7 +931,7 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="0,0,14,14" Margin="0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
                             <CheckBox x:Name="AutoApplyBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
@@ -887,8 +944,10 @@
                         </DockPanel>
                     </Border>
 
+                    </StackPanel>
+                    <StackPanel x:Name="SetNotes" Visibility="Collapsed">
                     <!-- Powiadomienia iPhone'a (Bluetooth) -->
-                    <TextBlock Text="Powiadomienia iPhone'a (eksperyment)" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="Powiadomienia iPhone'a" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
                     <Border x:Name="PhoneNotesCard" Style="{StaticResource GroupCard}" CornerRadius="8" Margin="0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xEA8F;" />
@@ -927,7 +986,7 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                        <Border x:Name="PhoneAppsCard" Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0,2,0,0">
+                        <Border x:Name="PhoneAppsCard" Style="{StaticResource GroupCard}" CornerRadius="0,0,14,14" Margin="0,2,0,0">
                             <StackPanel>
                                 <TextBlock Text="Aplikacje" Style="{StaticResource RowTitle}" />
                                 <TextBlock Text="Lista uzupełnia się sama, gdy aplikacja przyśle pierwsze powiadomienie." Style="{StaticResource RowDesc}" TextWrapping="Wrap" Margin="0,0,0,8" />
@@ -946,9 +1005,11 @@
                         </Border>
                     </StackPanel>
 
+                    </StackPanel>
+                    <StackPanel x:Name="SetFiles" Visibility="Collapsed">
                     <!-- Pliki i zdjęcia -->
-                    <TextBlock Text="Pliki i zdjęcia" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                    <TextBlock Text="Pliki i zdjęcia" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="14,14,0,0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;" />
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -1002,7 +1063,7 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="0,0,14,14" Margin="0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE74D;" />
                             <Button x:Name="ClearCacheButton" DockPanel.Dock="Right" Content="Wyczyść" Click="ClearCache_Click" VerticalAlignment="Center" />
@@ -1014,8 +1075,10 @@
                         </DockPanel>
                     </Border>
 
+                    </StackPanel>
+                    <StackPanel x:Name="SetCamera" Visibility="Collapsed">
                     <!-- Kamera -->
-                    <TextBlock Text="Kamera" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="Kamera" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
                     <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE722;" />
@@ -1030,9 +1093,11 @@
                         </DockPanel>
                     </Border>
 
+                    </StackPanel>
+                    <StackPanel x:Name="SetConnection" Visibility="Collapsed">
                     <!-- Połączenie -->
-                    <TextBlock Text="Połączenie" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
+                    <TextBlock Text="Połączenie" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="14,14,0,0">
                         <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8EA;" />
                             <StackPanel VerticalAlignment="Center">
@@ -1075,7 +1140,7 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Style="{StaticResource GroupCard}" CornerRadius="4,4,8,8" Margin="0">
+                    <Border Style="{StaticResource GroupCard}" CornerRadius="0,0,14,14" Margin="0">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8D8;" />
@@ -1094,8 +1159,10 @@
                         </StackPanel>
                     </Border>
 
+                    </StackPanel>
+                    <StackPanel x:Name="SetAbout" Visibility="Collapsed">
                     <!-- O programie -->
-                    <TextBlock Text="O programie" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="O programie" Style="{StaticResource PageHeading}" Margin="0,0,0,14" />
                     <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
                         <DockPanel>
                             <Image Source="{StaticResource TandemMark}" Width="20" Height="20" Margin="0,0,16,0" VerticalAlignment="Center" />
@@ -1120,8 +1187,10 @@
                             <ProgressBar x:Name="UpdateBar" Margin="36,10,0,0" Height="4" Maximum="1" Visibility="Collapsed" />
                         </StackPanel>
                     </Border>
+                    </StackPanel>
                 </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </Grid>
         </Grid>
         </Border>
 
