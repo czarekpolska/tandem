@@ -244,6 +244,15 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             return jpeg is null ? Results.NotFound() : Results.File(jpeg, "image/jpeg");
         });
 
+        // Cały plik z historii – przeciąganie z Tandem na iPhonie do innej aplikacji. Tylko pliki zapisane w historii.
+        app.MapGet("/api/transfers/{id}/file", (string id) =>
+        {
+            var entry = transferHistory.Get(id);
+            return entry is null || !File.Exists(entry.Path)
+                ? Results.NotFound()
+                : Results.File(entry.Path, "application/octet-stream", entry.Name, enableRangeProcessing: true);
+        });
+
         // --- Pliki telefon -> PC ---
         // Treść żądania = surowe bajty pliku, nazwa w nagłówku X-Tandem-Filename (zakodowana jak w URL).
         app.MapPost("/api/files", async (HttpContext ctx) =>

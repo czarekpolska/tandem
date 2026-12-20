@@ -88,7 +88,18 @@ extension PCClient {
 
     /// Pobiera plik z PC do folderu tymczasowego, z prawdziwą nazwą pliku.
     static func download(_ entry: OutboxEntry, ip: String, pairing: Pairing) async throws -> URL {
-        guard let url = pairing.url(ip: ip, path: "/api/outbox/\(entry.id)") else { throw PCClientError.needsRepair }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("incoming/\(UUID().uuidString)", isDirectory: true)
+        return try await download(path: "/api/outbox/\(entry.id)", name: entry.name, ip: ip, pairing: pairing, to: folder)
+    }
+
+    /// Plik z historii przesyłania (przeciąganie do innej aplikacji, od 0.9.21) – kolejki na PC nie zmienia.
+    static func downloadTransfer(_ item: TransferItem, ip: String, pairing: Pairing, to folder: URL) async throws -> URL {
+        try await download(path: "/api/transfers/\(item.id)/file", name: item.name, ip: ip, pairing: pairing, to: folder)
+    }
+
+    private static func download(path: String, name: String, ip: String, pairing: Pairing, to folder: URL) async throws -> URL {
+        guard let url = pairing.url(ip: ip, path: path) else { throw PCClientError.needsRepair }
         var request = URLRequest(url: url)
         request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
 
@@ -98,10 +109,9 @@ extension PCClient {
         if status == 404 { throw TransferError.missingOnPC }
         guard status == 200 else { throw PCClientError.badResponse(status) }
 
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("incoming/\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appendingPathComponent(entry.name)
+        let destination = folder.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: tempURL, to: destination)
         return destination
     }

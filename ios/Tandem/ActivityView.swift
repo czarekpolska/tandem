@@ -224,6 +224,7 @@ struct ClipCard: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
         .contentShape(Rectangle())
         .contextMenu { ClipMenu.Items(entry: entry) }
+        .onDrag { ClipDrag.provider(for: entry) }
     }
 }
 
@@ -336,6 +337,9 @@ struct TransferCard: View {
         .padding(12)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+        .contentShape(Rectangle())
+        // Przytrzymaj i przesuń: cały plik (oryginał z PC) do innej aplikacji.
+        .onDrag { FileDrag.provider(for: item) }
     }
 
     private var detail: String {

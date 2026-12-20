@@ -253,6 +253,16 @@ final class ActivityStore: ObservableObject {
         return image
     }
 
+    /// Jak loadImage, ale czeka też na pobieranie zaczęte gdzie indziej (np. przez podgląd na liście).
+    func waitForImage(_ entry: ClipEntry) async -> UIImage? {
+        for _ in 0..<100 {
+            if let image = await loadImage(entry) { return image }
+            guard loadingImages.contains(entry.id) else { return nil }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        return nil
+    }
+
     func thumb(for item: TransferItem) -> UIImage? { images["t:" + item.id] }
 
     func loadThumb(_ item: TransferItem) async {

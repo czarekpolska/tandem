@@ -158,8 +158,17 @@ enum ClipDrag {
             return NSItemProvider(object: image)
         }
         if entry.isImage {
-            Task { _ = await ActivityStore.shared.loadImage(entry) } // następne przeciągnięcie już z obrazem
-            return NSItemProvider()
+            // Obraz jeszcze się wczytuje – aplikacja dostanie go po upuszczeniu, gdy tylko dotrze z PC.
+            let provider = NSItemProvider()
+            let loading = Task { @MainActor in await ActivityStore.shared.waitForImage(entry) }
+            provider.registerObject(ofClass: UIImage.self, visibility: .all) { done in
+                Task { @MainActor in
+                    let image = await loading.value
+                    done(image, image == nil ? URLError(.cannotLoadFromNetwork) : nil)
+                }
+                return nil
+            }
+            return provider
         }
         // Sam tekst, bez nazwy pliku: NSItemProvider(object: NSString) + URL część aplikacji (np. Messenger)
         // brała jako załącznik .txt. Rejestrujemy wyłącznie dane tekstowe – aplikacja wkleja je jak tekst.
