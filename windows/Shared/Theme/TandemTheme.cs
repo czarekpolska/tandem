@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -14,32 +14,58 @@ namespace Tandem.Theme;
 public static class TandemTheme
 {
     private static ResourceDictionary? _colors;
+    private static Application? _app;
+    private static string _mode = "system";
 
     public static bool IsDark { get; private set; } = true;
 
-    public static void Apply(Application app)
+    /// <summary>Motyw: "system" (jak Windows), "light" albo "dark".</summary>
+    public static void Apply(Application app, string mode = "system")
     {
-        IsDark = SystemPrefersDark();
+        _app = app;
+        _mode = mode;
+        IsDark = ResolveDark();
         _colors = Load(IsDark ? "Colors.Dark.xaml" : "Colors.Light.xaml");
         app.Resources.MergedDictionaries.Add(_colors);
         app.Resources.MergedDictionaries.Add(Load("Controls.xaml"));
 
-        // Zmiana motywu w Ustawieniach Windowsa – przełączamy kolory na żywo.
+        // Zmiana motywu w Ustawieniach Windowsa – przełączamy kolory na żywo (gdy motyw = jak Windows).
         SystemEvents.UserPreferenceChanged += (_, e) =>
         {
             if (e.Category != UserPreferenceCategory.General) return;
-            app.Dispatcher.BeginInvoke(new Action(() =>
-            {
-                bool dark = SystemPrefersDark();
-                if (dark == IsDark || _colors is null) return;
-                IsDark = dark;
-                int i = app.Resources.MergedDictionaries.IndexOf(_colors);
-                _colors = Load(dark ? "Colors.Dark.xaml" : "Colors.Light.xaml");
-                app.Resources.MergedDictionaries[i] = _colors;
-                foreach (Window w in app.Windows) ApplyFrame(w);
-            }));
+            app.Dispatcher.BeginInvoke(new Action(Reapply));
         };
     }
+
+    /// <summary>Zmienia motyw na żywo (Ustawienia → Wygląd).</summary>
+    public static void SetMode(string mode)
+    {
+        _mode = mode;
+        _app?.Dispatcher.BeginInvoke(new Action(Reapply));
+    }
+
+    private static bool ResolveDark() => _mode switch
+    {
+        "light" => false,
+        "dark" => true,
+        _ => SystemPrefersDark(),
+    };
+
+    private static void Reapply()
+    {
+        if (_app is null || _colors is null) return;
+        bool dark = ResolveDark();
+        if (dark == IsDark) return;
+        IsDark = dark;
+        int i = _app.Resources.MergedDictionaries.IndexOf(_colors);
+        _colors = Load(dark ? "Colors.Dark.xaml" : "Colors.Light.xaml");
+        _app.Resources.MergedDictionaries[i] = _colors;
+        foreach (Window w in _app.Windows) ApplyFrame(w);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Kolory zmieniły się (jasny ↔ ciemny).</summary>
+    public static event Action? Changed;
 
     private static ResourceDictionary Load(string file) =>
         new() { Source = new Uri("/Theme/" + file, UriKind.Relative) };

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Tandem"
         Title="Tandem"
-        Width="900" Height="640"
+        Width="1120" Height="720"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
         Icon="/Assets/tandem.ico"
@@ -13,7 +13,7 @@
         FontSize="14"
         UseLayoutRounding="True">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="32" ResizeBorderThickness="0" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" />
+        <WindowChrome CaptionHeight="48" ResizeBorderThickness="0" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
     <Window.Resources>
@@ -25,7 +25,113 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style x:Key="Page" TargetType="StackPanel">
-            <Setter Property="Margin" Value="16,8,32,24" />
+            <Setter Property="Margin" Value="32,14,32,24" />
+        </Style>
+        <!-- Zakładka u góry okna (jak karta): Tag = liczba na plakietce (null = bez plakietki). -->
+        <Style x:Key="TopTab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TabInkBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="12,12,0,0" Padding="12,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ContentPresenter VerticalAlignment="Center" />
+                                <Border x:Name="Badge" Background="{DynamicResource BadgeBrush}" CornerRadius="9" Height="18" MinWidth="18" Padding="6,0"
+                                        Margin="6,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{TemplateBinding Tag}" Foreground="White" FontSize="12" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="{x:Null}">
+                                <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Ustawienia jako przycisk w pasku tytułu (zębatka obok minimalizuj / zamknij). -->
+        <Style x:Key="CaptionRadio" TargetType="RadioButton">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent">
+                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="15" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgControlHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgControlHoverBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Duży przycisk pod telefonem („Wyślij plik”) i okrągłe obok. -->
+        <Style x:Key="PillButton" TargetType="Button">
+            <Setter Property="Height" Value="48" />
+            <Setter Property="Padding" Value="17,0,20,0" />
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="24" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.75" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RoundButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+            <Setter Property="Width" Value="48" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="Background" Value="{DynamicResource RoundButtonBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="FontSize" Value="18" />
         </Style>
         <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource Title}">
             <Setter Property="Margin" Value="0,8,0,16" />
@@ -38,72 +144,81 @@
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="32" />
+            <RowDefinition Height="48" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="232" />
+            <ColumnDefinition Width="272" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <!-- Pasek tytułu -->
-        <DockPanel Grid.ColumnSpan="2">
-            <Button DockPanel.Dock="Right" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click"
-                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Zamknij" />
-            <Button DockPanel.Dock="Right" Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click"
-                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimalizuj" />
-            <StackPanel Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
-                <Image Source="{StaticResource TandemMark}" Width="16" Height="16" />
-                <TextBlock Text="Tandem" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" />
+        <!-- Lewa strona: scena z telefonem (nachodzi na pasek tytułu) -->
+        <Canvas Grid.RowSpan="2" Width="272" HorizontalAlignment="Left" IsHitTestVisible="False">
+            <Ellipse Canvas.Left="-42" Canvas.Top="435" Width="356" Height="42" Stroke="{DynamicResource RingBrush}" StrokeThickness="1.5" Opacity="0.25" />
+            <Ellipse Canvas.Left="-12" Canvas.Top="441" Width="296" Height="30" Stroke="{DynamicResource RingBrush}" StrokeThickness="1.5" Opacity="0.5" />
+            <Ellipse Canvas.Left="14" Canvas.Top="447" Width="244" Height="18" Stroke="{DynamicResource RingBrush}" StrokeThickness="1.5" Opacity="0.9" />
+            <Ellipse Canvas.Left="44" Canvas.Top="451" Width="184" Height="10" Fill="Black" Opacity="0.28" />
+        </Canvas>
+        <local:PhoneView x:Name="Phone" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="26,52,0,0" />
+        <Canvas Grid.RowSpan="2" Width="272" HorizontalAlignment="Left" IsHitTestVisible="False">
+            <Path Data="M14,456 A122,9 0 0 0 258,456" Stroke="{DynamicResource RingBrush}" StrokeThickness="1.8" />
+        </Canvas>
+        <StackPanel Grid.Row="1" Margin="0,486,0,0" HorizontalAlignment="Center" VerticalAlignment="Top">
+            <TextBlock x:Name="DeviceName" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="250" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
+                <Ellipse x:Name="PhoneDot" Style="{StaticResource StatusDot}" Visibility="Collapsed" />
+                <TextBlock x:Name="PhoneStatus" FontSize="14" Margin="0,0,10,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="ConnWifi" Text="&#xE701;" FontFamily="{StaticResource IconFont}" FontSize="16" Margin="0,0,9,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="ConnBt" Text="&#xE702;" FontFamily="{StaticResource IconFont}" FontSize="16" Margin="0,0,9,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="ConnUsb" Text="&#xE88E;" FontFamily="{StaticResource IconFont}" FontSize="16" VerticalAlignment="Center" />
             </StackPanel>
-        </DockPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0">
+                <Button x:Name="SceneSendButton" Style="{StaticResource PillButton}" Click="SendFiles_Click" ToolTip="Wyślij pliki na iPhone'a">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE724;" FontFamily="{StaticResource IconFont}" FontSize="17" Margin="0,0,9,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Wyślij plik" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource RoundButton}" Content="&#xE8EA;" Click="SceneScreen_Click" ToolTip="Ekran iPhone'a"
+                        AutomationProperties.Name="Ekran iPhone'a" />
+                <Button Style="{StaticResource RoundButton}" Content="&#xE8B7;" Click="OpenFolder_Click" ToolTip="Otwórz folder z plikami z iPhone'a"
+                        AutomationProperties.Name="Otwórz folder z plikami" />
+            </StackPanel>
+        </StackPanel>
 
-        <!-- Menu -->
-        <DockPanel Grid.Row="1" Margin="8,8,8,8" LastChildFill="False">
-            <RadioButton x:Name="NavHome" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE80F;" Content="Główna" IsChecked="True" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavFiles" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE8B7;" Content="Pliki" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavGallery" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE91B;" Content="Galeria" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavContacts" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE77B;" Content="Kontakty" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavMessages" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE8BD;" Content="Wiadomości" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavCamera" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE722;" Content="Kamera" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavScreen" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xEC15;" Content="Ekran" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavClipboard" DockPanel.Dock="Top" Style="{StaticResource NavItem}" Tag="&#xE77F;" Content="Schowek" Checked="Nav_Checked" />
-            <RadioButton x:Name="NavSettings" DockPanel.Dock="Bottom" Style="{StaticResource NavItem}" Tag="&#xE713;" Content="Ustawienia" Checked="Nav_Checked" />
-        </DockPanel>
+        <!-- Pasek tytułu: zakładki + Ustawienia, minimalizuj, zamknij -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,0">
+            <RadioButton x:Name="NavHome" GroupName="Nav" Style="{StaticResource TopTab}" Content="Aktywność" IsChecked="True" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavMessages" GroupName="Nav" Style="{StaticResource TopTab}" Content="Wiadomości" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavContacts" GroupName="Nav" Style="{StaticResource TopTab}" Content="Kontakty" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavGallery" GroupName="Nav" Style="{StaticResource TopTab}" Content="Galeria" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavFiles" GroupName="Nav" Style="{StaticResource TopTab}" Content="Pliki" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavClipboard" GroupName="Nav" Style="{StaticResource TopTab}" Content="Schowek" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavCamera" GroupName="Nav" Style="{StaticResource TopTab}" Content="Kamera" Checked="Nav_Checked" />
+            <RadioButton x:Name="NavScreen" GroupName="Nav" Style="{StaticResource TopTab}" Content="Ekran" Checked="Nav_Checked" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+            <RadioButton x:Name="NavSettings" GroupName="Nav" Style="{StaticResource CaptionRadio}" Checked="Nav_Checked" ToolTip="Ustawienia"
+                         AutomationProperties.Name="Ustawienia" />
+            <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click" Height="36"
+                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimalizuj" />
+            <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click" Height="36"
+                    WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Zamknij" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="16,0,0,0" Height="40" VerticalAlignment="Top">
+            <Image Source="{StaticResource TandemMark}" Width="18" Height="18" VerticalAlignment="Center" />
+            <TextBlock Text="Tandem" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center" />
+        </StackPanel>
 
+        <!-- Treść -->
+        <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="20,0,0,0">
         <Grid Grid.Row="1" Grid.Column="1" x:Name="Pages">
 
             <!-- ============ Główna ============ -->
             <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto">
                 <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Główna" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource Card}">
-                        <DockPanel>
-                            <Border Width="48" Height="48" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" Margin="0,0,16,0">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8EA;" FontSize="24" HorizontalAlignment="Center"
-                                           Foreground="{DynamicResource AccentTextBrush}" />
-                            </Border>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="SendFiles_Click">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE724;" Margin="0,0,8,0" />
-                                    <TextBlock Text="Wyślij plik…" />
-                                </StackPanel>
-                            </Button>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Click="ShowQr_Click">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xED14;" Margin="0,0,8,0" />
-                                    <TextBlock Text="Kod QR" />
-                                </StackPanel>
-                            </Button>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="DeviceName" FontWeight="SemiBold" />
-                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                    <Ellipse x:Name="PhoneDot" Style="{StaticResource StatusDot}" />
-                                    <TextBlock x:Name="PhoneStatus" FontSize="12" />
-                                </StackPanel>
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
+                    <TextBlock Text="Aktywność" Style="{StaticResource PageTitle}" />
+                    <!-- (karta telefonu jest teraz pod telefonem po lewej) -->
 
                     <TextBlock Text="Szybkie ustawienia" Style="{StaticResource SectionHeader}" />
                     <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
@@ -637,6 +752,25 @@
                 <StackPanel Style="{StaticResource Page}">
                     <TextBlock Text="Ustawienia" Style="{StaticResource PageTitle}" />
 
+                    <!-- Wygląd -->
+                    <TextBlock Text="Wygląd" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12" Margin="0,0,0,8">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE790;" />
+                            <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="ThemeLight" GroupName="ThemeMode" Style="{StaticResource Segment}" Content="Jasny" Tag="light"
+                                                 Checked="Theme_Checked" />
+                                    <RadioButton x:Name="ThemeDark" GroupName="ThemeMode" Style="{StaticResource Segment}" Content="Ciemny" Tag="dark"
+                                                 Checked="Theme_Checked" />
+                                    <RadioButton x:Name="ThemeSystem" GroupName="ThemeMode" Style="{StaticResource Segment}" Content="Jak Windows" Tag="system"
+                                                 Checked="Theme_Checked" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="Motyw" Style="{StaticResource RowTitle}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
                     <!-- Ogólne -->
                     <TextBlock Text="Ogólne" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
                     <Border Style="{StaticResource GroupCard}" CornerRadius="8,8,4,4">
@@ -924,10 +1058,11 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+        </Border>
 
         <!-- Krótki komunikat na dole okna (np. „Skopiowano do schowka”). -->
         <Border x:Name="Toast" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24"
-                Padding="16,10" CornerRadius="4" Background="{DynamicResource BgControlBrush}" BorderBrush="{DynamicResource LineBrush}"
+                Padding="16,10" CornerRadius="20" Background="{DynamicResource BgControlBrush}" BorderBrush="{DynamicResource LineBrush}"
                 BorderThickness="1" Opacity="0" IsHitTestVisible="False">
             <StackPanel Orientation="Horizontal">
                 <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,8,0" />

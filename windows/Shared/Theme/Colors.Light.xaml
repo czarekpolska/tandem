@@ -1,33 +1,33 @@
-<!-- Tandem – kolory motywu (tokeny z systemu wyglądu: https://claude.ai/artifact/1Ypr441H46bY6mZT2hBqRa). -->
+﻿<!-- Tandem – kolory motywu (nowy wygląd 0.10, makieta: https://claude.ai/artifact/Hy1sF3LZNt5LouLBBvk6gK). -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Color x:Key="BgWindowColor">#F3F3F6</Color>
-    <SolidColorBrush x:Key="BgWindowBrush" Color="#F3F3F6" />
+    <Color x:Key="BgWindowColor">#EDEDEB</Color>
+    <SolidColorBrush x:Key="BgWindowBrush" Color="#EDEDEB" />
     <Color x:Key="BgSurfaceColor">#FFFFFF</Color>
     <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFF" />
-    <Color x:Key="BgControlColor">#F7F7FA</Color>
-    <SolidColorBrush x:Key="BgControlBrush" Color="#F7F7FA" />
-    <Color x:Key="BgControlHoverColor">#EEEEF3</Color>
-    <SolidColorBrush x:Key="BgControlHoverBrush" Color="#EEEEF3" />
-    <Color x:Key="BgAccentSoftColor">#EEEDFD</Color>
-    <SolidColorBrush x:Key="BgAccentSoftBrush" Color="#EEEDFD" />
-    <Color x:Key="LineColor">#E2E2E8</Color>
-    <SolidColorBrush x:Key="LineBrush" Color="#E2E2E8" />
-    <Color x:Key="LineControlColor">#8A8A95</Color>
-    <SolidColorBrush x:Key="LineControlBrush" Color="#8A8A95" />
-    <Color x:Key="InkColor">#17171C</Color>
-    <SolidColorBrush x:Key="InkBrush" Color="#17171C" />
-    <Color x:Key="InkMutedColor">#5C5C68</Color>
-    <SolidColorBrush x:Key="InkMutedBrush" Color="#5C5C68" />
-    <Color x:Key="AccentColor">#4F46E5</Color>
-    <SolidColorBrush x:Key="AccentBrush" Color="#4F46E5" />
-    <Color x:Key="AccentHoverColor">#4338CA</Color>
-    <SolidColorBrush x:Key="AccentHoverBrush" Color="#4338CA" />
-    <Color x:Key="AccentPressedColor">#3730A3</Color>
-    <SolidColorBrush x:Key="AccentPressedBrush" Color="#3730A3" />
-    <Color x:Key="AccentTextColor">#4338CA</Color>
-    <SolidColorBrush x:Key="AccentTextBrush" Color="#4338CA" />
-    <Color x:Key="FocusRingColor">#4338CA</Color>
-    <SolidColorBrush x:Key="FocusRingBrush" Color="#4338CA" />
+    <Color x:Key="BgControlColor">#EFEFED</Color>
+    <SolidColorBrush x:Key="BgControlBrush" Color="#EFEFED" />
+    <Color x:Key="BgControlHoverColor">#E6E6E3</Color>
+    <SolidColorBrush x:Key="BgControlHoverBrush" Color="#E6E6E3" />
+    <Color x:Key="BgAccentSoftColor">#EAEAE7</Color>
+    <SolidColorBrush x:Key="BgAccentSoftBrush" Color="#EAEAE7" />
+    <Color x:Key="LineColor">#E4E4E1</Color>
+    <SolidColorBrush x:Key="LineBrush" Color="#E4E4E1" />
+    <Color x:Key="LineControlColor">#86867F</Color>
+    <SolidColorBrush x:Key="LineControlBrush" Color="#86867F" />
+    <Color x:Key="InkColor">#171717</Color>
+    <SolidColorBrush x:Key="InkBrush" Color="#171717" />
+    <Color x:Key="InkMutedColor">#5F5F5C</Color>
+    <SolidColorBrush x:Key="InkMutedBrush" Color="#5F5F5C" />
+    <Color x:Key="AccentColor">#171717</Color>
+    <SolidColorBrush x:Key="AccentBrush" Color="#171717" />
+    <Color x:Key="AccentHoverColor">#333333</Color>
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#333333" />
+    <Color x:Key="AccentPressedColor">#000000</Color>
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#000000" />
+    <Color x:Key="AccentTextColor">#171717</Color>
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#171717" />
+    <Color x:Key="FocusRingColor">#171717</Color>
+    <SolidColorBrush x:Key="FocusRingBrush" Color="#171717" />
     <Color x:Key="SuccessColor">#15803D</Color>
     <SolidColorBrush x:Key="SuccessBrush" Color="#15803D" />
     <Color x:Key="WarningColor">#A15C07</Color>
@@ -42,4 +42,22 @@
     <SolidColorBrush x:Key="MarkRingBrush" Color="#E9E4FF" />
     <Color x:Key="OnAccentColor">#FFFFFF</Color>
     <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+    <Color x:Key="ToggleOnColor">#15803D</Color>
+    <SolidColorBrush x:Key="ToggleOnBrush" Color="#15803D" />
+    <Color x:Key="TabInkColor">#4D4D4A</Color>
+    <SolidColorBrush x:Key="TabInkBrush" Color="#4D4D4A" />
+    <Color x:Key="BadgeColor">#D92D20</Color>
+    <SolidColorBrush x:Key="BadgeBrush" Color="#D92D20" />
+    <Color x:Key="PhoneRimColor">#B4B4B0</Color>
+    <SolidColorBrush x:Key="PhoneRimBrush" Color="#B4B4B0" />
+    <Color x:Key="PhoneRim2Color">#86867F</Color>
+    <SolidColorBrush x:Key="PhoneRim2Brush" Color="#86867F" />
+    <Color x:Key="RingColor">#BDBDB8</Color>
+    <SolidColorBrush x:Key="RingBrush" Color="#BDBDB8" />
+    <Color x:Key="RoundButtonColor">#FFFFFF</Color>
+    <SolidColorBrush x:Key="RoundButtonBrush" Color="#FFFFFF" />
+    <Color x:Key="ConnOffColor">#8A8A85</Color>
+    <SolidColorBrush x:Key="ConnOffBrush" Color="#8A8A85" />
+    <Color x:Key="SelectedColor">#F0F0EE</Color>
+    <SolidColorBrush x:Key="SelectedBrush" Color="#F0F0EE" />
 </ResourceDictionary>

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Automation;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -35,6 +36,9 @@ public partial class SettingsWindow : Window
         _config = config;
         InitializeComponent();
         SourceInitialized += (_, _) => TandemTheme.ApplyFrame(this);
+        Phone.AppClicked += OnPhoneApp;
+        TandemTheme.Changed += OnThemeChanged;
+        Closed += (_, _) => TandemTheme.Changed -= OnThemeChanged;
         VersionText.Text = $"Tandem {typeof(App).Assembly.GetName().Version?.ToString(3)}";
         MachineText.Text = $"Komputer: {Environment.MachineName} · połączenie z iPhone'em szyfrowane (TLS)";
         Updater.AvailableChanged += OnUpdateAvailableChanged;
@@ -83,20 +87,11 @@ public partial class SettingsWindow : Window
         GalleryPage.OnConnectionChanged();
         ContactsPage.OnConnectionChanged();
         MessagesPage.OnConnectionChanged();
-        if (_config.PairedDeviceName is { } name)
-        {
-            DeviceName.Text = name;
-            SetStatus(PhoneDot, PhoneStatus, connected ? Tone.Ok : Tone.Neutral,
-                connected ? (app.PhoneOverCable ? "Połączony kablem" : "Połączony") : "Sparowany · czeka na iPhone'a");
-        }
-        else
-        {
-            DeviceName.Text = "Brak telefonu";
-            SetStatus(PhoneDot, PhoneStatus, Tone.Wait, "Nie sparowano – kliknij „Kod QR”");
-        }
+        RefreshScene(connected);
         SettingsDeviceName.Text = DeviceName.Text;
         SetStatus(SettingsPhoneDot, SettingsPhoneStatus, _config.PairedDeviceName is null ? Tone.Wait : connected ? Tone.Ok : Tone.Neutral,
-            _config.PairedDeviceName is null ? "Nie sparowano – pokaż kod QR poniżej" : PhoneStatus.Text);
+            _config.PairedDeviceName is null ? "Nie sparowano – pokaż kod QR poniżej"
+            : connected ? (app.PhoneOverCable ? "Połączony kablem" : "Połączony") : "Sparowany · czeka na iPhone'a");
         var ips = NetworkInfo.LocalIPv4Addresses();
         AddressText.Text = ips.Count == 0
             ? "Brak połączenia z siecią – podłącz komputer do Wi-Fi albo kabla."
@@ -127,6 +122,12 @@ public partial class SettingsWindow : Window
         HomeClipboardBox.IsChecked = ClipboardBox.IsChecked = _config.ShareClipboard;
         HomeAutoStartBox.IsChecked = AutoStartBox.IsChecked = _config.AutoStart;
         AutoApplyBox.IsChecked = _config.AutoApplyPhoneClipboard;
+        (_config.Theme switch
+        {
+            "light" => ThemeLight,
+            "dark" => ThemeDark,
+            _ => ThemeSystem,
+        }).IsChecked = true;
         (_config.LivePhotoMode switch
         {
             LiveModes.Separate => LiveSeparate,
@@ -150,7 +151,8 @@ public partial class SettingsWindow : Window
     public void UpdateMessagesBadge()
     {
         int unread = _config.PhoneMessages ? App.Current.MessageStore.UnreadCount : 0;
-        NavMessages.Content = unread > 0 ? $"Wiadomości ({unread})" : "Wiadomości";
+        NavMessages.Tag = unread > 0 ? (unread > 99 ? "99+" : unread.ToString()) : null;
+        Phone.SetMessagesBadge(unread);
     }
 
     /// <summary>Strona Wiadomości z otwartą rozmową: po nazwie (powiadomienie) albo numerze (Kontakty).</summary>
@@ -189,6 +191,7 @@ public partial class SettingsWindow : Window
         PhoneNotesHint.Text = hint;
         PhoneNotesHint.Visibility = hint.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         PhoneNotesPairButton.Visibility = state == PhoneLinkState.NeedsPairing ? Visibility.Visible : Visibility.Collapsed;
+        SetConn(ConnBt, state == PhoneLinkState.Connected, "Bluetooth: połączony", "Bluetooth: niepołączony");
 
         var apps = _config.PhoneApps.Select(a => new PhoneAppRow(a.Key, a.Value.Name, !a.Value.Muted))
             .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -267,6 +270,60 @@ public partial class SettingsWindow : Window
         dot.Fill = brush;
         text.Foreground = brush;
         text.Text = label;
+    }
+
+    // ---------------------------------------------------------------- scena z telefonem (lewa strona)
+
+    private void RefreshScene(bool connected)
+    {
+        var app = App.Current;
+        bool paired = _config.PairedDeviceName is not null;
+        DeviceName.Text = _config.PairedDeviceName ?? "Brak telefonu";
+        PhoneStatus.Text = !paired ? "Nie sparowano" : connected ? "Połączono" : "Niepołączono";
+        PhoneStatus.Foreground = (Brush)FindResource(paired ? "InkBrush" : "WarningBrush");
+        SetConn(ConnWifi, connected && !app.PhoneOverCable, "Wi-Fi: połączone", "Wi-Fi: niepołączone");
+        SetConn(ConnUsb, connected && app.PhoneOverCable, "Kabel USB: podłączony", "Kabel USB: niepodłączony");
+        SetConn(ConnBt, app.PhoneNotifications.State == PhoneLinkState.Connected, "Bluetooth: połączony", "Bluetooth: niepołączony");
+        if (!paired) Phone.SetOffline(true, "Brak telefonu", "Sparuj iPhone'a kodem QR w Ustawieniach");
+        else Phone.SetOffline(!connected);
+    }
+
+    /// <summary>Ikonka połączenia pod telefonem: pełny kolor = połączone, wyblakła = nie.</summary>
+    private void SetConn(TextBlock icon, bool on, string onText, string offText)
+    {
+        icon.Foreground = (Brush)FindResource(on ? "SuccessBrush" : "ConnOffBrush");
+        icon.Opacity = on ? 1 : 0.55;
+        icon.ToolTip = on ? onText : offText;
+        AutomationProperties.SetName(icon, icon.ToolTip as string);
+    }
+
+    private void OnPhoneApp(string key)
+    {
+        var nav = key switch
+        {
+            "msg" => NavMessages,
+            "people" => NavContacts,
+            "photo" => NavGallery,
+            "file" => NavFiles,
+            "clip" => NavClipboard,
+            "cam" => NavCamera,
+            "screen" => NavScreen,
+            "gear" => NavSettings,
+            _ => NavHome,
+        };
+        nav.IsChecked = true;
+    }
+
+    private void SceneScreen_Click(object sender, RoutedEventArgs e) => NavScreen.IsChecked = true;
+
+    private void OnThemeChanged() => Refresh();
+
+    private void Theme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton { Tag: string mode }) return;
+        _config.Theme = mode;
+        _config.Save();
+        TandemTheme.SetMode(mode);
     }
 
     // ---------------------------------------------------------------- menu

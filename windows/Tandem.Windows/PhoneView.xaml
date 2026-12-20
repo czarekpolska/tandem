@@ -1,0 +1,135 @@
+<UserControl x:Class="Tandem.PhoneView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="220" Height="450"
+             UseLayoutRounding="True">
+    <!-- Telefon po lewej stronie okna: włączony iPhone z ekranem głównym. Ikonki to skróty do zakładek.
+         Rysunki ikonek i tapety: makiety/export_assets.py (te same co na makiecie). -->
+    <UserControl.Resources>
+        <!-- Ikonka aplikacji na ekranie telefonu: Tag = obrazek, Content = podpis (pusty w doku). -->
+        <Style x:Key="AppIcon" TargetType="Button">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <StackPanel x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.4">
+                            <Image Source="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Foreground="White" FontSize="10.5" Margin="-10,3,-10,0"
+                                       HorizontalAlignment="Center" TextTrimming="None" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Content" Value="{x:Null}">
+                                <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="RenderTransform">
+                                    <Setter.Value><ScaleTransform ScaleX="1.06" ScaleY="1.06" /></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.65" />
+                                <Setter TargetName="Root" Property="RenderTransform">
+                                    <Setter.Value><ScaleTransform ScaleX="0.96" ScaleY="0.96" /></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SideButton" TargetType="Border">
+            <Setter Property="Width" Value="4" />
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="Background" Value="{DynamicResource PhoneRim2Brush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- Przyciski boczne -->
+        <Border Style="{StaticResource SideButton}" HorizontalAlignment="Left" Margin="-3,82,0,0" Height="18" />
+        <Border Style="{StaticResource SideButton}" HorizontalAlignment="Left" Margin="-3,114,0,0" Height="34" />
+        <Border Style="{StaticResource SideButton}" HorizontalAlignment="Left" Margin="-3,156,0,0" Height="34" />
+        <Border Style="{StaticResource SideButton}" HorizontalAlignment="Right" Margin="0,128,-3,0" Height="54" />
+
+        <!-- Obudowa -->
+        <Border CornerRadius="41" Background="#08080A" BorderBrush="{DynamicResource PhoneRimBrush}" BorderThickness="3" Padding="6">
+            <Grid Width="202" Height="432">
+                <Grid.Clip>
+                    <RectangleGeometry Rect="0,0,202,432" RadiusX="32" RadiusY="32" />
+                </Grid.Clip>
+
+                <Image Source="/Assets/Phone/wallpaper.png" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" />
+
+                <DockPanel x:Name="Home">
+                    <!-- Pasek stanu -->
+                    <DockPanel DockPanel.Dock="Top" Height="42" Margin="24,6,18,0">
+                        <Canvas DockPanel.Dock="Right" Width="42" Height="14" VerticalAlignment="Center">
+                            <Path Data="M1.5,5.2 A8.6,8.6 0 0 1 13.5,5.2 M3.9,7.7 A5.2,5.2 0 0 1 11.1,7.7" Stroke="White" StrokeThickness="1.7"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                            <Ellipse Canvas.Left="6" Canvas.Top="9.2" Width="3" Height="3" Fill="White" />
+                            <Rectangle Canvas.Left="19.5" Canvas.Top="2" Width="19" Height="10" RadiusX="3" RadiusY="3" Stroke="#99FFFFFF" StrokeThickness="1" />
+                            <Rectangle Canvas.Left="21" Canvas.Top="3.5" Width="13" Height="7" RadiusX="1.8" RadiusY="1.8" Fill="White" />
+                            <Rectangle Canvas.Left="39.6" Canvas.Top="5" Width="1.6" Height="4" RadiusX="0.8" RadiusY="0.8" Fill="#99FFFFFF" />
+                        </Canvas>
+                        <TextBlock x:Name="Clock" Text="12:45" Foreground="White" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <!-- Pasek na dole (home indicator) -->
+                    <Border DockPanel.Dock="Bottom" Width="80" Height="4" CornerRadius="2" Background="White" Margin="0,9,0,7" />
+
+                    <!-- Dok -->
+                    <Border DockPanel.Dock="Bottom" Margin="8,0" Padding="16,8" CornerRadius="23" Background="#664F6C86">
+                        <UniformGrid Columns="3">
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-people.png" Click="App_Click" x:Name="AppPeople"
+                                    ToolTip="Kontakty" AutomationProperties.Name="Kontakty" HorizontalAlignment="Left" />
+                            <Grid HorizontalAlignment="Center">
+                                <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-msg.png" Click="App_Click" x:Name="AppMsg"
+                                        ToolTip="Wiadomości" AutomationProperties.Name="Wiadomości" />
+                                <Border x:Name="MsgBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-6,0" MinWidth="19" Height="19"
+                                        CornerRadius="10" Background="{DynamicResource BadgeBrush}" Padding="5,0" IsHitTestVisible="False" Visibility="Collapsed">
+                                    <TextBlock x:Name="MsgBadgeText" Foreground="White" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-cam.png" Click="App_Click" x:Name="AppCam"
+                                    ToolTip="Kamera" AutomationProperties.Name="Kamera" HorizontalAlignment="Right" />
+                        </UniformGrid>
+                    </Border>
+
+                    <!-- Ikonki -->
+                    <StackPanel Margin="7,4,7,0">
+                        <UniformGrid Columns="4">
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-today.png" Content="Aktywność" Click="App_Click" x:Name="AppToday" />
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-photo.png" Content="Galeria" Click="App_Click" x:Name="AppPhoto" />
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-file.png" Content="Pliki" Click="App_Click" x:Name="AppFile" />
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-clip.png" Content="Schowek" Click="App_Click" x:Name="AppClip" />
+                        </UniformGrid>
+                        <UniformGrid Columns="4" Margin="0,7,0,0">
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-screen.png" Content="Ekran" Click="App_Click" x:Name="AppScreen" />
+                            <Button Style="{StaticResource AppIcon}" Tag="pack://application:,,,/Assets/Phone/icon-gear.png" Content="Ustawienia" Click="App_Click" x:Name="AppGear" />
+                        </UniformGrid>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Telefon niepołączony: przyciemniony ekran -->
+                <Border x:Name="Offline" Background="#A808080C" Visibility="Collapsed">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="22,0">
+                        <TextBlock Text="&#xE8EA;" FontFamily="{StaticResource IconFont}" FontSize="28" Foreground="White" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="OfflineTitle" Text="Czekam na iPhone'a" Foreground="White" FontSize="15" FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" Margin="0,8,0,0" />
+                        <TextBlock x:Name="OfflineText" Text="Otwórz Tandem na telefonie" Foreground="White" Opacity="0.8" FontSize="12"
+                                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Wyspa -->
+                <Border Width="62" Height="19" CornerRadius="10" Background="#08080A" HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Margin="70,9,0,0" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -36,6 +36,9 @@ public sealed class Config
     /// <summary>Wersja, o której dymek „Jest nowa wersja” już się pokazał (żeby nie powtarzać).</summary>
     public string? UpdateAnnounced { get; set; }
 
+    /// <summary>Wygląd: "system" (jak Windows), "light" albo "dark".</summary>
+    public string Theme { get; set; } = "system";
+
     /// <summary>Start razem z Windowsem.</summary>
     public bool AutoStart { get; set; } = true;
 

@@ -71,9 +71,8 @@ public partial class App : Application
             return;
         }
         ListenForShowRequests();
-        Tandem.Theme.TandemTheme.Apply(this);
-
         Config = Config.Load();
+        Tandem.Theme.TandemTheme.Apply(this, Config.Theme);
         Outbox = new Outbox();
         ApplyAutoStart();
         try { WindowsShell.EnsureSendToShortcut(); } catch { /* menu "Wyślij do" to dodatek */ }
