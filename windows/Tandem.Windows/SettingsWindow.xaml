@@ -137,6 +137,21 @@
             <Setter Property="Margin" Value="0,8,0,16" />
         </Style>
         <Style x:Key="RowTitle" TargetType="TextBlock" BasedOn="{StaticResource Body}" />
+        <Style x:Key="PageHeading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="28" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <!-- Kwadracik z ikonką na początku wiersza ustawień -->
+        <Style x:Key="RowBadge" TargetType="Border">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Background" Value="{DynamicResource BgAccentSoftBrush}" />
+            <Setter Property="Margin" Value="0,0,14,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="DockPanel.Dock" Value="Left" />
+            <Setter Property="TextElement.FontSize" Value="16" />
+        </Style>
         <Style x:Key="RowDesc" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
             <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
@@ -219,84 +234,111 @@
 
             <!-- ============ Pliki ============ -->
             <ScrollViewer x:Name="FilesPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Pliki" Style="{StaticResource PageTitle}" />
-                    <TextBlock Text="Z iPhone'a na komputer" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
-                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8B7;" />
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="Otwórz" Style="{StaticResource SubtleButton}" Click="OpenFolder_Click" />
-                                <Button Content="Ustawienia…" Margin="8,0,0,0" Click="GoSettings_Click" />
+                <StackPanel Margin="32,22,32,24">
+                    <TextBlock Text="Pliki" Style="{StaticResource PageHeading}" />
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Z iPhone'a na komputer -->
+                        <Border CornerRadius="16" Background="{DynamicResource BgControlBrush}" Padding="18,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" FontSize="20" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,12,0" />
+                                    <TextBlock Text="Z iPhone'a na komputer" FontSize="16" FontWeight="SemiBold" />
+                                </StackPanel>
+                                <TextBlock Text="Pliki z iPhone'a trafiają do folderu" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" Margin="0,10,0,0" />
+                                <TextBlock x:Name="FilesFolderText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,2,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Background="{DynamicResource BgSurfaceBrush}" BorderThickness="0" Height="40" FontWeight="SemiBold" Click="OpenFolder_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE838;" Margin="0,0,8,0" />
+                                            <TextBlock Text="Otwórz" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SubtleButton}" Content="Zmień folder…" Height="40" FontWeight="SemiBold" Margin="4,0,0,0"
+                                            Click="ChangeFolder_Click" />
+                                </StackPanel>
                             </StackPanel>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Pliki z iPhone'a trafiają do folderu" Style="{StaticResource RowTitle}" />
-                                <TextBlock x:Name="FilesFolderText" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
+                        </Border>
+                        <!-- Z komputera na iPhone'a: też upuszczanie plików -->
+                        <Border x:Name="SendDrop" Grid.Column="2" CornerRadius="16" Padding="18,16" Background="Transparent" AllowDrop="True"
+                                DragEnter="SendDrop_DragOver" DragOver="SendDrop_DragOver" DragLeave="SendDrop_DragLeave" Drop="SendDrop_Drop">
+                            <Grid>
+                                <Rectangle x:Name="SendDropBorder" RadiusX="16" RadiusY="16" Margin="-18,-16" StrokeThickness="1.5" StrokeDashArray="4 3"
+                                           Stroke="{DynamicResource LineControlBrush}" />
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE898;" FontSize="20" Foreground="#2F7FE0" Margin="0,0,12,0" />
+                                        <TextBlock Text="Z komputera na iPhone'a" FontSize="16" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                                               Text="Upuść pliki tutaj albo wybierz je z dysku. Odbierzesz je w aplikacji Tandem na iPhonie." />
+                                    <TextBlock FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Text="Też: prawy przycisk na pliku → Wyślij do → iPhone (Tandem)" />
+                                    <Button Style="{StaticResource PrimaryButton}" Height="40" HorizontalAlignment="Left" Margin="0,12,0,0" Click="SendFiles_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE724;" Foreground="{DynamicResource OnAccentBrush}" Margin="0,0,8,0" />
+                                            <TextBlock Text="Wybierz pliki…" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
-                    <TextBlock Text="Z komputera na iPhone'a" Style="{StaticResource SectionHeader}" />
-                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE724;" />
-                            <Button DockPanel.Dock="Right" Content="Wybierz pliki…" Click="SendFiles_Click" VerticalAlignment="Center" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Wyślij pliki na iPhone'a" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Albo prawy przycisk na pliku → Wyślij do → iPhone (Tandem). Odbierzesz je w aplikacji Tandem na iPhonie."
-                                           Style="{StaticResource RowDesc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-
-                    <DockPanel Margin="0,24,0,8">
+                    <DockPanel Margin="0,22,0,2">
                         <Button x:Name="ClearTransfersButton" DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Content="Wyczyść historię"
-                                Click="ClearTransfers_Click" />
-                        <TextBlock Text="Historia" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
+                                FontWeight="SemiBold" FontSize="13" Click="ClearTransfers_Click" />
+                        <TextBlock Text="Historia" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </DockPanel>
-                    <Border Style="{StaticResource Card}" Padding="8">
-                        <StackPanel>
-                            <TextBlock x:Name="TransfersEmpty" Style="{StaticResource Caption}" Margin="8,8,8,8"
-                                       Text="Tu pojawią się pliki przesłane między iPhone'em a komputerem." />
-                            <ItemsControl x:Name="TransfersList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Style="{StaticResource ListRow}" Cursor="Hand" MouseLeftButtonUp="TransferRow_Click" Tag="{Binding}"
-                                                ToolTip="{Binding Path}">
-                                            <DockPanel>
-                                                <Border Width="40" Height="40" CornerRadius="4" Background="{DynamicResource BgControlBrush}" Margin="0,0,12,0" ClipToBounds="True">
-                                                    <Grid>
-                                                        <TextBlock Style="{StaticResource Icon}" Text="{Binding FallbackGlyph}" HorizontalAlignment="Center"
-                                                                   Foreground="{DynamicResource InkMutedBrush}" />
-                                                        <Image Source="{Binding Thumb}" Width="40" Height="40" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
-                                                            <Image.Clip><RectangleGeometry Rect="0,0,40,40" RadiusX="4" RadiusY="4" /></Image.Clip>
-                                                        </Image>
-                                                    </Grid>
-                                                </Border>
-                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Button Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Pokaż w folderze"
-                                                            Click="RevealTransfer_Click" Tag="{Binding}" IsEnabled="{Binding Exists}" />
-                                                    <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Usuń z historii (plik zostaje)"
-                                                            Click="RemoveTransfer_Click" Tag="{Binding}" />
-                                                </StackPanel>
-                                                <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                                        <TextBlock Style="{StaticResource Icon}" Text="{Binding DirectionGlyph}" FontSize="12"
-                                                                   Foreground="{DynamicResource InkMutedBrush}" Margin="0,0,6,0" />
-                                                        <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" />
-                                                        <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding StatusBrush}" />
-                                                    </StackPanel>
-                                                </StackPanel>
-                                            </DockPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Button x:Name="MoreTransfersButton" Style="{StaticResource SubtleButton}" Content="Pokaż więcej" HorizontalAlignment="Center"
-                                    Margin="0,4,0,4" Click="MoreTransfers_Click" />
-                        </StackPanel>
-                    </Border>
+                    <TextBlock x:Name="TransfersEmpty" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" Margin="0,8"
+                               Text="Tu pojawią się pliki przesłane między iPhone'em a komputerem." />
+                    <ItemsControl x:Name="TransfersList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}" Padding="4,9" Background="Transparent" Cursor="Hand"
+                                        MouseLeftButtonUp="TransferRow_Click" Tag="{Binding}" ToolTip="{Binding Path}">
+                                    <DockPanel>
+                                        <Grid Width="40" Height="40" Margin="0,0,14,0">
+                                            <Border CornerRadius="10" Background="{DynamicResource BgAccentSoftBrush}" />
+                                            <TextBlock Style="{StaticResource Icon}" Text="{Binding FallbackGlyph}" FontSize="18" HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource InkBrush}" />
+                                            <Border CornerRadius="10">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding Thumb}" Stretch="UniformToFill" />
+                                                </Border.Background>
+                                            </Border>
+                                            <Border Width="18" Height="18" CornerRadius="9" Background="{DynamicResource BgSurfaceBrush}" HorizontalAlignment="Right"
+                                                    VerticalAlignment="Bottom" Margin="0,0,-4,-4">
+                                                <TextBlock Style="{StaticResource Icon}" Text="{Binding DirectionGlyph}" FontSize="11" HorizontalAlignment="Center"
+                                                           Foreground="{Binding DirectionBrush}" />
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Time}" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" Width="100" TextAlignment="Right"
+                                                       VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE838;" ToolTip="Pokaż w folderze"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="RevealTransfer_Click" Tag="{Binding}" IsEnabled="{Binding Exists}" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE74D;" ToolTip="Usuń z historii (plik zostaje)"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="RemoveTransfer_Click" Tag="{Binding}" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                <TextBlock Text="{Binding Detail}" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" />
+                                                <TextBlock Text="{Binding Status}" FontSize="13" Foreground="{Binding StatusBrush}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="MoreTransfersButton" Content="Pokaż więcej" HorizontalAlignment="Center" Height="36" FontWeight="SemiBold" FontSize="13"
+                            Margin="0,12,0,0" Click="MoreTransfers_Click" />
                 </StackPanel>
             </ScrollViewer>
 
@@ -641,59 +683,132 @@
 
             <!-- ============ Schowek ============ -->
             <ScrollViewer x:Name="ClipboardPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Style="{StaticResource Page}">
-                    <TextBlock Text="Schowek" Style="{StaticResource PageTitle}" />
-                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE77F;" />
-                            <Button DockPanel.Dock="Right" Content="Ustawienia…" Click="GoSettings_Click" VerticalAlignment="Center" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Teksty i obrazy w obie strony" Style="{StaticResource RowTitle}" />
-                                <TextBlock x:Name="ClipboardSummary" Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
-
-                    <DockPanel Margin="0,24,0,8">
-                        <Button x:Name="ClearClipsButton" DockPanel.Dock="Right" Style="{StaticResource SubtleButton}" Content="Wyczyść historię"
-                                Click="ClearClips_Click" ToolTip="Przypięte wpisy zostają" />
-                        <TextBlock Text="Historia" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <Border Style="{StaticResource Card}" Padding="8">
+                <StackPanel Margin="32,22,32,24">
+                    <TextBlock Text="Schowek" Style="{StaticResource PageHeading}" />
+                    <TextBlock x:Name="ClipboardSummary" Text="Teksty i obrazy w obie strony" FontSize="13" Foreground="{DynamicResource InkMutedBrush}" />
+                    <Border Style="{StaticResource Card}" Padding="0" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock x:Name="ClipsEmpty" Style="{StaticResource Caption}" Margin="8"
-                                       Text="Tu pojawią się teksty i obrazy z iPhone'a i skopiowane na komputerze (gdy udostępnianie schowka jest włączone)." />
-                            <ItemsControl x:Name="ClipsList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Style="{StaticResource ListRow}" Cursor="Hand" MouseLeftButtonUp="ClipRow_Click" Tag="{Binding}"
-                                                ToolTip="Kliknij, aby skopiować">
-                                            <DockPanel>
-                                                <TextBlock Style="{StaticResource Icon}" Text="{Binding SourceGlyph}" FontSize="20" Width="20"
-                                                           VerticalAlignment="Top" Margin="4,2,16,0" Foreground="{DynamicResource InkMutedBrush}" />
-                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Button Style="{StaticResource IconButton}" Content="&#xE8EA;" ToolTip="Wyślij do schowka iPhone'a" Click="SendClip_Click" Tag="{Binding}" />
-                                                    <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Kopiuj" Click="CopyClip_Click" Tag="{Binding}" />
-                                                    <Button Style="{StaticResource IconButton}" Content="{Binding PinGlyph}" ToolTip="{Binding PinTip}"
-                                                            Click="PinClip_Click" Tag="{Binding}" Foreground="{Binding PinBrush}" />
-                                                    <Button Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Usuń" Click="RemoveClip_Click" Tag="{Binding}" />
-                                                </StackPanel>
-                                                <StackPanel VerticalAlignment="Center">
-                                                    <Border Visibility="{Binding ImageVisibility}" HorizontalAlignment="Left" CornerRadius="4" ClipToBounds="True"
-                                                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" MaxWidth="320">
-                                                        <Image Source="{Binding Image}" MaxHeight="120" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                    </Border>
-                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="60"
-                                                               Visibility="{Binding TextVisibility}" />
-                                                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" Margin="0,4,0,0" />
-                                                </StackPanel>
-                                            </DockPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <DockPanel Margin="16,12">
+                                <Border Style="{StaticResource RowBadge}"><TextBlock Style="{StaticResource Icon}" Text="&#xE8EA;" HorizontalAlignment="Center" /></Border>
+                                <CheckBox x:Name="ClipShareBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="Clipboard_Changed" Unchecked="Clipboard_Changed" AutomationProperties.Name="Udostępniaj schowek komputera telefonowi" />
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Udostępniaj schowek komputera telefonowi" FontWeight="SemiBold" />
+                                    <TextBlock Text="iPhone pobiera schowek PC, gdy otworzysz Tandem. Hasła z menedżerów haseł nigdy nie są wysyłane." FontSize="13"
+                                               Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel Margin="16,12">
+                                <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource LineBrush}" Margin="-16,-12,-16,12" />
+                                <Border Style="{StaticResource RowBadge}"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" HorizontalAlignment="Center" /></Border>
+                                <CheckBox x:Name="ClipAutoBox" DockPanel.Dock="Right" Style="{StaticResource ToggleSwitch}" VerticalAlignment="Center"
+                                          Checked="AutoApply_Changed" Unchecked="AutoApply_Changed" AutomationProperties.Name="Automatycznie wklejaj schowek z iPhone'a" />
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Automatycznie wklejaj schowek z iPhone'a" FontWeight="SemiBold" />
+                                    <TextBlock Text="To, co iPhone przyśle, od razu trafia do schowka komputera. Wyłączone – tylko do historii poniżej." FontSize="13"
+                                               Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
                         </StackPanel>
                     </Border>
+
+                    <StackPanel x:Name="PinnedSection">
+                        <TextBlock Text="Przypięte" FontSize="16" FontWeight="SemiBold" Margin="0,20,0,2" />
+                    <ItemsControl x:Name="PinnedList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}" Padding="4,10" Background="Transparent" Cursor="Hand"
+                                        MouseLeftButtonUp="ClipRow_Click" Tag="{Binding}" ToolTip="Kliknij, aby skopiować">
+                                    <DockPanel>
+                                        <Grid DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,14,0">
+                                            <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource BgAccentSoftBrush}"
+                                                    Visibility="{Binding TextVisibility}">
+                                                <TextBlock Style="{StaticResource Icon}" Text="{Binding SourceGlyph}" FontSize="18" HorizontalAlignment="Center" />
+                                            </Border>
+                                            <Border Visibility="{Binding ImageVisibility}" CornerRadius="10" Width="40" Height="40">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding Image}" Stretch="UniformToFill" />
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="{Binding PinGlyph}" ToolTip="{Binding PinTip}"
+                                                    Click="PinClip_Click" Tag="{Binding}" Foreground="{Binding PinBrush}" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE8EA;" ToolTip="Wyślij do schowka iPhone'a"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="SendClip_Click" Tag="{Binding}" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE8C8;" ToolTip="Kopiuj"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="CopyClip_Click" Tag="{Binding}" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE74D;" ToolTip="Usuń"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="RemoveClip_Click" Tag="{Binding}" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Text}" FontWeight="Medium" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="60"
+                                                       Visibility="{Binding TextVisibility}" />
+                                            <TextBlock Text="Obraz" FontWeight="Medium" Visibility="{Binding ImageVisibility}" />
+                                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    </StackPanel>
+
+                    <DockPanel Margin="0,18,0,2">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <TextBlock Text="Przypięte zostają" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" VerticalAlignment="Center" />
+                            <Button x:Name="ClearClipsButton" Style="{StaticResource SubtleButton}" Content="Wyczyść historię" FontWeight="SemiBold" FontSize="13"
+                                    Click="ClearClips_Click" ToolTip="Przypięte wpisy zostają" />
+                        </StackPanel>
+                        <TextBlock Text="Historia" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <StackPanel x:Name="ClipsEmpty" HorizontalAlignment="Center" Margin="0,30,0,0" MaxWidth="420">
+                        <Border Width="84" Height="84" CornerRadius="42" Background="{DynamicResource BgControlBrush}" HorizontalAlignment="Center">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE77F;" FontSize="34" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource InkMutedBrush}" />
+                        </Border>
+                        <TextBlock Text="Tu pojawi się historia schowka" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,6" />
+                        <TextBlock Foreground="{DynamicResource InkMutedBrush}" TextAlignment="Center" TextWrapping="Wrap"
+                                   Text="Teksty i obrazy z iPhone'a i skopiowane na komputerze (gdy udostępnianie schowka jest włączone)." />
+                    </StackPanel>
+                    <ItemsControl x:Name="ClipsList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}" Padding="4,10" Background="Transparent" Cursor="Hand"
+                                        MouseLeftButtonUp="ClipRow_Click" Tag="{Binding}" ToolTip="Kliknij, aby skopiować">
+                                    <DockPanel>
+                                        <Grid DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,14,0">
+                                            <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource BgAccentSoftBrush}"
+                                                    Visibility="{Binding TextVisibility}">
+                                                <TextBlock Style="{StaticResource Icon}" Text="{Binding SourceGlyph}" FontSize="18" HorizontalAlignment="Center" />
+                                            </Border>
+                                            <Border Visibility="{Binding ImageVisibility}" CornerRadius="10" Width="40" Height="40">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding Image}" Stretch="UniformToFill" />
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="{Binding PinGlyph}" ToolTip="{Binding PinTip}"
+                                                    Click="PinClip_Click" Tag="{Binding}" Foreground="{Binding PinBrush}" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE8EA;" ToolTip="Wyślij do schowka iPhone'a"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="SendClip_Click" Tag="{Binding}" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE8C8;" ToolTip="Kopiuj"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="CopyClip_Click" Tag="{Binding}" />
+                                            <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE74D;" ToolTip="Usuń"
+                                                    Foreground="{DynamicResource InkMutedBrush}" Click="RemoveClip_Click" Tag="{Binding}" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Text}" FontWeight="Medium" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="60"
+                                                       Visibility="{Binding TextVisibility}" />
+                                            <TextBlock Text="Obraz" FontWeight="Medium" Visibility="{Binding ImageVisibility}" />
+                                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </ScrollViewer>
 

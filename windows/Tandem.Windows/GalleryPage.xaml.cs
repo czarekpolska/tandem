@@ -642,7 +642,7 @@ public partial class GalleryPage : UserControl
         ImportButton.IsEnabled = connected && !_busy;
 
         // Pusto: brak połączenia / brak zgody / brak zdjęć / wczytywanie.
-        string? title = null, text = null, icon = "";
+        string? title = null, text = null, icon = "\uEB9F";
         bool button = true;
         bool empty = ShowingAlbumList ? !_albumsLoaded || _albums.Count == 0 : _all.Count == 0;
         if (empty)
@@ -650,7 +650,7 @@ public partial class GalleryPage : UserControl
             if (!connected)
             {
                 (title, text, icon) = ("Otwórz Tandem na iPhonie",
-                    "Galeria działa, gdy aplikacja Tandem jest otwarta na telefonie w tej samej sieci Wi-Fi.", "");
+                    "Galeria działa, gdy aplikacja Tandem jest otwarta na telefonie w tej samej sieci Wi-Fi.", "\uE8EA");
                 button = false;
             }
             else if (_loading)
@@ -660,7 +660,7 @@ public partial class GalleryPage : UserControl
             }
             else if (_lastError == "photos-denied")
                 (title, text, icon) = ("Brak dostępu do zdjęć",
-                    "Na iPhonie: Ustawienia → Tandem → Zdjęcia → „Pełny dostęp”. Potem kliknij „Spróbuj ponownie”.", "");
+                    "Na iPhonie: Ustawienia → Tandem → Zdjęcia → „Pełny dostęp”. Potem kliknij „Spróbuj ponownie”.", "\uE72E");
             else if (_lastError == "unknown")
                 (title, text) = ("Zaktualizuj Tandem na iPhonie", "Albumy wymagają nowszej wersji aplikacji na telefonie.");
             else if (_lastError is not null)

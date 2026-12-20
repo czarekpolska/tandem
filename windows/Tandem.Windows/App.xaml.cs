@@ -609,6 +609,9 @@ public partial class App : Application
         if (dialog.ShowDialog() == true) AnnounceOutbox(Outbox.Add(dialog.FileNames));
     }
 
+    /// <summary>Pliki upuszczone na okno (Pliki → „Z komputera na iPhone'a”).</summary>
+    public void SendFiles(IEnumerable<string> paths) => AnnounceOutbox(Outbox.Add(paths));
+
     private void AnnounceOutbox(List<OutboxItem> added)
     {
         if (added.Count == 0)

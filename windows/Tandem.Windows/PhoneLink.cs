@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.IO;
 using System.Net.WebSockets;
 using System.Text;
@@ -30,7 +30,33 @@ public sealed class PhoneLink
     private Session? _current;
     private int _nextId;
 
-    public bool Connected => _current is not null;
+    public bool Connected => _current is not null || Demo is not null;
+
+#if DEBUG
+    /// <summary>Tylko wersja deweloperska: udawany telefon z folderu TANDEM_DEMO_PHONE (do sprawdzania wyglądu bez iPhone'a).
+    /// &lt;cmd&gt;.json = odpowiedź, thumbs\&lt;id&gt;.jpg = miniatury.</summary>
+    private static readonly string? Demo = Environment.GetEnvironmentVariable("TANDEM_DEMO_PHONE") is { Length: > 0 } d && Directory.Exists(d) ? d : null;
+
+    private static async Task<JsonElement> DemoRequestAsync(string cmd, JsonObject? args, Action<int, byte[]>? onBinary)
+    {
+        await Task.Delay(150);
+        if (cmd is "photos.thumbs" or "contacts.thumbs" or "contacts.photo" or "photos.preview" && args?["ids"] is JsonArray ids)
+        {
+            for (int i = 0; i < ids.Count; i++)
+            {
+                var file = Path.Combine(Demo!, "thumbs", ids[i]!.GetValue<string>() + ".jpg");
+                if (File.Exists(file)) onBinary?.Invoke(i, File.ReadAllBytes(file));
+            }
+            return JsonDocument.Parse("{}").RootElement.Clone();
+        }
+        var json = Path.Combine(Demo!, cmd + ".json");
+        if (!File.Exists(json)) throw new PhoneLinkException("unknown", "Brak w trybie demo: " + cmd);
+        return JsonDocument.Parse(File.ReadAllText(json)).RootElement.Clone();
+    }
+#else
+    private const string? Demo = null;
+    private static Task<JsonElement> DemoRequestAsync(string cmd, JsonObject? args, Action<int, byte[]>? onBinary) => throw new InvalidOperationException();
+#endif
 
     /// <summary>Telefon podłączył się albo rozłączył (wątek sieci).</summary>
     public event Action? ConnectionChanged;
@@ -65,6 +91,7 @@ public sealed class PhoneLink
     public async Task<JsonElement> RequestAsync(string cmd, JsonObject? args = null, TimeSpan? timeout = null,
         Action<int, byte[]>? onBinary = null, Action<int, int>? onProgress = null, CancellationToken cancel = default)
     {
+        if (Demo is not null && _current is null) return await DemoRequestAsync(cmd, args, onBinary);
         var session = _current ?? throw new PhoneLinkException("offline", "Otwórz Tandem na iPhonie.");
         int id = Interlocked.Increment(ref _nextId);
         var message = args ?? new JsonObject();

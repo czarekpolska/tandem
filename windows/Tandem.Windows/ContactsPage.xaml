@@ -4,10 +4,10 @@
     <UserControl.Resources>
         <!-- Kółko ze zdjęciem kontaktu albo inicjałami. -->
         <DataTemplate x:Key="AvatarSmall">
-            <Grid Width="40" Height="40">
+            <Grid Width="36" Height="36">
                 <Ellipse Fill="{DynamicResource BgAccentSoftBrush}" />
                 <TextBlock Text="{Binding Initials}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"
-                           VerticalAlignment="Center" Foreground="{DynamicResource AccentTextBrush}" />
+                           VerticalAlignment="Center" Foreground="{DynamicResource InkBrush}" />
                 <Ellipse Visibility="{Binding PhotoVisibility}">
                     <Ellipse.Fill>
                         <ImageBrush ImageSource="{Binding Photo}" Stretch="UniformToFill" />
@@ -16,89 +16,99 @@
             </Grid>
         </DataTemplate>
 
-        <!-- Numer albo e-mail: plakietka z etykietą (komórka, dom, WhatsApp…), wartość, akcje -->
+        <!-- Numer albo e-mail: etykieta (komórka, dom, WhatsApp…) nad wartością, akcje po prawej -->
         <DataTemplate x:Key="ValueRow">
-            <Border Style="{StaticResource ListRow}">
+            <Border x:Name="Row" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource LineBrush}" Padding="16,10,8,10">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource IconButton}" Content="{Binding ActionGlyph}" ToolTip="{Binding ActionTip}"
+                        <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="{Binding ActionGlyph}" ToolTip="{Binding ActionTip}"
                                 Tag="{Binding}" Click="ActionValue_Click" />
-                        <Button Style="{StaticResource IconButton}" Content="&#xE8BD;" ToolTip="SMS z iPhone'a"
+                        <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE8BD;" ToolTip="SMS z iPhone'a"
                                 Tag="{Binding}" Click="SmsValue_Click" Visibility="{Binding PhoneOnlyVisibility}" />
-                        <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Kopiuj"
-                                Tag="{Binding Value}" Click="CopyValue_Click" />
+                        <Button Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE8C8;" ToolTip="Kopiuj"
+                                Foreground="{DynamicResource InkMutedBrush}" Tag="{Binding Value}" Click="CopyValue_Click" />
                     </StackPanel>
-                    <Border x:Name="Badge" DockPanel.Dock="Left" CornerRadius="10" Padding="9,2,9,3" Margin="4,0,12,0" MinWidth="64"
-                            VerticalAlignment="Center" Background="{DynamicResource BgAccentSoftBrush}">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock Style="{StaticResource Icon}" Text="{Binding BadgeGlyph}" FontSize="11" Margin="0,0,5,0"
-                                       VerticalAlignment="Center" Foreground="{Binding Foreground, ElementName=BadgeText}" />
-                            <TextBlock x:Name="BadgeText" Text="{Binding Label}" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentTextBrush}" />
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="{Binding BadgeGlyph}" FontSize="11" Margin="0,0,5,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource InkMutedBrush}" />
+                            <TextBlock x:Name="BadgeText" Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" />
                         </StackPanel>
-                    </Border>
-                    <TextBlock Text="{Binding Value}" FontSize="15" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding Value}" />
+                        <TextBlock Text="{Binding Value}" FontSize="15" FontWeight="Medium" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}" />
+                    </StackPanel>
                 </DockPanel>
             </Border>
             <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
+                    <Setter TargetName="Row" Property="BorderThickness" Value="0" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="whatsapp">
-                    <Setter TargetName="Badge" Property="Background" Value="#2925D366" />
                     <Setter TargetName="BadgeText" Property="Foreground" Value="#FF1FA855" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="messenger">
-                    <Setter TargetName="Badge" Property="Background" Value="#29229ED9" />
                     <Setter TargetName="BadgeText" Property="Foreground" Value="#FF1E8BC3" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Kind}" Value="home">
-                    <Setter TargetName="Badge" Property="Background" Value="#29F59E0B" />
-                    <Setter TargetName="BadgeText" Property="Foreground" Value="#FFD08700" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Kind}" Value="work">
-                    <Setter TargetName="Badge" Property="Background" Value="#290EA5E9" />
-                    <Setter TargetName="BadgeText" Property="Foreground" Value="#FF0A8CC6" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Kind}" Value="other">
-                    <Setter TargetName="Badge" Property="Background" Value="{DynamicResource BgControlBrush}" />
-                    <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource InkMutedBrush}" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+        <!-- Duży kafelek akcji pod nazwą kontaktu (Zadzwoń / SMS / E-mail): Tag = kolor kółka, Content = ikonka, ToolTip = opis -->
+        <Style x:Key="ActionTile" TargetType="Button">
+            <Setter Property="Width" Value="92" />
+            <Setter Property="Margin" Value="5,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="14" Background="{DynamicResource BgControlBrush}" Padding="0,10,0,8">
+                            <ContentPresenter HorizontalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgControlHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
-    <Grid Margin="16,8,32,24">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <DockPanel Margin="0,8,0,16">
-            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Odśwież"
-                    VerticalAlignment="Center" Click="Refresh_Click" />
-            <StackPanel>
-                <TextBlock Text="Kontakty" Style="{StaticResource Title}" />
-                <TextBlock x:Name="CountText" Style="{StaticResource Caption}" Margin="0,2,0,0" />
-            </StackPanel>
-        </DockPanel>
-
-        <Grid x:Name="ContactsContent" Grid.Row="1">
+        <Grid x:Name="ContactsContent" Grid.RowSpan="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="5*" MinWidth="260" MaxWidth="380" />
-                <ColumnDefinition Width="16" />
-                <ColumnDefinition Width="6*" />
+                <ColumnDefinition Width="290" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <!-- Lista -->
-            <Border Style="{StaticResource Card}" Padding="0">
-                <DockPanel>
-                    <Grid DockPanel.Dock="Top" Margin="12,12,12,8">
-                        <TextBox x:Name="SearchBox" Padding="32,0,8,0" TextChanged="Search_Changed" />
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="10,0,0,0" HorizontalAlignment="Left"
-                                   Foreground="{DynamicResource InkMutedBrush}" IsHitTestVisible="False" />
-                        <TextBlock x:Name="SearchHint" Text="Szukaj po imieniu, numerze, e-mailu" Margin="33,0,0,0" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource InkMutedBrush}" IsHitTestVisible="False" />
-                    </Grid>
-                    <ListBox x:Name="ContactsList" BorderThickness="0" Background="Transparent" Padding="4,0,4,8"
+            <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource LineBrush}">
+                <DockPanel Margin="10,18,10,0">
+                    <DockPanel DockPanel.Dock="Top" Margin="8,0,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE72C;" ToolTip="Odśwież kontakty"
+                                VerticalAlignment="Center" Click="Refresh_Click" />
+                        <TextBlock Text="Kontakty" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Border DockPanel.Dock="Top" Margin="6,0,6,6" Height="44" CornerRadius="10" BorderThickness="1"
+                            BorderBrush="{DynamicResource LineBrush}" Background="{DynamicResource BgSurfaceBrush}">
+                        <Grid Margin="12,0">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" HorizontalAlignment="Left"
+                                       Foreground="{DynamicResource InkMutedBrush}" IsHitTestVisible="False" />
+                            <TextBox x:Name="SearchBox" Style="{StaticResource BareTextBox}" Margin="28,0,0,0" VerticalAlignment="Center"
+                                     TextChanged="Search_Changed" AutomationProperties.Name="Szukaj kontaktu" />
+                            <TextBlock x:Name="SearchHint" Text="Szukaj: imię, numer, e-mail" Margin="30,0,0,0" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource InkMutedBrush}" IsHitTestVisible="False" />
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="CountText" DockPanel.Dock="Top" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" Margin="12,0,0,0" />
+                    <ListBox x:Name="ContactsList" BorderThickness="0" Background="Transparent" Padding="0,0,0,8"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
                              VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel"
                              SelectionChanged="Contacts_SelectionChanged">
@@ -107,7 +117,7 @@
                                 <GroupStyle.HeaderTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Margin="12,10,0,4"
-                                                   Foreground="{DynamicResource AccentTextBrush}" />
+                                                   Foreground="{DynamicResource InkMutedBrush}" />
                                     </DataTemplate>
                                 </GroupStyle.HeaderTemplate>
                             </GroupStyle>
@@ -118,7 +128,7 @@
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="Bg" CornerRadius="4" Margin="0,1" Padding="8,6" Background="Transparent">
+                                            <Border x:Name="Bg" CornerRadius="10" Margin="0,1" Padding="12,7" Background="Transparent">
                                                 <ContentPresenter />
                                             </Border>
                                             <ControlTemplate.Triggers>
@@ -126,7 +136,7 @@
                                                     <Setter TargetName="Bg" Property="Background" Value="{DynamicResource BgControlHoverBrush}" />
                                                 </Trigger>
                                                 <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="Bg" Property="Background" Value="{DynamicResource BgAccentSoftBrush}" />
+                                                    <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectedBrush}" />
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -139,9 +149,9 @@
                                 <DockPanel>
                                     <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource AvatarSmall}" Margin="0,0,12,0" />
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding DisplayName}" FontSize="14" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
-                                                   Margin="0,1,0,0" Visibility="{Binding SubtitleVisibility}" />
+                                        <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding SubtitleVisibility}" />
                                     </StackPanel>
                                 </DockPanel>
                             </DataTemplate>
@@ -151,84 +161,96 @@
             </Border>
 
             <!-- Szczegóły -->
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
                 <Grid>
-                    <StackPanel x:Name="Details" Visibility="Collapsed">
-                        <Border Style="{StaticResource Card}" Padding="24,28,24,20">
-                            <StackPanel>
-                                <Grid x:Name="DetailAvatar" Width="88" Height="88" HorizontalAlignment="Center" Background="Transparent"
-                                      MouseLeftButtonUp="DetailPhoto_Click">
-                                    <Ellipse Fill="{DynamicResource BgAccentSoftBrush}" />
-                                    <TextBlock x:Name="DetailInitials" FontSize="30" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" Foreground="{DynamicResource AccentTextBrush}" />
-                                    <Ellipse x:Name="DetailPhoto" Visibility="Collapsed">
-                                        <Ellipse.Fill>
-                                            <ImageBrush x:Name="DetailPhotoBrush" Stretch="UniformToFill" />
-                                        </Ellipse.Fill>
-                                    </Ellipse>
-                                </Grid>
-                                <TextBlock x:Name="DetailName" Style="{StaticResource Subtitle}" TextWrapping="Wrap" TextAlignment="Center"
-                                           HorizontalAlignment="Center" Margin="0,14,0,0" />
-                                <TextBlock x:Name="DetailOrg" Style="{StaticResource Muted}" TextAlignment="Center" TextWrapping="Wrap"
-                                           HorizontalAlignment="Center" Margin="0,2,0,0" />
+                    <StackPanel x:Name="Details" Visibility="Collapsed" Margin="48,30,48,24" MaxWidth="560">
+                        <Grid x:Name="DetailAvatar" Width="96" Height="96" HorizontalAlignment="Center" Background="Transparent" Cursor="Hand"
+                              MouseLeftButtonUp="DetailPhoto_Click" ToolTip="Powiększ zdjęcie">
+                            <Ellipse Fill="{DynamicResource BgAccentSoftBrush}" />
+                            <TextBlock x:Name="DetailInitials" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource InkBrush}" />
+                            <Ellipse x:Name="DetailPhoto" Visibility="Collapsed">
+                                <Ellipse.Fill>
+                                    <ImageBrush x:Name="DetailPhotoBrush" Stretch="UniformToFill" />
+                                </Ellipse.Fill>
+                            </Ellipse>
+                        </Grid>
+                        <TextBlock x:Name="DetailName" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
+                                   HorizontalAlignment="Center" Margin="0,12,0,0" />
+                        <TextBlock x:Name="DetailOrg" Foreground="{DynamicResource InkMutedBrush}" TextAlignment="Center" TextWrapping="Wrap"
+                                   HorizontalAlignment="Center" />
 
-                                <!-- Szybkie akcje -->
-                                <UniformGrid x:Name="ActionsRow" Rows="1" HorizontalAlignment="Center" Margin="0,18,0,0">
-                                    <Button x:Name="CallButton" Style="{StaticResource PrimaryButton}" Margin="4,0" MinWidth="96" Click="Call_Click"
-                                            ToolTip="iPhone zadzwoni po potwierdzeniu na telefonie">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE717;" Foreground="{DynamicResource OnAccentBrush}" Margin="0,0,8,0" />
-                                            <TextBlock Text="Zadzwoń" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="SmsButton" Margin="4,0" MinWidth="96" Click="Sms_Click" ToolTip="Otwiera Wiadomości na iPhonie">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8BD;" Margin="0,0,8,0" />
-                                            <TextBlock Text="SMS" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="MailButton" Margin="4,0" MinWidth="96" Click="Mail_Click" ToolTip="Napisz e-mail z komputera">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE715;" Margin="0,0,8,0" />
-                                            <TextBlock Text="E-mail" />
-                                        </StackPanel>
-                                    </Button>
-                                </UniformGrid>
-                            </StackPanel>
-                        </Border>
+                        <!-- Szybkie akcje -->
+                        <StackPanel x:Name="ActionsRow" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0">
+                            <Button x:Name="CallButton" Style="{StaticResource ActionTile}" Click="Call_Click" ToolTip="iPhone zadzwoni po potwierdzeniu na telefonie">
+                                <StackPanel>
+                                    <Border Width="44" Height="44" CornerRadius="22" Background="#30A14E">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE717;" Foreground="White" FontSize="18" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="Zadzwoń" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="SmsButton" Style="{StaticResource ActionTile}" Click="Sms_Click" ToolTip="Napisz SMS">
+                                <StackPanel>
+                                    <Border Width="44" Height="44" CornerRadius="22" Background="#30A14E">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8BD;" Foreground="White" FontSize="18" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="SMS" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="MailButton" Style="{StaticResource ActionTile}" Click="Mail_Click" ToolTip="Napisz e-mail z komputera">
+                                <StackPanel>
+                                    <Border Width="44" Height="44" CornerRadius="22" Background="#2F7FE0">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE715;" Foreground="White" FontSize="18" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="E-mail" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
 
-                        <TextBlock x:Name="PhonesHeader" Style="{StaticResource SectionHeader}" Text="Telefon" Margin="4,20,0,8" />
-                        <Border x:Name="PhonesCard" Style="{StaticResource Card}" Padding="8">
+                        <TextBlock x:Name="PhonesHeader" Text="Telefon" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource InkMutedBrush}"
+                                   Margin="4,22,0,6" />
+                        <Border x:Name="PhonesCard" Style="{StaticResource Card}" Padding="0">
                             <ItemsControl x:Name="DetailPhones" ItemTemplate="{StaticResource ValueRow}" />
                         </Border>
-                        <TextBlock x:Name="EmailsHeader" Style="{StaticResource SectionHeader}" Text="E-mail" Margin="4,20,0,8" />
-                        <Border x:Name="EmailsCard" Style="{StaticResource Card}" Padding="8">
+                        <TextBlock x:Name="EmailsHeader" Text="E-mail" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource InkMutedBrush}"
+                                   Margin="4,16,0,6" />
+                        <Border x:Name="EmailsCard" Style="{StaticResource Card}" Padding="0">
                             <ItemsControl x:Name="DetailEmails" ItemTemplate="{StaticResource ValueRow}" />
                         </Border>
                     </StackPanel>
-                    <StackPanel x:Name="NoSelection" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,80,0,0">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE77B;" FontSize="32" HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource InkMutedBrush}" />
-                        <TextBlock Style="{StaticResource Muted}" Text="Wybierz kontakt z listy." Margin="0,10,0,0" />
+                    <StackPanel x:Name="NoSelection" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,160,0,0">
+                        <Border Width="84" Height="84" CornerRadius="42" Background="{DynamicResource BgControlBrush}" HorizontalAlignment="Center">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE77B;" FontSize="34" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource InkMutedBrush}" />
+                        </Border>
+                        <TextBlock Foreground="{DynamicResource InkMutedBrush}" Text="Wybierz kontakt z listy." Margin="0,14,0,0" HorizontalAlignment="Center" />
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
         </Grid>
 
         <!-- Pusto / brak połączenia / brak zgody -->
-        <StackPanel x:Name="EmptyState" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="380" Margin="0,0,0,80"
-                    Visibility="Collapsed">
-            <Border Width="64" Height="64" CornerRadius="8" Background="{DynamicResource BgAccentSoftBrush}" HorizontalAlignment="Center">
-                <TextBlock x:Name="EmptyIcon" Style="{StaticResource Icon}" Text="&#xE77B;" FontSize="28" HorizontalAlignment="Center"
-                           Foreground="{DynamicResource AccentTextBrush}" />
-            </Border>
-            <TextBlock x:Name="EmptyTitle" Style="{StaticResource Subtitle}" HorizontalAlignment="Center" Margin="0,16,0,0" />
-            <TextBlock x:Name="EmptyText" Style="{StaticResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0" />
-            <Button x:Name="EmptyButton" Content="Spróbuj ponownie" HorizontalAlignment="Center" Margin="0,16,0,0" Click="Refresh_Click" />
-        </StackPanel>
+        <Grid x:Name="EmptyState" Grid.RowSpan="2" Background="{DynamicResource BgSurfaceBrush}" Visibility="Collapsed">
+            <DockPanel VerticalAlignment="Top" Margin="32,22,32,0">
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="40" Height="40" Content="&#xE72C;" ToolTip="Odśwież kontakty"
+                        Click="Refresh_Click" />
+                <TextBlock Text="Kontakty" FontSize="28" FontWeight="SemiBold" />
+            </DockPanel>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420" Margin="0,0,0,40">
+                <Border Width="84" Height="84" CornerRadius="42" Background="{DynamicResource BgControlBrush}" HorizontalAlignment="Center">
+                    <TextBlock x:Name="EmptyIcon" Style="{StaticResource Icon}" Text="&#xE77B;" FontSize="34" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Foreground="{DynamicResource InkMutedBrush}" />
+                </Border>
+                <TextBlock x:Name="EmptyTitle" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,6" />
+                <TextBlock x:Name="EmptyText" Foreground="{DynamicResource InkMutedBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                <Button x:Name="EmptyButton" Style="{StaticResource PrimaryButton}" Content="Spróbuj ponownie" HorizontalAlignment="Center"
+                        Margin="0,20,0,0" Height="40" Padding="20,0" Click="Refresh_Click" />
+            </StackPanel>
+        </Grid>
 
         <!-- Duże zdjęcie kontaktu (klik w zdjęcie w szczegółach); klik w tło / Esc zamyka -->
-        <Grid x:Name="PhotoViewer" Grid.RowSpan="2" Margin="-16,-8,-32,-24" Background="#E60E0E12" Visibility="Collapsed"
+        <Grid x:Name="PhotoViewer" Grid.RowSpan="2" Background="#F00B0B0D" Visibility="Collapsed"
               MouseLeftButtonUp="PhotoViewer_Click" Focusable="True" FocusVisualStyle="{x:Null}" KeyDown="PhotoViewer_KeyDown">
             <Grid Margin="32">
                 <Grid.RowDefinitions>
@@ -242,9 +264,9 @@
                                Margin="0,16,0,0" />
                     <TextBlock x:Name="PhotoViewerStatus" Foreground="#B3FFFFFF" FontSize="12" HorizontalAlignment="Center" Margin="0,4,0,0" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
-                        <Button Content="Kopiuj obraz" Margin="4,0" Click="PhotoCopy_Click" />
-                        <Button Content="Zapisz…" Margin="4,0" Click="PhotoSave_Click" />
-                        <Button Content="Zamknij" Margin="4,0" Click="PhotoClose_Click" />
+                        <Button Content="Kopiuj obraz" Margin="4,0" Height="38" Click="PhotoCopy_Click" />
+                        <Button Content="Zapisz…" Margin="4,0" Height="38" Click="PhotoSave_Click" />
+                        <Button Content="Zamknij" Margin="4,0" Height="38" Style="{StaticResource PrimaryButton}" Click="PhotoClose_Click" />
                     </StackPanel>
                 </StackPanel>
             </Grid>

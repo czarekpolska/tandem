@@ -105,8 +105,7 @@ public partial class SettingsWindow : Window
         DefaultFolderText.Text = Config.DefaultReceiveFolder;
         FilesFolderText.Text = _config.EffectiveReceiveFolder;
         FilesFolderText.ToolTip = _config.EffectiveReceiveFolder;
-        ClipboardSummary.Text = (_config.ShareClipboard ? "Schowek PC jest udostępniany iPhone'owi" : "Schowek PC nie jest udostępniany")
-            + (_config.AutoApplyPhoneClipboard ? " · schowek z iPhone'a wkleja się sam." : " · schowek z iPhone'a trafia tylko do historii.");
+        ClipboardSummary.Text = "Teksty i obrazy w obie strony";
 
         // Kamera
         var (title, tone, status, hint) = DescribeCamera(app, connected);
@@ -119,9 +118,9 @@ public partial class SettingsWindow : Window
 
         // Przełączniki (każdy jest w dwóch miejscach: Główna + swoja strona)
         FilesHeicBox.IsChecked = _config.ConvertHeic;
-        ClipboardBox.IsChecked = _config.ShareClipboard;
+        ClipboardBox.IsChecked = ClipShareBox.IsChecked = _config.ShareClipboard;
         AutoStartBox.IsChecked = _config.AutoStart;
-        AutoApplyBox.IsChecked = _config.AutoApplyPhoneClipboard;
+        AutoApplyBox.IsChecked = ClipAutoBox.IsChecked = _config.AutoApplyPhoneClipboard;
         (_config.Theme switch
         {
             "light" => ThemeLight,
@@ -540,6 +539,28 @@ public partial class SettingsWindow : Window
     }
     private void SendFiles_Click(object sender, RoutedEventArgs e) => App.Current.PickFilesToSend();
 
+    // Pliki → upuszczanie na kartę „Z komputera na iPhone'a”
+    private void SendDrop_DragOver(object sender, DragEventArgs e)
+    {
+        bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
+        e.Effects = files ? DragDropEffects.Copy : DragDropEffects.None;
+        SendDropBorder.Stroke = (Brush)FindResource(files ? "InkBrush" : "LineControlBrush");
+        SendDrop.Background = files ? (Brush)FindResource("BgControlBrush") : Brushes.Transparent;
+        e.Handled = true;
+    }
+
+    private void SendDrop_DragLeave(object sender, DragEventArgs e)
+    {
+        SendDropBorder.Stroke = (Brush)FindResource("LineControlBrush");
+        SendDrop.Background = Brushes.Transparent;
+    }
+
+    private void SendDrop_Drop(object sender, DragEventArgs e)
+    {
+        SendDrop_DragLeave(sender, e);
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0) App.Current.SendFiles(paths);
+    }
+
     private void ResetAsk_Click(object sender, RoutedEventArgs e)
     {
         ResetConfirm.Visibility = Visibility.Visible;
@@ -605,7 +626,7 @@ public partial class SettingsWindow : Window
     private void AutoApply_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        _config.AutoApplyPhoneClipboard = AutoApplyBox.IsChecked == true;
+        _config.AutoApplyPhoneClipboard = ((CheckBox)sender).IsChecked == true;
         _config.Save();
         Refresh();
     }
@@ -634,7 +655,9 @@ public partial class SettingsWindow : Window
         var rows = App.Current.ClipboardHistory.Snapshot()
             .OrderByDescending(e => e.Pinned) // przypięte na górze, reszta od najnowszych
             .Select(e => new ClipRow(e, this)).ToList();
-        ClipsList.ItemsSource = rows;
+        PinnedList.ItemsSource = rows.Where(r => r.Entry.Pinned).ToList();
+        PinnedSection.Visibility = rows.Any(r => r.Entry.Pinned) ? Visibility.Visible : Visibility.Collapsed;
+        ClipsList.ItemsSource = rows.Where(r => !r.Entry.Pinned).ToList();
         ClipsEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearClipsButton.IsEnabled = rows.Any(r => !r.Entry.Pinned);
     }
@@ -792,7 +815,9 @@ public partial class SettingsWindow : Window
         public ImageSource? Thumb { get => _thumb; private set { _thumb = value; PropertyChanged?.Invoke(this, new(nameof(Thumb))); } }
         public string FallbackGlyph => "\uE8A5"; // dokument
         public string DirectionGlyph => Entry.Direction == "in" ? "\uE896" : "\uE898"; // strzałka w dół / w górę
-        public string Detail => (Entry.Direction == "in" ? "Z iPhone'a" : "Na iPhone'a") + " · " + FormatSize(Entry.Size) + " · " + When(Entry.At);
+        public Brush DirectionBrush => Entry.Direction == "in" ? (Brush)_owner.FindResource("SuccessBrush") : new SolidColorBrush(Color.FromRgb(0x2F, 0x7F, 0xE0));
+        public string Time => When(Entry.At);
+        public string Detail => (Entry.Direction == "in" ? "Z iPhone'a" : "Na iPhone'a") + " · " + FormatSize(Entry.Size);
         public string Status => Entry.Direction == "out" && Entry.Dismissed ? " · odrzucony na iPhonie"
                               : !Exists ? " · plik usunięty"
                               : Entry.Direction == "out" && !Entry.Delivered ? " · czeka na odbiór" : "";
