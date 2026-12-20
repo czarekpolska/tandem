@@ -72,6 +72,7 @@ public partial class ContactsPage : UserControl
                 .ToList();
             _loaded = true;
             _lastError = null;
+            App.Current.ContactBook.Update(list.Items);
             ApplyFilter();
             _ = LoadPhotosAsync(_all.Where(r => r.Contact.HasImage).ToList(), generation);
         }

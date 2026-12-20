@@ -305,7 +305,7 @@
                     <Grid>
                         <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4" />
                         <Border x:Name="Bottom" BorderBrush="{DynamicResource LineControlBrush}" BorderThickness="0,0,0,1" CornerRadius="0,0,4,4" />
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+                        <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">

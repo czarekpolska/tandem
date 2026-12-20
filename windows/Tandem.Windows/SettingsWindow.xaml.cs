@@ -82,6 +82,7 @@ public partial class SettingsWindow : Window
         bool connected = app.CameraLink?.PhoneConnected == true || app.PhoneLink?.Connected == true;
         GalleryPage.OnConnectionChanged();
         ContactsPage.OnConnectionChanged();
+        MessagesPage.OnConnectionChanged();
         if (_config.PairedDeviceName is { } name)
         {
             DeviceName.Text = name;

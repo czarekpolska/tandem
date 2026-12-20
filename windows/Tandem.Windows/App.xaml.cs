@@ -30,6 +30,10 @@ public partial class App : Application
     private readonly Tandem.Bluetooth.PhoneMessages _phoneMessages = new();
     private MessageStore? _messageStore;
     public MessageStore MessageStore => _messageStore ??= new MessageStore();
+    private ContactBook? _contactBook;
+    /// <summary>Kontakty zapamiętane na PC – podpowiedzi i nazwy w Wiadomościach.</summary>
+    public ContactBook ContactBook => _contactBook ??= new ContactBook();
+    private bool _contactsLoading;
     public string MessagesStatus { get; private set; } = "";
     public bool MessagesRefreshing { get; private set; }
     private bool _messagesAgain;
@@ -350,6 +354,7 @@ public partial class App : Application
     {
         Config.Token = Config.NewToken();
         Config.PairedDeviceName = null;
+        ContactBook.Clear();
         Config.PhoneBluetoothId = null;
         Config.Save();
         ApplyPhoneNotifications();
@@ -426,6 +431,25 @@ public partial class App : Application
             MessagesRefreshing = false;
             _settingsWindow?.RefreshMessages();
         }
+    }
+
+    /// <summary>Dociąga kontakty z iPhone'a (Wi-Fi), najwyżej raz na uruchomienie; bez połączenia zostaje zapamiętana lista.</summary>
+    public async Task RefreshContactBookAsync()
+    {
+        if (_contactsLoading || ContactBook.Fresh || !PhoneLink.Connected) return;
+        _contactsLoading = true;
+        try
+        {
+            var result = await PhoneLink.RequestAsync("contacts.list", timeout: TimeSpan.FromSeconds(60));
+            if (System.Text.Json.JsonSerializer.Deserialize<PhoneContactList>(result, PhoneCameraState.Json) is { } list)
+                ContactBook.Update(list.Items);
+            _settingsWindow?.RefreshMessages();
+        }
+        catch (Exception ex) when (ex is PhoneLinkException or System.Text.Json.JsonException)
+        {
+            // Brak zgody na kontakty albo iPhone się rozłączył – spróbujemy przy następnym wejściu.
+        }
+        finally { _contactsLoading = false; }
     }
 
     public async Task SendMessageAsync(string address, string name, string text)
