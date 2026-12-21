@@ -221,10 +221,10 @@
                         <TextBlock Text="Wyślij plik" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource RoundButton}" Content="&#xE8EA;" Click="SceneScreen_Click" ToolTip="Ekran iPhone'a"
-                        AutomationProperties.Name="Ekran iPhone'a" />
                 <Button Style="{StaticResource RoundButton}" Content="&#xE8B7;" Click="OpenFolder_Click" ToolTip="Otwórz folder z plikami z iPhone'a"
                         AutomationProperties.Name="Otwórz folder z plikami" />
+                <Button Style="{StaticResource RoundButton}" Content="&#xE8EA;" Click="SceneScreen_Click" ToolTip="Ekran iPhone'a"
+                        AutomationProperties.Name="Ekran iPhone'a" />
             </StackPanel>
         </StackPanel>
 

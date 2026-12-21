@@ -731,7 +731,15 @@ public partial class SettingsWindow : Window
     }
 
     private void PinClip_Click(object sender, RoutedEventArgs e) => App.Current.ClipboardHistory.TogglePin(EntryOf(sender).Id);
-    private void RemoveClip_Click(object sender, RoutedEventArgs e) => App.Current.ClipboardHistory.Remove(EntryOf(sender).Id);
+    private void RemoveClip_Click(object sender, RoutedEventArgs e)
+    {
+        // Wiersz znika od razu (zapis na dysk i odświeżenie listy idą potem) – szybkie klikanie nie trafia w kolejny wpis.
+        var entry = EntryOf(sender);
+        if (sender is FrameworkElement { IsEnabled: true } button) button.IsEnabled = false;
+        PinnedList.ItemsSource = (PinnedList.ItemsSource as IEnumerable<ClipRow>)?.Where(r => r.Entry.Id != entry.Id).ToList();
+        ClipsList.ItemsSource = (ClipsList.ItemsSource as IEnumerable<ClipRow>)?.Where(r => r.Entry.Id != entry.Id).ToList();
+        App.Current.ClipboardHistory.Remove(entry.Id);
+    }
     private void ClearClips_Click(object sender, RoutedEventArgs e) => App.Current.ClipboardHistory.ClearUnpinned();
 
     public sealed class ClipRow(ClipboardEntry entry, FrameworkElement owner)
@@ -747,7 +755,22 @@ public partial class SettingsWindow : Window
         public string Detail => (Entry.Source == "phone" ? "Z iPhone'a" : Entry.OnPhone ? "Z komputera · iPhone pobrał" : "Z komputera")
                                 + (Entry.IsImage ? " · obraz" : "") + " · " + When(Entry.At);
 
+        /// <summary>Podglądy obrazów raz wczytane – odświeżenie listy (np. po usunięciu) nie dekoduje ich od nowa.</summary>
+        private static readonly Dictionary<string, ImageSource> Previews = [];
+
         private static ImageSource? LoadPreview(string path)
+        {
+            if (Previews.TryGetValue(path, out var cached)) return cached;
+            var image = LoadPreviewFromDisk(path);
+            if (image is not null)
+            {
+                if (Previews.Count > 200) Previews.Clear();
+                Previews[path] = image;
+            }
+            return image;
+        }
+
+        private static ImageSource? LoadPreviewFromDisk(string path)
         {
             try
             {
