@@ -38,9 +38,12 @@ jobs:
 
       - name: Zainstaluj XcodeGen
         run: |
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          export HOMEBREW_NO_INSTALL_CLEANUP=1
-          brew install xcodegen
+          # Gotowa wersja od autorów (arm64 + Intel): brew na Macu z Intelem kompiluje ją od zera (ponad 10 min).
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Wygeneruj projekt Xcode z project.yml
         run: xcodegen generate
