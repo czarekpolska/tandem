@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26 # macos-latest od 15.12 nie dostawało maszyny (anulowane po 15 min)
+    runs-on: macos-26-intel # macos-26 i macos-latest (arm64) nie dostawały maszyny: brak wolnych, odrzucone po 15 min (15.12, 23.12)
     timeout-minutes: 25
     defaults:
       run:
