@@ -928,6 +928,23 @@
                         </DockPanel>
                     </Border>
 
+                    <TextBlock Text="Ikona przy zegarze" Style="{StaticResource SectionHeader}" Margin="0,22,0,2" />
+                    <TextBlock Text="Co ma być w menu po prawym kliku na ikonę Tandem." Style="{StaticResource RowDesc}" Margin="0,0,0,10" />
+                    <Border Style="{StaticResource Card}" Padding="16,6">
+                        <ItemsControl x:Name="TrayItemsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Height="42">
+                                        <TextBlock Style="{StaticResource RowIcon}" Text="{Binding Glyph}" />
+                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" IsChecked="{Binding Enabled, Mode=OneTime}"
+                                                  Tag="{Binding Key}" Click="TrayItem_Click" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource RowTitle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+
                     </StackPanel>
                     <StackPanel x:Name="SetClipboard" Visibility="Collapsed">
                     <!-- Schowek -->

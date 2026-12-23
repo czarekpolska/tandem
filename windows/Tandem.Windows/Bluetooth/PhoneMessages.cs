@@ -160,6 +160,7 @@ public sealed class PhoneMessages
         foreach (var m in doc.Descendants("msg"))
         {
             string Get(string name) => (string?)m.Attribute(name) ?? "";
+            NoteListInfo(m, outgoing);
             var stamp = Get("datetime");
             if (stamp.Length < 15 || !DateTime.TryParseExact(stamp[..15], "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeLocal, out var at)) continue;
@@ -172,6 +173,26 @@ public sealed class PhoneMessages
             result.Add((Get("handle"), new MapMessage(at, address, name, subject, subject, outgoing, outgoing || Get("read") == "yes")));
         }
         return result;
+    }
+
+    // ---------------------------------------------------------------- rozpoznanie: czy iPhone odróżnia iMessage od SMS-a
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> ListInfo = new();
+
+    /// <summary>Liczy same typy wiadomości i nazwy pól, jakie podaje iPhone – bez treści, numerów i nazwisk.</summary>
+    private static void NoteListInfo(XElement message, bool outgoing)
+    {
+        var side = outgoing ? "wysłane" : "odebrane";
+        ListInfo.AddOrUpdate($"{side}: typ {(string?)message.Attribute("type") ?? "(brak)"}", 1, (_, n) => n + 1);
+        foreach (var a in message.Attributes()) ListInfo.TryAdd($"{side}: pole {a.Name.LocalName}", 1);
+    }
+
+    /// <summary>Zapisuje policzone typy do %APPDATA%\Tandem\message-types.txt (podstawa decyzji o niebieskich dymkach).</summary>
+    public static void SaveListInfo()
+    {
+        try { File.WriteAllLines(Path.Combine(Config.Folder, "message-types.txt"), ListInfo.OrderBy(p => p.Key).Select(p => $"{p.Key} = {p.Value}")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        ListInfo.Clear();
     }
 
     // ---------------------------------------------------------------- połączenie (OBEX)

@@ -36,7 +36,11 @@ public partial class SettingsWindow : Window
         _config = config;
         InitializeComponent();
         SourceInitialized += (_, _) => TandemTheme.ApplyFrame(this);
-        Phone.AppClicked += OnPhoneApp;
+        Phone.AppClicked += ShowTab;
+        Phone.OfflineClicked += () =>
+        {
+            if (_config.PairedDeviceName is null) App.Current.ShowPairWindow();
+        };
         InitPhoneWidgets();
         TandemTheme.Changed += OnThemeChanged;
         Closed += (_, _) => TandemTheme.Changed -= OnThemeChanged;
@@ -136,6 +140,8 @@ public partial class SettingsWindow : Window
             _ => LiveMotion,
         }).IsChecked = true;
 
+        TrayItemsList.ItemsSource = TrayMenu.All.Select(i => new TrayItemRow(i.Key, i.Glyph, i.Name, _config.TrayItems.Contains(i.Key))).ToList();
+
         _loading = false;
         RefreshPhoneNotifications();
         UpdateMessagesBadge();
@@ -198,7 +204,7 @@ public partial class SettingsWindow : Window
         PhoneNotesHint.Text = hint;
         PhoneNotesHint.Visibility = hint.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         PhoneNotesPairButton.Visibility = state == PhoneLinkState.NeedsPairing ? Visibility.Visible : Visibility.Collapsed;
-        SetConn(ConnBt, state == PhoneLinkState.Connected, "Bluetooth: połączony", "Bluetooth: niepołączony");
+        RefreshScene(App.Current.PhoneLink.Connected || App.Current.CameraLink?.PhoneConnected == true);
         UpdateMusic();
 
         var apps = _config.PhoneApps.Select(a => new PhoneAppRow(a.Key, a.Value.Name, !a.Value.Muted))
@@ -292,8 +298,9 @@ public partial class SettingsWindow : Window
         SetConn(ConnWifi, connected && !app.PhoneOverCable, "Wi-Fi: połączone", "Wi-Fi: niepołączone");
         SetConn(ConnUsb, connected && app.PhoneOverCable, "Kabel USB: podłączony", "Kabel USB: niepodłączony");
         SetConn(ConnBt, app.PhoneNotifications.State == PhoneLinkState.Connected, "Bluetooth: połączony", "Bluetooth: niepołączony");
-        if (!paired) Phone.SetOffline(true, "Brak telefonu", "Sparuj iPhone'a kodem QR w Ustawieniach");
-        else Phone.SetOffline(!connected);
+        bool bluetooth = app.PhoneNotifications.State == PhoneLinkState.Connected;
+        if (!paired) Phone.SetOffline(true, false, "Sparuj iPhone'a", "Kliknij, aby pokazać kod QR");
+        else Phone.SetOffline(!connected, bluetooth);
     }
 
     /// <summary>Ikonka połączenia pod telefonem: pełny kolor = połączone, wyblakła = nie.</summary>
@@ -305,7 +312,8 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(icon, icon.ToolTip as string);
     }
 
-    private void OnPhoneApp(string key)
+    /// <summary>Zakładka po kluczu (ikonki telefonu, menu ikony przy zegarze): today, msg, people, photo, file, clip, cam, screen, gear.</summary>
+    public void ShowTab(string key)
     {
         var nav = key switch
         {
@@ -424,6 +432,17 @@ public partial class SettingsWindow : Window
     private void GoSettings_Click(object sender, RoutedEventArgs e) => ShowSettingsPage();
 
     private void GoCamera_Click(object sender, RoutedEventArgs e) => NavCamera.IsChecked = true;
+
+    public sealed record TrayItemRow(string Key, string Glyph, string Name, bool Enabled);
+
+    /// <summary>Ustawienia → Ogólne → Ikona przy zegarze: co jest w menu.</summary>
+    private void TrayItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string key } box) return;
+        _config.TrayItems.Remove(key);
+        if (box.IsChecked == true) _config.TrayItems.Add(key);
+        _config.Save();
+    }
 
     private void OpenConfigFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -721,8 +740,12 @@ public partial class SettingsWindow : Window
         {
             var args = new System.Text.Json.Nodes.JsonObject { ["entryId"] = entry.Id, ["kind"] = entry.Kind };
             if (!entry.IsImage) args["text"] = entry.Text;
-            await link.RequestAsync("clipboard.set", args, TimeSpan.FromSeconds(20));
-            ShowToast("Jest w schowku iPhone'a");
+            var result = await link.RequestAsync("clipboard.set", args, TimeSpan.FromSeconds(20));
+            // Tandem na iPhonie w tle: iOS nie daje wtedy ruszyć schowka, więc wpis czeka na otwarcie aplikacji.
+            bool waiting = result.ValueKind == System.Text.Json.JsonValueKind.Object && result.TryGetProperty("pending", out var p) && p.GetBoolean();
+            bool noted = waiting && result.TryGetProperty("noted", out var n) && n.GetBoolean();
+            ShowToast(!waiting ? "Jest w schowku iPhone'a"
+                : noted ? "Stuknij powiadomienie na iPhonie, aby wkleić" : "Otwórz Tandem na iPhonie – wpis trafi wtedy do schowka");
         }
         catch (PhoneLinkException ex)
         {

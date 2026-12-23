@@ -14,16 +14,16 @@ struct ClipboardView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    sendRow
-                } footer: {
-                    Text(footer)
-                }
-
                 if !pinned.isEmpty {
                     Section("Przypięte") {
                         ForEach(pinned) { entry in row(entry) }
                     }
+                }
+
+                Section {
+                    sendRow
+                } footer: {
+                    Text(footer)
                 }
 
                 Section(pinned.isEmpty ? "Historia" : "Pozostałe") {

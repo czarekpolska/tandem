@@ -122,7 +122,8 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
                 ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return;
             }
-            using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            // Bez automatycznych sygnałów co 5 s: PhoneLink wysyła własne, rzadkie gdy iPhone jest w tle (bateria).
+            using var socket = await ctx.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = Timeout.InfiniteTimeSpan });
             PhoneOverCable = NetworkInfo.IsPhoneCable(ctx.Connection.LocalIpAddress);
             await LinkHandler(socket, ctx.RequestAborted);
         });

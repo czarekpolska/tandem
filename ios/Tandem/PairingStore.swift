@@ -137,6 +137,7 @@ final class PairingStore: ObservableObject {
         guard let current = pairing else { return }
         if case .connecting = status { return }
         status = .connecting
+        await ActivityStore.shared.applyPending() // „Stuknij, aby wkleić z PC” – najpierw, bez czekania na połączenie
         do {
             let (ip, response) = try await PCClient.hello(current, deviceName: UIDevice.current.name)
             remember(ip: ip, pcName: response.pcName)
@@ -178,6 +179,12 @@ final class PairingStore: ObservableObject {
             item = try await PCClient.getClipboard(current).item
         } catch {
             return // bez wiedzy, co jest na PC, niczego nie wysyłamy – następne otwarcie spróbuje znowu
+        }
+        if ActivityStore.shared.takePendingApplied() {
+            // W schowku jest wpis wybrany ręcznie na PC – bieżący schowek PC go nie zastępuje.
+            backgroundWrite = nil
+            if let item { defaults.set(item.id, forKey: lastAppliedKey) }
+            return
         }
         var pcNew = item.map { $0.source != "phone" && $0.id != defaults.string(forKey: lastAppliedKey) } ?? false
 

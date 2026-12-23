@@ -55,13 +55,24 @@ public partial class App : Application
 
     public static new App Current => (App)Application.Current;
 
+#if DEBUG
+    /// <summary>
+    /// Tylko wersja deweloperska z przykładowymi danymi (TANDEM_DATA_DIR): sam wygląd, obok zainstalowanego Tandem –
+    /// bez serwera, kamery, AirPlay, Bluetooth, schowka i wpisów w Windowsie, żeby mu nie przeszkadzać.
+    /// </summary>
+    private static readonly bool LookOnly = Environment.GetEnvironmentVariable("TANDEM_DATA_DIR") is { Length: > 0 };
+#else
+    private const bool LookOnly = false;
+#endif
+    private static string TestSuffix => LookOnly ? ".Test" : "";
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         bool background = e.Args.Contains(WindowsShell.BackgroundArg);
         var filesToSend = ParseSendArgs(e.Args);
 
-        _singleInstance = new Mutex(true, "Tandem.SingleInstance", out bool isFirst);
+        _singleInstance = new Mutex(true, "Tandem.SingleInstance" + TestSuffix, out bool isFirst);
         if (!isFirst)
         {
             // Tandem już działa - przekazujemy mu pliki z "Wyślij do" i kończymy.
@@ -74,9 +85,20 @@ public partial class App : Application
         Config = Config.Load();
         Tandem.Theme.TandemTheme.Apply(this, Config.Theme);
         Outbox = new Outbox();
-        ApplyAutoStart();
-        try { WindowsShell.EnsureSendToShortcut(); } catch { /* menu "Wyślij do" to dodatek */ }
-        CreateTray();
+        if (!LookOnly) ApplyAutoStart();
+        if (!LookOnly) try { WindowsShell.EnsureSendToShortcut(); } catch { /* menu "Wyślij do" to dodatek */ }
+        if (!LookOnly) CreateTray();
+
+#if DEBUG
+        if (LookOnly)
+        {
+            CameraLink = new CameraLink(Camera);
+            Screen = new Tandem.AirPlay.ScreenMirroring(Config, Dispatcher);
+            if (Environment.GetEnvironmentVariable("TANDEM_SHOTS") is { Length: > 0 } shots) await LookShots.RunAsync(this, shots);
+            else ShowSettingsWindow();
+            return;
+        }
+#endif
 
         _clipboard = new ClipboardService();
         _clipboard.ReceivedFromPhone += OnClipboardFromPhone;
@@ -219,7 +241,7 @@ public partial class App : Application
 
     // --- Drugie uruchomienie (np. skrót z pulpitu, gdy Tandem już działa) otwiera okno działającej instancji ---
 
-    private const string ShowEventName = "Tandem.ShowWindow";
+    private static readonly string ShowEventName = "Tandem.ShowWindow" + TestSuffix;
     private EventWaitHandle? _showEvent;
 
     private void ListenForShowRequests()
@@ -282,20 +304,10 @@ public partial class App : Application
 
     private void CreateTray()
     {
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Wyślij plik na iPhone'a…", null, (_, _) => PickFilesToSend());
-        menu.Items.Add("Otwórz folder z plikami", null, (_, _) => WindowsShell.OpenFolder(Config.EffectiveReceiveFolder));
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Ustawienia", null, (_, _) => ShowSettingsWindow());
-        menu.Items.Add("Sparuj iPhone'a (kod QR)", null, (_, _) => ShowPairWindow());
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Zamknij Tandem", null, (_, _) => ExitApp());
-
         _tray = new Forms.NotifyIcon
         {
             Icon = LoadTrayIcon(),
             Text = "Tandem",
-            ContextMenuStrip = menu,
             Visible = true,
         };
         _tray.DoubleClick += (_, _) =>
@@ -303,7 +315,31 @@ public partial class App : Application
             if (Config.PairedDeviceName is null) ShowPairWindow();
             else ShowSettingsWindow();
         };
+        _tray.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Right) ShowTrayMenu();
+        };
         _tray.BalloonTipClicked += (_, _) => _balloonClick?.Invoke();
+    }
+
+    /// <summary>Menu ikony przy zegarze.</summary>
+    private void ShowTrayMenu() =>
+        new TrayMenu(Config, PhoneLink.Connected || CameraLink?.PhoneConnected == true, OnTrayCommand).ShowAtCursor();
+
+    private void OnTrayCommand(string key)
+    {
+        switch (key)
+        {
+            case "send": PickFilesToSend(); break;
+            case "folder": WindowsShell.OpenFolder(Config.EffectiveReceiveFolder); break;
+            case "pair": ShowPairWindow(); break;
+            case "exit": ExitApp(); break;
+            case "open" when Config.PairedDeviceName is null: ShowPairWindow(); break;
+            default:
+                ShowSettingsWindow();
+                if (key != "open") _settingsWindow?.ShowTab(key == "settings" ? "gear" : key);
+                break;
+        }
     }
 
     private static System.Drawing.Icon LoadTrayIcon()
@@ -435,6 +471,7 @@ public partial class App : Application
                 var known = store.Messages.ToList();
                 var messages = await _phoneMessages.ReadAsync(m => MessageStore.Contains(known, m));
                 store.Merge(messages);
+                Tandem.Bluetooth.PhoneMessages.SaveListInfo();
             }
             while (_messagesAgain);
             MessagesStatus = $"Zaktualizowano o {DateTime.Now:HH:mm}";

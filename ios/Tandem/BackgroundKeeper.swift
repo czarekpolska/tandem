@@ -30,6 +30,7 @@ final class BackgroundKeeper: ObservableObject {
         static let phone = "tandem.background.phone"
         static let clipboard = "tandem.background.clipboard"
         static let camera = "tandem.background.camera"
+        static let paste = "tandem.background.paste"
     }
 
     /// Zapis trwającej pracy w tle – przetrwa zamknięcie aplikacji przez iOS.
@@ -85,7 +86,7 @@ final class BackgroundKeeper: ObservableObject {
     /// Aplikacja wróciła na ekran (albo wystartowała od nowa po tym, jak iOS ją zamknął).
     func leave() {
         let center = UNUserNotificationCenter.current()
-        var notes = [NoteID.stopped, NoteID.file, NoteID.phone, NoteID.clipboard, NoteID.camera]
+        var notes = [NoteID.stopped, NoteID.file, NoteID.phone, NoteID.clipboard, NoteID.camera, NoteID.paste]
         if let id = UserDefaults.standard.string(forKey: Keys.runningNote) { notes.append(id) }
         center.removeDeliveredNotifications(withIdentifiers: notes)
         center.removePendingNotificationRequests(withIdentifiers: notes)
@@ -99,6 +100,7 @@ final class BackgroundKeeper: ObservableObject {
             player.stop()
             self.player = nil
             try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            try? AVAudioSession.sharedInstance().setPreferredIOBufferDuration(0) // 0 = domyślny
         }
         finishSession()
         if Self.enabled { askForNotes() } // 0.9.14 pytało bez dźwięku; przy udzielonej zgodzie iOS nie pyta drugi raz
@@ -135,6 +137,24 @@ final class BackgroundKeeper: ObservableObject {
         }
     }
 
+    /// „Wyślij do schowka iPhone'a” z PC, gdy aplikacja jest w tle: po stuknięciu otwiera się Tandem i wkleja wpis
+    /// (`ActivityStore.applyPending`). false = brak zgody na powiadomienia – wpis i tak czeka na otwarcie aplikacji.
+    static func askToPaste(_ preview: String) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized, settings.alertSetting == .enabled else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = "Stuknij, aby wkleić z PC"
+        content.body = preview
+        content.sound = .default
+        do {
+            try await center.add(UNNotificationRequest(identifier: NoteID.paste, content: content, trigger: nil))
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Czy zapis do schowka się przyjął – w tle iOS może go po cichu odrzucić.
     static func clipboardAccepted(since changeCount: Int) -> Bool {
         !inBackground || UIPasteboard.general.changeCount != changeCount
@@ -146,6 +166,8 @@ final class BackgroundKeeper: ObservableObject {
         do {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            // Jak najrzadsze wybudzenia procesora: ciszy nie trzeba dostarczać co ~20 ms (iOS da najdłuższy bufor, jaki może).
+            try? audio.setPreferredIOBufferDuration(0.2)
             try audio.setActive(true)
             let player = try self.player ?? AVAudioPlayer(data: Self.silence)
             player.numberOfLoops = -1
@@ -249,6 +271,7 @@ final class BackgroundKeeper: ObservableObject {
                     session.charged = session.charged || self.isCharging
                     self.save(session)
                 }
+                LinkClient.shared.checkAlive()
                 if minute % 5 == 0 { self.scheduleStoppedNote() }
                 minute += 1
                 try? await Task.sleep(nanoseconds: 60_000_000_000)

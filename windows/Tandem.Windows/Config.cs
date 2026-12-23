@@ -45,6 +45,9 @@ public sealed class Config
     /// <summary>Widżet Muzyka: "iphone" albo "pc".</summary>
     public string PhoneMusicSource { get; set; } = "iphone";
 
+    /// <summary>Menu ikony przy zegarze: pozycje do wyboru (TrayMenu.All); Ustawienia i Zamknij są zawsze.</summary>
+    public List<string> TrayItems { get; set; } = ["send", "folder", "msg", "clip", "screen"];
+
     /// <summary>Wygląd: "system" (jak Windows), "light" albo "dark".</summary>
     public string Theme { get; set; } = "system";
 

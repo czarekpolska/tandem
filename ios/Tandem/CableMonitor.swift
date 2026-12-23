@@ -92,7 +92,7 @@ final class CableMonitor: ObservableObject {
             var misses = 0
             while !Task.isCancelled {
                 await self?.check(pairing, misses: &misses)
-                try? await Task.sleep(nanoseconds: slow ? 20_000_000_000 : 4_000_000_000)
+                try? await Task.sleep(nanoseconds: slow ? 60_000_000_000 : 4_000_000_000)
             }
         }
     }

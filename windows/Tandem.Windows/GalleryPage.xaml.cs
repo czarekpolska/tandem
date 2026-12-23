@@ -1324,6 +1324,9 @@ public partial class GalleryPage : UserControl
         }
         if (_viewing != tile) return;
         ViewerStatus.Text = "";
+        // Plik jest tylko kopią do odtworzenia w podglądzie – pobieranie i przeciąganie biorą osobny oryginał.
+        await Task.Run(() => IPhoneAudio.HideSpatialTrack(file));
+        if (_viewing != tile) return;
         // Filmy z iPhone'a mają obrót (a z przedniego aparatu także odbicie) zapisany w pliku – MediaElement go nie stosuje.
         var matrix = Mp4Rotation.Read(file);
         ViewerVideo.LayoutTransform = matrix.IsIdentity ? Transform.Identity : new MatrixTransform(matrix);
@@ -1365,7 +1368,7 @@ public partial class GalleryPage : UserControl
     {
         var file = ViewerVideo.Source?.LocalPath;
         StopVideo();
-        ViewerStatus.Text = "Windows nie odtworzy tego filmu w Tandem (np. HEVC bez rozszerzenia) – otwieram w domyślnej aplikacji.";
+        ViewerStatus.Text = "Windows nie odtworzy tego filmu w Tandem (może brakować „Rozszerzeń wideo HEVC” ze Sklepu Microsoft) – otwieram w domyślnej aplikacji.";
         if (file is not null && File.Exists(file)) WindowsShell.OpenFile(file);
     }
 
@@ -1777,6 +1780,69 @@ public static class Mp4Rotation
             if (size < header || pos + size > end) yield break;
             yield return (type, pos + header, (int)size - header);
             pos += (int)size;
+        }
+    }
+}
+
+/// <summary>
+/// iPhone (od 16) dopisuje do filmu drugą ścieżkę dźwięku: przestrzenną, w formacie „apac”. Windows jej nie zna i przez nią
+/// odmawia odtworzenia całego filmu (0xC00D109B), choć obraz HEVC i zwykły dźwięk AAC umie. Zmieniamy nazwę tej jednej
+/// ścieżki w spisie pliku z „trak” na „free” (= puste miejsce): 4 bajty, bez konwersji i bez zmiany rozmiaru.
+/// </summary>
+public static class IPhoneAudio
+{
+    public static bool HideSpatialTrack(string path)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            var hide = new List<long>();
+            foreach (var moov in Atoms(f, 0, f.Length).Where(a => a.Type == "moov").ToList())
+                foreach (var trak in Atoms(f, moov.Body, moov.End).Where(a => a.Type == "trak").ToList())
+                    if (Codec(f, trak) == "apac") hide.Add(trak.Start + 4);
+            foreach (var at in hide)
+            {
+                f.Position = at;
+                f.Write("free"u8);
+            }
+            return hide.Count > 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private readonly record struct Atom(string Type, long Start, long Body, long End);
+
+    private static string? Codec(FileStream f, Atom trak)
+    {
+        var at = trak;
+        foreach (var name in new[] { "mdia", "minf", "stbl", "stsd" })
+        {
+            at = Atoms(f, at.Body, at.End).FirstOrDefault(a => a.Type == name);
+            if (at.Type is null) return null;
+        }
+        if (at.Body + 16 > at.End) return null;
+        // stsd: 4 B wersja, 4 B liczba wpisów, 4 B długość wpisu, 4 B nazwa kodeka
+        f.Position = at.Body + 12;
+        var codec = new byte[4];
+        f.ReadExactly(codec);
+        return System.Text.Encoding.ASCII.GetString(codec);
+    }
+
+    private static IEnumerable<Atom> Atoms(FileStream f, long start, long end)
+    {
+        var head = new byte[16];
+        for (long pos = start; pos + 8 <= end;)
+        {
+            f.Position = pos;
+            int read = f.ReadAtLeast(head, 16, throwOnEndOfStream: false);
+            if (read < 8) yield break;
+            long size = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head);
+            int header = 8;
+            if (size == 1 && read == 16) (size, header) = (System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(head.AsSpan(8)), 16);
+            else if (size == 0) size = end - pos;
+            if (size < header || size > end - pos) yield break;
+            yield return new Atom(System.Text.Encoding.ASCII.GetString(head, 4, 4), pos, pos + header, pos + size);
+            pos += size;
         }
     }
 }

@@ -17,7 +17,7 @@ public partial class PhoneView : UserControl
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(550) };
     private Config? _config;
-    private bool _editing, _swallowClick;
+    private bool _editing, _swallowClick, _offline, _batteryLive;
     private Point _downAt;
     private string? _dragApp;
 
@@ -99,6 +99,7 @@ public partial class PhoneView : UserControl
             foreach (var key in small)
             {
                 var item = Wrap(key, key == "battery" ? PhoneWidgets.Battery(_battery) : PhotoWidget(), isWidget: true);
+                if (!_editing && (key == "battery" ? !_batteryLive : _offline)) item.Opacity = 0.5;
                 DockPanel.SetDock(item, small.Count == 2 && key == small[1] ? Dock.Right : Dock.Left);
                 row.Children.Add(item);
             }
@@ -213,8 +214,7 @@ public partial class PhoneView : UserControl
     {
         if (_editing == editing) return;
         _editing = editing;
-        EditBar.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
-        StatusBar.Visibility = editing ? Visibility.Hidden : Visibility.Visible;
+        UpdateTop();
         BuildHome();
         EditingChanged?.Invoke(editing);
     }
@@ -233,7 +233,7 @@ public partial class PhoneView : UserControl
             _dragApp = ItemKey(e.OriginalSource as DependencyObject, "a:");
             return;
         }
-        if (Offline.Visibility != Visibility.Visible && Mirror.Visibility != Visibility.Visible) _hold.Start();
+        if (Mirror.Visibility != Visibility.Visible) _hold.Start();
     }
 
     private void Home_MouseMove(object sender, MouseEventArgs e)
@@ -275,25 +275,48 @@ public partial class PhoneView : UserControl
         if (sender is Button { CommandParameter: string key }) AppClicked?.Invoke(key);
     }
 
-    /// <summary>Niepołączony telefon: przyciemniony ekran z podpowiedzią.</summary>
-    public void SetOffline(bool offline, string title = "Czekam na iPhone'a", string text = "Otwórz Tandem na telefonie")
+    /// <summary>Niepołączony telefon: pasek zamiast wyspy, przygaszone tylko widżety bez świeżych danych. Reszta działa dalej.</summary>
+    public void SetOffline(bool offline, bool batteryLive, string title = "iPhone niepołączony", string hint = "Otwórz Tandem na iPhonie")
     {
-        Offline.Visibility = offline ? Visibility.Visible : Visibility.Collapsed;
         OfflineTitle.Text = title;
-        OfflineText.Text = text;
+        Offline.ToolTip = hint;
+        System.Windows.Automation.AutomationProperties.SetName(Offline, title);
+        if (_offline == offline && _batteryLive == batteryLive) return;
+        (_offline, _batteryLive) = (offline, batteryLive);
+        UpdateTop();
+        BuildHome();
+    }
+
+    /// <summary>Klik w pasek „niepołączony”.</summary>
+    public event Action? OfflineClicked;
+    private void Offline_Click(object sender, MouseButtonEventArgs e) => OfflineClicked?.Invoke();
+
+    /// <summary>Góra ekranu: godzina i wyspa / pasek „niepołączony” / przyciski układania / nic (klonowanie ma własny pasek stanu).</summary>
+    private void UpdateTop()
+    {
+        bool mirroring = Mirror.Visibility == Visibility.Visible;
+        bool frame = mirroring && MirrorImage.Source is not null;
+        bool bar = _offline && !_editing && !mirroring;
+        Offline.Visibility = bar ? Visibility.Visible : Visibility.Collapsed;
+        Island.Visibility = bar || frame ? Visibility.Collapsed : Visibility.Visible;
+        StatusBar.Visibility = bar || _editing ? Visibility.Hidden : Visibility.Visible;
+        EditBar.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Zakładka Ekran: telefon pokazuje sklonowany ekran iPhone'a (frame = null → czekanie z podpowiedzią).</summary>
-    public void SetMirror(bool on, ImageSource? frame = null, string title = "", string text = "", string live = "Na żywo")
+    public void SetMirror(bool on, ImageSource? frame = null, string title = "", string text = "")
     {
         Mirror.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        if (!on) return;
+        if (!on)
+        {
+            UpdateTop();
+            return;
+        }
         if (!ReferenceEquals(MirrorImage.Source, frame)) MirrorImage.Source = frame;
+        UpdateTop();
         MirrorWaiting.Visibility = frame is null ? Visibility.Visible : Visibility.Collapsed;
-        MirrorLive.Visibility = frame is null ? Visibility.Collapsed : Visibility.Visible;
         MirrorTitle.Text = title;
         MirrorText.Text = text;
-        MirrorLiveText.Text = live;
     }
 
     /// <summary>Liczba nieprzeczytanych SMS-ów na ikonce Wiadomości (0 = bez plakietki).</summary>

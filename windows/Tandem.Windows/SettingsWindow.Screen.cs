@@ -81,7 +81,7 @@ public partial class SettingsWindow
             return;
         }
         ScreenStatsText.Text = screen.Streaming && screen.Width > 0
-            ? $"{screen.Width} × {screen.Height} · {screen.Fps:0} kl/s" + (screen.AudioSupported && App.Current.Config.ScreenAudio ? " · dźwięk" : "")
+            ? $"Na żywo · {screen.Width} × {screen.Height} · {screen.Fps:0} kl/s" + (screen.AudioSupported && App.Current.Config.ScreenAudio ? " · dźwięk" : "")
             : "";
         UpdatePhoneMirror();
         if (ScreenLogBox.Visibility == Visibility.Visible) ScreenLogBox.Text = string.Join("\n", screen.RecentLog);
@@ -95,8 +95,7 @@ public partial class SettingsWindow
         bool enabled = App.Current.Config.ScreenMirroring;
         Phone.SetMirror(on, screen.Frame,
             enabled ? "Czekam na iPhone'a" : "Klonowanie wyłączone",
-            enabled ? "Centrum sterowania → Klonowanie ekranu → " + screen.DefaultName : "Włącz „Odbieraj klonowanie ekranu”.",
-            screen.Streaming && screen.Fps > 0 ? $"Na żywo · {screen.Fps:0} kl/s" : "Na żywo");
+            enabled ? "Centrum sterowania → Klonowanie ekranu → " + screen.DefaultName : "Włącz „Odbieraj klonowanie ekranu”.");
     }
 
     /// <summary>Nowa klatka innego rozmiaru (np. obrót telefonu) – podgląd dostaje nowy obraz.</summary>

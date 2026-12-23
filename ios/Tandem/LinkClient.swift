@@ -1,5 +1,6 @@
 import Contacts
 import Foundation
+import Network
 import Photos
 import UIKit
 
@@ -17,9 +18,11 @@ import UIKit
 ///               {"cmd":"contacts.list"} · {"cmd":"contacts.thumbs","ids":[…]} · {"cmd":"contacts.photo","ids":["…"]} (pełne zdjęcie)
 ///               {"cmd":"phone.call"|"phone.sms","number":"…"}
 ///               {"cmd":"clipboard.set","text":"…"|"entryId":"…"} · {"id":11,"cmd":"camera.open"}
+///               {"event":"ping"} – bez odpowiedzi: podtrzymanie połączenia (co 5 s, w tle co minutę)
 ///               {"event":"history"} – bez odpowiedzi: zmieniła się historia schowka/plików na PC
 /// telefon → PC: {"id":7,"ok":true,"result":{…}} | {"id":7,"ok":false,"code":"photos-denied","error":"…"}
 ///               {"type":"progress","id":9,"done":1,"total":3}
+///               {"type":"state","background":true} – aplikacja w tle, PC ma rzadziej wysyłać "ping" (bateria)
 ///               binarnie: [1 B typ=2][4 B id LE][4 B indeks LE][JPEG] – miniatury
 /// (musi zgadzać się z PhoneLink.cs na PC)
 final class LinkClient: ObservableObject {
@@ -46,6 +49,12 @@ final class LinkClient: ObservableObject {
     /// Działanie w tle: aparatu nie włączymy, a PC szukamy rzadziej (bateria).
     private var inBackground = false
     private var cameraMissed = false
+    /// Ostatnia wiadomość z PC i to, czy ten PC wysyła "ping" (od 0.10.1) – wtedy długa cisza = martwe połączenie.
+    private var lastHeard = Date()
+    private var pcPings = false
+    private var retry: DispatchWorkItem?
+    private let network = NWPathMonitor()
+    private var onWiFi = true
 
     // work – lista zdjęć zapamiętana między porcjami (offset/limit)
     private var fetchKey: String?
@@ -56,6 +65,18 @@ final class LinkClient: ObservableObject {
         NotificationCenter.default.addObserver(forName: CableMonitor.routeChanged, object: nil, queue: nil) { [weak self] _ in
             self?.routeChanged()
         }
+        // Powrót do Wi-Fi: łączymy się od razu, dzięki czemu w tle można próbować rzadko.
+        network.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let wifi = path.status == .satisfied && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
+            let returned = wifi && !self.onWiFi
+            self.onWiFi = wifi
+            guard returned, self.running, self.socket == nil else { return }
+            self.ipIndex = 0
+            self.retryDelay = 1
+            self.connect()
+        }
+        network.start(queue: queue)
     }
 
     // MARK: - Połączenie
@@ -100,6 +121,11 @@ final class LinkClient: ObservableObject {
         queue.async {
             guard value != self.inBackground else { return }
             self.inBackground = value
+            self.sendState()
+            if !value, self.running, self.socket == nil { // w tle przerwy są długie – po powrocie nie czekamy
+                self.retryDelay = 1
+                self.connect()
+            }
             guard !value, self.cameraMissed else { return }
             // PC prosił w tle o kamerę. Łączymy się od nowa – jeśli nadal jej potrzebuje, poprosi jeszcze raz.
             self.cameraMissed = false
@@ -126,14 +152,37 @@ final class LinkClient: ObservableObject {
         setConnected(false)
     }
 
+    private func sendState() {
+        guard isConnected, let socket else { return }
+        send(["type": "state", "background": inBackground], on: socket)
+    }
+
+    /// Co minutę w tle: PC zniknął bez pożegnania (uśpiony, restart), więc sami zamykamy martwe połączenie i szukamy go od nowa.
+    func checkAlive() {
+        queue.async {
+            guard self.running, self.socket != nil, self.pcPings, Date().timeIntervalSince(self.lastHeard) > 200 else { return }
+            self.closeSocket()
+            self.scheduleReconnect()
+        }
+    }
+
     private func setConnected(_ value: Bool) {
         guard value != isConnected else { return }
         isConnected = value
+        if value, inBackground { sendState() }
         DispatchQueue.main.async { self.connected = value }
     }
 
     private func connect() {
         guard running, let pairing else { return }
+        retry?.cancel()
+        retry = nil
+        if inBackground, !onWiFi, !CableMonitor.hotspotActive {
+            scheduleReconnect() // sama sieć komórkowa: PC na pewno nie ma, nie wybudzamy radia
+            return
+        }
+        lastHeard = Date()
+        pcPings = false
         let ips = pairing.candidateIPs
         guard !ips.isEmpty else { return }
         let ip = ips[ipIndex % ips.count]
@@ -167,6 +216,7 @@ final class LinkClient: ObservableObject {
                 guard task === self.socket else { return }
                 switch result {
                 case .success(let message):
+                    self.lastHeard = Date()
                     self.setConnected(true)
                     if case .string(let text) = message { self.handle(text) }
                     self.receive(on: task)
@@ -183,11 +233,14 @@ final class LinkClient: ObservableObject {
         guard running else { return }
         ipIndex += 1 // następnym razem inny adres komputera
         let delay = retryDelay
-        retryDelay = min(retryDelay * 2, inBackground ? 30 : 10)
-        queue.asyncAfter(deadline: .now() + delay) {
-            guard self.running, self.socket == nil else { return }
+        retryDelay = min(retryDelay * 2, inBackground ? 120 : 10)
+        retry?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.running, self.socket == nil else { return }
             self.connect()
         }
+        retry = work
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     // MARK: - Wysyłanie
@@ -221,6 +274,7 @@ final class LinkClient: ObservableObject {
               let data = text.data(using: .utf8),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
         if let event = json["event"] as? String {
+            if event == "ping" { pcPings = true }
             if event == "history" { DispatchQueue.main.async { self.historyEvents += 1 } }
             return
         }
@@ -258,6 +312,11 @@ final class LinkClient: ObservableObject {
             let text = json["text"] as? String
             let entryID = json["entryId"] as? String
             Task { @MainActor in
+                if BackgroundKeeper.inBackground {
+                    let noted = await ActivityStore.shared.waitWithPaste(text: text, imageEntryID: entryID)
+                    self.reply(id, ["pending": true, "noted": noted], on: task)
+                    return
+                }
                 let ok = await ActivityStore.shared.setFromPC(text: text, imageEntryID: entryID)
                 if ok {
                     self.reply(id, [:] as [String: Any], on: task)

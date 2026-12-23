@@ -211,6 +211,49 @@ final class ActivityStore: ObservableObject {
         await refresh()
     }
 
+    // MARK: - Wpis z PC czekający na otwarcie aplikacji
+
+    /// W tle iOS nie daje ruszyć schowka (a zapis potrafi przyjąć tylko pozornie). Wpis czeka więc na otwarcie Tandem.
+    private struct PendingPaste: Codable {
+        var text: String?
+        var entryID: String?
+        var at: Date
+        /// Stan schowka iPhone'a w chwili wysłania – inny później = użytkownik skopiował coś nowszego.
+        var changeCount: Int
+    }
+
+    private let pendingKey = "pendingPaste"
+    /// Wpis właśnie wklejony: najbliższe uzgodnienie schowków nie może go zastąpić bieżącym schowkiem PC.
+    private(set) var pendingApplied = false
+
+    /// Zapamiętuje wpis i prosi o stuknięcie. Zwraca, czy powiadomienie poszło.
+    func waitWithPaste(text: String?, imageEntryID: String?) async -> Bool {
+        let hasText = text?.isEmpty == false
+        let paste = PendingPaste(text: hasText ? text : nil, entryID: imageEntryID, at: Date(),
+                                 changeCount: UIPasteboard.general.changeCount)
+        UserDefaults.standard.set(try? JSONEncoder().encode(paste), forKey: pendingKey)
+        return await BackgroundKeeper.askToPaste(hasText ? Self.preview(text ?? "") : "Obraz ze schowka PC")
+    }
+
+    /// Po otwarciu aplikacji: wkleja czekający wpis. Obraz trzeba pobrać z PC – bez połączenia czeka dalej.
+    func applyPending() async {
+        guard !BackgroundKeeper.inBackground,
+              let data = UserDefaults.standard.data(forKey: pendingKey),
+              let paste = try? JSONDecoder().decode(PendingPaste.self, from: data) else { return }
+        guard Date().timeIntervalSince(paste.at) < 3600, UIPasteboard.general.changeCount == paste.changeCount else {
+            UserDefaults.standard.removeObject(forKey: pendingKey)
+            return
+        }
+        guard await setFromPC(text: paste.text, imageEntryID: paste.entryID) else { return }
+        UserDefaults.standard.removeObject(forKey: pendingKey)
+        pendingApplied = true
+    }
+
+    func takePendingApplied() -> Bool {
+        defer { pendingApplied = false }
+        return pendingApplied
+    }
+
     /// PC wymusza wpis w schowku iPhone'a (przycisk „Wyślij na iPhone'a” w historii na PC).
     func setFromPC(text: String?, imageEntryID: String?) async -> Bool {
         let before = UIPasteboard.general.changeCount

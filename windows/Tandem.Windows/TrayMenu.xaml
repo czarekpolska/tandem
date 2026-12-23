@@ -1,0 +1,82 @@
+<Window x:Class="Tandem.TrayMenu"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Tandem – menu"
+        Width="292" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        ShowInTaskbar="False" Topmost="True" WindowStartupLocation="Manual" Left="-10000" Top="-10000"
+        Foreground="{DynamicResource InkBrush}" FontFamily="{StaticResource TextFont}" FontSize="14" UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- Wiersz menu: Tag = ikonka, Content = nazwa -->
+        <Style x:Key="MenuRow" TargetType="Button">
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Row" CornerRadius="9" Background="Transparent" Padding="10,0">
+                            <DockPanel>
+                                <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="16" Width="20" Margin="0,0,12,0"
+                                           Foreground="{DynamicResource InkMutedBrush}" VerticalAlignment="Center" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource BgControlBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource BgControlBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Row" Property="Opacity" Value="0.7" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <!-- Margines = miejsce na cień -->
+    <Border x:Name="Box" Margin="12" CornerRadius="14" Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.28" />
+        </Border.Effect>
+        <StackPanel Margin="6" KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle">
+            <Button x:Name="OpenRow" Height="Auto" Click="Open_Click" Cursor="Hand" FocusVisualStyle="{x:Null}" ToolTip="Otwórz Tandem" AutomationProperties.Name="Otwórz Tandem">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Row" CornerRadius="9" Background="Transparent" Padding="10,8">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource BgControlBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource BgControlBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+                <DockPanel>
+                    <Image Source="{StaticResource TandemMark}" Width="26" Height="26" Margin="0,0,12,0" />
+                    <StackPanel>
+                        <TextBlock x:Name="PhoneName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                            <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,1,6,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="StatusText" FontSize="12" Foreground="{DynamicResource InkMutedBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                </DockPanel>
+            </Button>
+            <Border Height="1" Margin="10,5" Background="{DynamicResource LineBrush}" />
+            <StackPanel x:Name="Rows" />
+            <Border x:Name="RowsLine" Height="1" Margin="10,5" Background="{DynamicResource LineBrush}" />
+            <Button Style="{StaticResource MenuRow}" Tag="&#xE713;" Content="Ustawienia" Click="Settings_Click" />
+            <Button Style="{StaticResource MenuRow}" Tag="&#xE7E8;" Content="Zamknij Tandem" Click="Exit_Click" />
+        </StackPanel>
+    </Border>
+</Window>

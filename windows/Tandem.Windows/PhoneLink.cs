@@ -22,6 +22,7 @@ public sealed class PhoneLinkException(string code, string message) : Exception(
 /// PC → telefon (tekst): {"id":7,"cmd":"photos.list", …argumenty}
 /// telefon → PC (tekst): {"id":7,"ok":true,"result":{…}} | {"id":7,"ok":false,"code":"photos-denied","error":"…"}
 ///                       {"type":"progress","id":7,"done":2,"total":5}
+///                       {"type":"state","background":true} – Tandem na iPhonie w tle (rzadsze {"event":"ping"})
 /// telefon → PC (binarnie): [1 B typ=2][4 B id LE][4 B indeks LE][dane] – np. miniatury JPEG
 /// </summary>
 public sealed class PhoneLink
@@ -156,6 +157,7 @@ public sealed class PhoneLink
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, _abort.Token);
             var buffer = new byte[64 * 1024];
             using var message = new MemoryStream();
+            _ = PingAsync(linked.Token);
             try
             {
                 while (socket.State == WebSocketState.Open)
@@ -173,6 +175,31 @@ public sealed class PhoneLink
             }
             catch (OperationCanceledException) { }
             catch (WebSocketException) { }
+            finally { _abort.Cancel(); }
+        }
+
+        /// <summary>Tandem na iPhonie jest w tle ({"type":"state","background":true}).</summary>
+        private volatile bool _background;
+
+        /// <summary>
+        /// {"event":"ping"} podtrzymuje połączenie i wykrywa jego zerwanie: co 5 s przy otwartej aplikacji, co minutę w tle –
+        /// każdy sygnał wybudza Wi-Fi w telefonie. Starsze wersje na iPhonie pomijają to zdarzenie i nie zgłaszają tła.
+        /// </summary>
+        private async Task PingAsync(CancellationToken cancel)
+        {
+            try
+            {
+                var last = Environment.TickCount64;
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), cancel);
+                    if (_background && Environment.TickCount64 - last < 60_000) continue;
+                    last = Environment.TickCount64;
+                    await SendAsync("{\"event\":\"ping\"}");
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (PhoneLinkException) { /* telefon się rozłączył */ }
         }
 
         private void HandleBinary(byte[] data)
@@ -189,6 +216,11 @@ public sealed class PhoneLink
             {
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
+                if (root.TryGetProperty("type", out var kind) && kind.GetString() == "state")
+                {
+                    _background = root.TryGetProperty("background", out var bg) && bg.GetBoolean();
+                    return;
+                }
                 if (!root.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out int id)) return;
                 if (!Pending.TryGetValue(id, out var p)) return;
 

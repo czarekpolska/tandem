@@ -135,17 +135,6 @@
                     <StackPanel x:Name="HomeArea" Margin="10,2,10,0" />
                 </DockPanel>
 
-                <!-- Telefon niepołączony: przyciemniony ekran -->
-                <Border x:Name="Offline" Background="#A808080C" Visibility="Collapsed">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="22,0">
-                        <TextBlock Text="&#xE8EA;" FontFamily="{StaticResource IconFont}" FontSize="28" Foreground="White" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="OfflineTitle" Text="Czekam na iPhone'a" Foreground="White" FontSize="15" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" Margin="0,8,0,0" />
-                        <TextBlock x:Name="OfflineText" Text="Otwórz Tandem na telefonie" Foreground="White" Opacity="0.8" FontSize="12"
-                                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
-                    </StackPanel>
-                </Border>
-
                 <!-- Zakładka Ekran: na telefonie widać na żywo to, co iPhone klonuje (AirPlay) -->
                 <Grid x:Name="Mirror" Background="#08080A" Visibility="Collapsed">
                     <Image x:Name="MirrorImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -156,18 +145,20 @@
                         <TextBlock x:Name="MirrorText" Foreground="White" Opacity="0.75" FontSize="11.5" HorizontalAlignment="Center"
                                    TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
                     </StackPanel>
-                    <Border x:Name="MirrorLive" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,14" Padding="10,4"
-                            CornerRadius="12" Background="#8C000000">
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="7" Height="7" Fill="#FF453A" VerticalAlignment="Center" Margin="0,0,6,0" />
-                            <TextBlock x:Name="MirrorLiveText" Text="Na żywo" Foreground="White" FontSize="11" FontWeight="SemiBold" />
-                        </StackPanel>
-                    </Border>
                 </Grid>
 
-                <!-- Wyspa -->
-                <Border Width="62" Height="19" CornerRadius="10" Background="#08080A" HorizontalAlignment="Left" VerticalAlignment="Top"
+                <!-- Wyspa (przy klonowaniu znika – na obrazie z iPhone'a jest jego własny pasek stanu) -->
+                <Border x:Name="Island" Width="62" Height="19" CornerRadius="10" Background="#08080A" HorizontalAlignment="Left" VerticalAlignment="Top"
                         Margin="70,9,0,0" />
+
+                <!-- Telefon niepołączony: wyspa rozwija się w pasek; ikonki działają dalej -->
+                <Border x:Name="Offline" Height="27" CornerRadius="14" Background="#08080A" Padding="11,0" HorizontalAlignment="Center" VerticalAlignment="Top"
+                        Margin="0,7,0,0" Cursor="Hand" Visibility="Collapsed" MouseLeftButtonUp="Offline_Click">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="#F0B45A" VerticalAlignment="Center" Margin="0,0,7,0" />
+                        <TextBlock x:Name="OfflineTitle" Text="iPhone niepołączony" Foreground="White" FontSize="11.5" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
     </Grid>
