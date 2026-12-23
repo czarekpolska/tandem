@@ -123,6 +123,16 @@ public sealed class ScreenMirroring : IDisposable
         RaiseState();
     }
 
+    /// <summary>Suwak głośności jako wzmocnienie; kwadrat, bo ucho słyszy głośność nieliniowo.</summary>
+    private float UserVolume
+    {
+        get
+        {
+            float v = Math.Clamp(_config.ScreenVolume, 0, 100) / 100f;
+            return v * v;
+        }
+    }
+
     private void AddLog(string line)
     {
         lock (_log)
@@ -228,7 +238,7 @@ public sealed class ScreenMirroring : IDisposable
                 return;
             }
         }
-        if (_volumeProvider is not null) _volumeProvider.Volume = _volume;
+        if (_volumeProvider is not null) _volumeProvider.Volume = _volume * UserVolume;
         _buffer!.Add(pcm, bytes);
         if (Environment.TickCount64 - _lastBufferLog > 5000)
         {

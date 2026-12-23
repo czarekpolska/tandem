@@ -8,7 +8,7 @@ namespace Tandem;
 
 /// <summary>
 /// Tylko wersja deweloperska: zrzuty wyglądu bez pokazywania czegokolwiek na ekranie (okna stoją poza nim i nie biorą fokusu).
-/// TANDEM_SHOTS = folder na PNG, TANDEM_SHOT_STEPS = kroki po przecinku: klucz zakładki, "set:SetGeneral", "mirror", "edit", "menu".
+/// TANDEM_SHOTS = folder na PNG, TANDEM_SHOT_STEPS = kroki po przecinku: klucz zakładki, "set:SetGeneral", "mirror", "vol:30", "edit", "menu".
 /// </summary>
 internal static class LookShots
 {
@@ -37,6 +37,7 @@ internal static class LookShots
                 window.ShowTab("screen");
                 phone.SetMirror(true, FakeScreen());
             }
+            else if (step.StartsWith("vol:", StringComparison.Ordinal)) ((System.Windows.Controls.Slider)window.FindName("ScreenVolumeSlider")).Value = int.Parse(step[4..]);
             else if (step == "edit") phone.SetEditing(true);
             else if (step.StartsWith("set:", StringComparison.Ordinal)) window.ShowSettingsPage(step[4..]);
             else window.ShowTab(step);

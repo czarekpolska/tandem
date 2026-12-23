@@ -202,9 +202,6 @@
             <Ellipse Canvas.Left="44" Canvas.Top="451" Width="184" Height="10" Fill="Black" Opacity="0.28" />
         </Canvas>
         <local:PhoneView x:Name="Phone" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="26,52,0,0" />
-        <Canvas Grid.RowSpan="2" Width="272" HorizontalAlignment="Left" IsHitTestVisible="False">
-            <Path Data="M14,456 A122,9 0 0 0 258,456" Stroke="{DynamicResource RingBrush}" StrokeThickness="1.8" />
-        </Canvas>
         <StackPanel Grid.Row="1" Margin="0,486,0,0" HorizontalAlignment="Center" VerticalAlignment="Top">
             <TextBlock x:Name="DeviceName" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="250" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
@@ -454,6 +451,12 @@
                                         <TextBlock Text="Dźwięk z iPhone'a" FontWeight="SemiBold" />
                                         <TextBlock x:Name="ScreenAudioDesc" Text="Gra z głośników komputera – Discord przekaże go razem z oknem." FontSize="13" Foreground="{DynamicResource InkMutedBrush}" TextWrapping="Wrap" />
                                     </StackPanel>
+                                </DockPanel>
+                                <DockPanel x:Name="ScreenVolumeRow" Margin="62,0,16,14">
+                                    <TextBlock Text="Głośność" DockPanel.Dock="Left" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <TextBlock x:Name="ScreenVolumeText" DockPanel.Dock="Right" FontSize="13" Width="40" TextAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    <Slider x:Name="ScreenVolumeSlider" Minimum="0" Maximum="100" SmallChange="5" LargeChange="10" IsMoveToPointEnabled="True"
+                                            VerticalAlignment="Center" ValueChanged="ScreenVolume_Changed" AutomationProperties.Name="Głośność dźwięku z iPhone'a" />
                                 </DockPanel>
                                 <Border Height="1" Background="{DynamicResource LineBrush}" />
                                 <DockPanel Margin="16,12">

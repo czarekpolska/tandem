@@ -21,6 +21,10 @@ public partial class SettingsWindow
         ScreenEnabledBox.IsChecked = config.ScreenMirroring;
         ScreenAudioBox.IsChecked = config.ScreenAudio;
         ScreenOpenWindowBox.IsChecked = config.ScreenOpenWindow;
+        ScreenVolumeSlider.Value = Math.Clamp(config.ScreenVolume, 0, 100);
+        ScreenVolumeText.Text = $"{ScreenVolumeSlider.Value:0}%";
+        ScreenVolumeRow.IsEnabled = config.ScreenAudio;
+        ScreenVolumeRow.Opacity = config.ScreenAudio ? 1 : 0.45;
         if (!ScreenNameBox.IsKeyboardFocused) ScreenNameBox.Text = screen.DefaultName;
         _screenLoading = false;
         ScreenNameRun.Text = "„" + screen.DefaultName + "”";
@@ -121,6 +125,26 @@ public partial class SettingsWindow
     {
         if (_screenLoading) return;
         App.Current.Screen.SetAudio(ScreenAudioBox.IsChecked == true);
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _volumeSave;
+
+    private void ScreenVolume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_screenLoading || ScreenVolumeText is null) return;
+        App.Current.Config.ScreenVolume = (int)Math.Round(e.NewValue); // słychać od razu, zapis po puszczeniu suwaka
+        ScreenVolumeText.Text = $"{App.Current.Config.ScreenVolume}%";
+        if (_volumeSave is null)
+        {
+            _volumeSave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _volumeSave.Tick += (_, _) =>
+            {
+                _volumeSave.Stop();
+                App.Current.Config.Save();
+            };
+        }
+        _volumeSave.Stop();
+        _volumeSave.Start();
     }
 
     private void ScreenOpenWindow_Changed(object sender, RoutedEventArgs e)

@@ -90,6 +90,9 @@ public sealed class Config
     /// <summary>Dźwięk z klonowania ekranu odtwarzany na PC.</summary>
     public bool ScreenAudio { get; set; } = true;
 
+    /// <summary>Głośność dźwięku z iPhone'a na PC, 0–100 (niezależna od głośności Windowsa).</summary>
+    public int ScreenVolume { get; set; } = 100;
+
     /// <summary>Po rozpoczęciu klonowania otwórz okno „Ekran iPhone'a” (do udostępnienia w Discordzie).</summary>
     public bool ScreenOpenWindow { get; set; } = true;
 
