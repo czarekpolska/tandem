@@ -1021,9 +1021,14 @@
                         </Border>
                         <Border x:Name="PhoneAppsCard" Style="{StaticResource GroupCard}" CornerRadius="0,0,14,14" Margin="0,2,0,0">
                             <StackPanel>
-                                <TextBlock Text="Aplikacje" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Lista uzupełnia się sama, gdy aplikacja przyśle pierwsze powiadomienie." Style="{StaticResource RowDesc}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                                <ItemsControl x:Name="PhoneAppsList">
+                                <DockPanel>
+                                    <Button x:Name="PhoneAppsToggle" DockPanel.Dock="Right" Content="Rozwiń" Click="PhoneAppsToggle_Click" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="PhoneAppsTitle" Text="Aplikacje" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Lista uzupełnia się sama, gdy aplikacja przyśle pierwsze powiadomienie." Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <ItemsControl x:Name="PhoneAppsList" Margin="0,8,0,0" Visibility="Collapsed">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <DockPanel Margin="0,4">
@@ -1221,6 +1226,7 @@
                         </StackPanel>
                     </Border>
                     </StackPanel>
+                    <TextBlock x:Name="CreditText" FontSize="12" FontStyle="Italic" Foreground="{DynamicResource InkMutedBrush}" HorizontalAlignment="Center" Margin="0,20,0,0" />
                 </StackPanel>
                 </ScrollViewer>
             </Grid>

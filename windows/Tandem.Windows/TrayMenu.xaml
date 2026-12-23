@@ -4,7 +4,7 @@
         Title="Tandem – menu"
         Width="292" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
-        ShowInTaskbar="False" Topmost="True" WindowStartupLocation="Manual" Left="-10000" Top="-10000"
+        ShowInTaskbar="False" ShowActivated="False" Topmost="True" WindowStartupLocation="Manual" Left="-10000" Top="-10000"
         Foreground="{DynamicResource InkBrush}" FontFamily="{StaticResource TextFont}" FontSize="14" UseLayoutRounding="True">
     <Window.Resources>
         <!-- Wiersz menu: Tag = ikonka, Content = nazwa -->

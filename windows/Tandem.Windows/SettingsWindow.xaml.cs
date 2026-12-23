@@ -45,6 +45,7 @@ public partial class SettingsWindow : Window
         TandemTheme.Changed += OnThemeChanged;
         Closed += (_, _) => TandemTheme.Changed -= OnThemeChanged;
         VersionText.Text = $"Tandem {typeof(App).Assembly.GetName().Version?.ToString(3)}";
+        CreditText.Text = VersionText.Text + " · Written by Claude for Czarek";
         MachineText.Text = $"Komputer: {Environment.MachineName} · połączenie z iPhone'em szyfrowane (TLS)";
         Updater.AvailableChanged += OnUpdateAvailableChanged;
         Closed += (_, _) => Updater.AvailableChanged -= OnUpdateAvailableChanged;
@@ -207,9 +208,11 @@ public partial class SettingsWindow : Window
         RefreshScene(App.Current.PhoneLink.Connected || App.Current.CameraLink?.PhoneConnected == true);
         UpdateMusic();
 
-        var apps = _config.PhoneApps.Select(a => new PhoneAppRow(a.Key, a.Value.Name, !a.Value.Muted))
+        // Bez nazwy (iPhone czasem jej nie poda) – pusty wiersz nic by nie mówił.
+        var apps = _config.PhoneApps.Where(a => !string.IsNullOrWhiteSpace(a.Value.Name)).Select(a => new PhoneAppRow(a.Key, a.Value.Name, !a.Value.Muted))
             .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         PhoneAppsList.ItemsSource = apps;
+        PhoneAppsTitle.Text = $"Aplikacje ({apps.Count})";
         PhoneAppsCard.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PhoneNotesContentCard.CornerRadius = apps.Count > 0 ? new CornerRadius(4) : new CornerRadius(4, 4, 8, 8);
         _loading = wasLoading;
@@ -229,6 +232,13 @@ public partial class SettingsWindow : Window
         if (_loading) return;
         _config.PhoneNotificationsContent = PhoneNotesContentBox.IsChecked == true;
         _config.Save();
+    }
+
+    private void PhoneAppsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool open = PhoneAppsList.Visibility != Visibility.Visible;
+        PhoneAppsList.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        PhoneAppsToggle.Content = open ? "Zwiń" : "Rozwiń";
     }
 
     private void PhoneApp_Click(object sender, RoutedEventArgs e)

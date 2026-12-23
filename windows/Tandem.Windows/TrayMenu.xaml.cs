@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace Tandem;
@@ -46,14 +47,44 @@ public partial class TrayMenu : Window
             Rows.Children.Add(row);
         }
         if (Rows.Children.Count == 0) RowsLine.Visibility = Visibility.Collapsed;
-        Deactivated += (_, _) => CloseOnce();
-        Closing += (_, _) => _closing = true;
-        PreviewKeyDown += (_, e) =>
+        Closing += (_, _) =>
         {
-            if (e.Key != Key.Escape) return;
-            CloseOnce();
-            e.Handled = true;
+            _closing = true;
+            _watch.Stop();
         };
+        _watch.Tick += (_, _) => Watch();
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            SetWindowLongPtr(hwnd, ExStyle, GetWindowLongPtr(hwnd, ExStyle) | ExNoActivate);
+        };
+    }
+
+    // Menu nie bierze aktywności: gdyby wzięło, Windows zamknąłby okienko z ukrytymi ikonami, z którego je otwarto.
+    // Nie dostaje więc klawiatury ani informacji o kliknięciu obok – sprawdza to samo, dopóki jest otwarte.
+    private readonly DispatcherTimer _watch = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+    private IntPtr _foreground;
+
+    private static bool Pressed(int key) => (GetAsyncKeyState(key) & 0x8001) != 0;
+
+    private void Watch()
+    {
+        bool click = Pressed(VkLeft) | Pressed(VkRight) | Pressed(VkMiddle); // „|”: odczyt kasuje znacznik, każdy musi się wykonać
+        if (Pressed(VkEscape))
+        {
+            CloseOnce();
+            return;
+        }
+        if (CursorOverMenu()) return;
+        if (click || GetForegroundWindow() != _foreground) CloseOnce();
+    }
+
+    private bool CursorOverMenu()
+    {
+        if (!GetWindowRect(new WindowInteropHelper(this).Handle, out var r)) return false;
+        int shadow = (int)(12 * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        var c = Forms.Cursor.Position;
+        return c.X >= r.Left + shadow && c.X < r.Right - shadow && c.Y >= r.Top + shadow && c.Y < r.Bottom - shadow;
     }
 
     private readonly Action<string> _run;
@@ -74,9 +105,10 @@ public partial class TrayMenu : Window
         int y = cursor.Y - height + shadow;
         if (y < area.Top - shadow) y = cursor.Y - shadow; // pasek zadań u góry
         y = Math.Clamp(y, area.Top - shadow, Math.Max(area.Top - shadow, area.Bottom - height + shadow));
-        SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, NoSize | NoZOrder | NoActivate);
-        SetForegroundWindow(hwnd); // bez tego kliknięcie obok nie zamyka menu
-        Activate();
+        SetWindowPos(hwnd, TopMost, x, y, 0, 0, NoSize | NoActivate); // nad okienkiem z ukrytymi ikonami
+        _foreground = GetForegroundWindow();
+        foreach (var key in new[] { VkLeft, VkRight, VkMiddle, VkEscape }) GetAsyncKeyState(key); // kasuje klik, który otworzył menu
+        _watch.Start();
 
         if (!SystemParameters.ClientAreaAnimation) return;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -109,6 +141,25 @@ public partial class TrayMenu : Window
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
+    private const int VkLeft = 0x01, VkRight = 0x02, VkMiddle = 0x04, VkEscape = 0x1B, ExStyle = -20;
+    private const long ExNoActivate = 0x08000000;
+    private static readonly IntPtr TopMost = new(-1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect32 { public int Left, Top, Right, Bottom; }
+
     [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hwnd);
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out Rect32 rect);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern long GetWindowLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern long SetWindowLongPtr(IntPtr hwnd, int index, long value);
 }

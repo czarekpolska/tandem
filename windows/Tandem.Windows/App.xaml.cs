@@ -82,6 +82,7 @@ public partial class App : Application
             return;
         }
         ListenForShowRequests();
+        SliderDrag.Register();
         Config = Config.Load();
         Tandem.Theme.TandemTheme.Apply(this, Config.Theme);
         Outbox = new Outbox();

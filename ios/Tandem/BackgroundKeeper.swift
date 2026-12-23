@@ -33,6 +33,11 @@ final class BackgroundKeeper: ObservableObject {
         static let paste = "tandem.background.paste"
     }
 
+    /// Powiadomienia o schowku mają wyskakiwać na ekranie (Ustawienia → Powiadomienia w tle).
+    static var clipboardBanner: Bool { UserDefaults.standard.bool(forKey: AppSettings.noteClipboardBanner) }
+
+    nonisolated static func isClipboardNote(_ id: String) -> Bool { id == NoteID.paste || id == NoteID.clipboard }
+
     /// Zapis trwającej pracy w tle – przetrwa zamknięcie aplikacji przez iOS.
     private struct Session: Codable {
         var start: Date
@@ -234,12 +239,12 @@ final class BackgroundKeeper: ObservableObject {
              body: "Stuknij, aby otworzyć Tandem i pobrać.", quiet: false)
     }
 
-    /// Na PC skopiowano coś nowego. Zawsze po cichu i w jednym wpisie – na PC kopiuje się bardzo często.
+    /// Na PC skopiowano coś nowego. Bez dźwięku i w jednym wpisie (na PC kopiuje się bardzo często); baner tylko na życzenie.
     func noteClipboard(_ item: ClipboardItem) {
         guard running, notedClip != item.id, UserDefaults.standard.bool(forKey: AppSettings.noteClipboard) else { return }
         notedClip = item.id
         post(NoteID.clipboard, title: item.kind == "image" ? "Nowy obraz z PC" : "Nowy tekst z PC",
-             body: "Stuknij, aby mieć go w schowku.")
+             body: "Stuknij, aby mieć go w schowku.", banner: Self.clipboardBanner)
         // Wpis sam znika po 15 minutach (nowszy tekst liczy czas od nowa).
         clipboardNoteExpiry?.cancel()
         clipboardNoteExpiry = Task { @MainActor in
@@ -305,14 +310,15 @@ final class BackgroundKeeper: ObservableObject {
     }
 
     /// quiet = cichy wpis w Centrum powiadomień: bez dźwięku, bez banera i bez wybudzania ekranu.
+    /// banner = baner na ekranie, ale nadal bez dźwięku.
     private func post(_ id: String, title: String, body: String, after seconds: TimeInterval? = nil, quiet: Bool = true,
-                      info: [String: Any] = [:]) {
+                      banner: Bool = false, info: [String: Any] = [:]) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.userInfo = info
         if quiet {
-            content.interruptionLevel = .passive
+            content.interruptionLevel = banner ? .active : .passive
             content.threadIdentifier = "tandem.background"
         } else {
             content.sound = .default
@@ -368,7 +374,9 @@ final class NoteRouter: NSObject, UNUserNotificationCenterDelegate {
     /// Bez tego iOS po cichu wyrzuca powiadomienia wysłane, gdy uważa aplikację za otwartą (np. tuż po wyjściu z niej).
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.list])
+        let id = notification.request.identifier
+        let banner = BackgroundKeeper.isClipboardNote(id) && UserDefaults.standard.bool(forKey: AppSettings.noteClipboardBanner)
+        completionHandler(banner ? [.list, .banner, .sound] : [.list])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

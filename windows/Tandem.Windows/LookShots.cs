@@ -8,7 +8,7 @@ namespace Tandem;
 
 /// <summary>
 /// Tylko wersja deweloperska: zrzuty wyglądu bez pokazywania czegokolwiek na ekranie (okna stoją poza nim i nie biorą fokusu).
-/// TANDEM_SHOTS = folder na PNG, TANDEM_SHOT_STEPS = kroki po przecinku: klucz zakładki, "set:SetGeneral", "mirror", "vol:30", "edit", "menu".
+/// TANDEM_SHOTS = folder na PNG, TANDEM_SHOT_STEPS = kroki po przecinku: klucz zakładki, "set:SetGeneral", "mirror", "vol:30", "drag", "tray", "apps", "edit", "menu".
 /// </summary>
 internal static class LookShots
 {
@@ -38,6 +38,14 @@ internal static class LookShots
                 phone.SetMirror(true, FakeScreen());
             }
             else if (step.StartsWith("vol:", StringComparison.Ordinal)) ((System.Windows.Controls.Slider)window.FindName("ScreenVolumeSlider")).Value = int.Parse(step[4..]);
+            else if (step == "drag") await DragVolumeAsync(window, folder);
+            else if (step == "tray") await TrayFocusAsync(app, folder);
+            else if (step == "apps")
+            {
+                window.ShowSettingsPage("SetNotes");
+                await Task.Delay(300);
+                ((System.Windows.Controls.Button)window.FindName("PhoneAppsToggle")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
             else if (step == "edit") phone.SetEditing(true);
             else if (step.StartsWith("set:", StringComparison.Ordinal)) window.ShowSettingsPage(step[4..]);
             else window.ShowTab(step);
@@ -47,6 +55,37 @@ internal static class LookShots
         }
         app.Shutdown();
     }
+
+    /// <summary>Naciśnięcie paska suwaka ma od razu złapać kropkę (położenie bierze się z prawdziwej myszy, więc sprawdzamy sam chwyt).</summary>
+    private static async Task DragVolumeAsync(SettingsWindow window, string folder)
+    {
+        window.ShowTab("screen");
+        await Task.Delay(300);
+        var slider = (System.Windows.Controls.Slider)window.FindName("ScreenVolumeSlider");
+        var thumb = ((System.Windows.Controls.Primitives.Track)slider.Template.FindName("PART_Track", slider)).Thumb;
+        bool started = false;
+        thumb.DragStarted += (_, _) => started = true;
+        slider.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+            { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+        File.WriteAllText(Path.Combine(folder, "drag.txt"), $"chwyt kropki: {started}; trzyma: {thumb.IsDragging}; mysz przechwycona: {thumb.IsMouseCaptured}");
+        thumb.CancelDrag();
+    }
+
+    /// <summary>Menu przy zegarze nie może zabrać aktywności (inaczej znika okienko z ukrytymi ikonami).</summary>
+    private static async Task TrayFocusAsync(App app, string folder)
+    {
+        var before = GetForegroundWindow();
+        var menu = new TrayMenu(app.Config, true, _ => { });
+        bool closed = false;
+        menu.Closed += (_, _) => closed = true;
+        menu.ShowAtCursor();
+        await Task.Delay(700);
+        File.WriteAllText(Path.Combine(folder, "tray.txt"), $"aktywne okno bez zmian: {before == GetForegroundWindow()}; menu aktywne: {menu.IsActive}; samo się zamknęło: {closed}");
+        if (!closed) menu.Close();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     /// <summary>Obraz jak z klonowania ekranu: własny pasek stanu i dok przy samych brzegach.</summary>
     private static ImageSource FakeScreen()

@@ -12,6 +12,8 @@ enum AppSettings {
     static let background = "backgroundMode"
     /// Powiadomienia, gdy Tandem działa w tle – każde z osobnym przełącznikiem.
     static let noteClipboard = "noteClipboard"
+    /// Powiadomienia o schowku jako baner na ekranie. Wyłączone = nowy tekst tylko po cichu w Centrum powiadomień.
+    static let noteClipboardBanner = "noteClipboardBanner"
     static let noteFiles = "noteFiles"
     static let noteCamera = "noteCamera"
     /// Eksperyment: powiadomienia iPhone'a na PC przez Bluetooth (BluetoothBeacon). Domyślnie wyłączone.
@@ -22,6 +24,7 @@ enum AppSettings {
             autoReadPhoneClipboard: true,
             autoCopyFromPC: true,
             noteClipboard: true,
+            noteClipboardBanner: false,
             noteFiles: true,
             noteCamera: true,
         ])

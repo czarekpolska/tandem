@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.phoneNotifications) private var phoneNotifications = false
     @ObservedObject private var beacon = BluetoothBeacon.shared
     @AppStorage(AppSettings.noteClipboard) private var noteClipboard = true
+    @AppStorage(AppSettings.noteClipboardBanner) private var noteClipboardBanner = false
     @AppStorage(AppSettings.noteFiles) private var noteFiles = true
     @AppStorage(AppSettings.noteCamera) private var noteCamera = true
     @Environment(\.scenePhase) private var scenePhase
@@ -231,6 +232,9 @@ struct SettingsView: View {
             Toggle(isOn: $noteClipboard) {
                 Label("Nowy tekst z PC", systemImage: "doc.on.clipboard")
             }
+            Toggle(isOn: $noteClipboardBanner) {
+                Label("Schowek jako wyskakujące okienko", systemImage: "rectangle.topthird.inset.filled")
+            }
             Toggle(isOn: $noteFiles) {
                 Label("Plik z PC czeka", systemImage: "tray.and.arrow.down")
             }
@@ -240,7 +244,7 @@ struct SettingsView: View {
         } header: {
             Text("Powiadomienia w tle")
         } footer: {
-            Text("O nowym tekście Tandem informuje po cichu, bez dźwięku. Treści nie pokazuje.")
+            Text("O nowym tekście Tandem informuje bez dźwięku i bez pokazywania treści. **Wyskakujące okienko** pokaże powiadomienia ze schowka na górze ekranu, wyłączone zostawia nowy tekst tylko w Centrum powiadomień.")
         }
     }
 
