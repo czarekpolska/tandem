@@ -1,5 +1,3 @@
-import Contacts
-import Photos
 import SwiftUI
 import UIKit
 
@@ -14,7 +12,6 @@ final class ComputerStore: ObservableObject {
     @Published private(set) var loading = false
     /// Stara wersja Tandem na PC (brak /api/pc/info).
     @Published private(set) var unsupported = false
-    @Published var message: String?
 
     func refresh(_ pairing: Pairing?) async {
         guard let pairing, !loading else { return }
@@ -28,46 +25,64 @@ final class ComputerStore: ObservableObject {
         }
     }
 
-    func lock(_ pairing: Pairing?) async {
-        guard let pairing else { return }
+    /// Blokuje komputer; zwraca komunikat do pokazania.
+    func lock(_ pairing: Pairing?) async -> String? {
+        guard let pairing else { return nil }
         do {
             try await PCClient.lockPC(pairing)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            message = "Komputer zablokowany"
+            return "Komputer zablokowany"
         } catch PCClientError.badResponse(404) {
-            message = "Zaktualizuj Tandem na PC, żeby blokować go z iPhone'a."
+            return "Zaktualizuj Tandem na PC, żeby blokować go z iPhone'a."
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            message = error.localizedDescription
+            return error.localizedDescription
         }
     }
 }
 
-// MARK: - Arkusz „Komputer” (stuknięcie w kapsułkę z nazwą PC)
+// MARK: - Arkusz „Komputer” (stuknięcie w monitor albo nazwę PC)
 
 struct ComputerSheet: View {
     @EnvironmentObject private var store: PairingStore
     @ObservedObject private var computer = ComputerStore.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmLock = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack(spacing: 14) {
-                        IconTile(systemName: "desktopcomputer", size: 52)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(computer.info?.name ?? store.pairing?.pcName ?? "Komputer")
-                                .font(.title3.weight(.semibold))
-                                .lineLimit(1)
-                            StatusLine(status: store.status)
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(computer.info?.name ?? store.pairing?.pcName ?? "Komputer")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                        ConnectionLine(status: store.status)
                     }
-                    .padding(.vertical, 6)
+                    .padding(.leading, 4)
+                    Spacer(minLength: 8)
+                    Button { dismiss() } label: { RoundIcon(systemName: "xmark", size: 44) }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel("Zamknij")
                 }
 
-                Section {
+                if case .failed(let message) = store.status {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.danger)
+                        .padding(.horizontal, 4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                HStack(spacing: 10) {
+                    LockPCButton {
+                        Label("Zablokuj", systemImage: "lock")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(Theme.onAccent)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .background(Theme.accent, in: Capsule())
+                    }
                     Button {
                         Task {
                             await store.connect()
@@ -75,132 +90,73 @@ struct ComputerSheet: View {
                         }
                     } label: {
                         Label("Połącz ponownie", systemImage: "arrow.clockwise")
+                            .font(.callout.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .background(Theme.surface, in: Capsule())
                     }
-                    Button {
-                        confirmLock = true
-                    } label: {
-                        Label("Zablokuj komputer", systemImage: "lock.fill")
-                    }
+                    .buttonStyle(PressStyle())
+                    .disabled(store.status == .connecting)
                 }
 
-                Section("Szczegóły") {
-                    if let pairing = store.pairing {
-                        HStack {
-                            Label("Adres", systemImage: "wifi")
-                            Spacer()
-                            HiddenText(text: pairing.displayAddress)
-                        }
-                    }
-                    if let info = computer.info {
-                        InfoRow(icon: "app.badge", title: "Tandem na PC", value: info.version)
-                        if let user = info.user { InfoRow(icon: "person", title: "Użytkownik", value: user) }
-                        InfoRow(icon: "clock", title: "Komputer działa", value: DurationText.uptime(info.uptimeSeconds))
-                        if let os = info.os { InfoRow(icon: "pc", title: "System", value: os.replacingOccurrences(of: "Microsoft ", with: "")) }
-                    } else if computer.loading {
-                        HStack { ProgressView(); Text("Pytam komputer…").foregroundStyle(.secondary) }
-                    } else if computer.unsupported {
-                        Text("Zaktualizuj Tandem na PC, żeby zobaczyć więcej.").foregroundStyle(.secondary)
-                    } else {
-                        Text("Komputer nie odpowiada.").foregroundStyle(.secondary)
-                    }
-                }
+                details
+            }
+            .padding(16)
+            .padding(.top, 8)
+        }
+        .background(Theme.window.ignoresSafeArea())
+        .task { await computer.refresh(store.pairing) }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
 
-                Section("Ekran iPhone'a na PC") {
-                    ScreenMirrorRow(screen: computer.info?.screen)
+    private var details: some View {
+        RowCard {
+            if let info = computer.info {
+                ValueRow(title: "Działa od", value: DurationText.uptime(info.uptimeSeconds))
+                RowDivider(inset: 16)
+                ValueRow(title: "Tandem na PC", value: info.version)
+                if let user = info.user {
+                    RowDivider(inset: 16)
+                    ValueRow(title: "Użytkownik", value: user)
                 }
+                if let os = info.os {
+                    RowDivider(inset: 16)
+                    ValueRow(title: "System", value: os.replacingOccurrences(of: "Microsoft ", with: ""))
+                }
+            } else {
+                HStack(spacing: 10) {
+                    if computer.loading { ProgressView() }
+                    Text(computer.loading ? "Pytam komputer…"
+                         : computer.unsupported ? "Zaktualizuj Tandem na PC, żeby zobaczyć więcej." : "Komputer nie odpowiada.")
+                        .font(.callout)
+                        .foregroundStyle(Theme.inkMuted)
+                }
+                .padding(16)
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Komputer")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Gotowe") { dismiss() } }
-            }
-            .task { await computer.refresh(store.pairing) }
-            .confirmationDialog("Zablokować komputer?", isPresented: $confirmLock, titleVisibility: .visible) {
-                Button("Zablokuj", role: .destructive) { Task { await computer.lock(store.pairing) } }
-            } message: {
-                Text("Jak Win+L – odblokujesz hasłem albo PIN-em na komputerze.")
-            }
-            .alert(computer.message ?? "", isPresented: Binding(get: { computer.message != nil }, set: { if !$0 { computer.message = nil } })) {
-                Button("OK", role: .cancel) {}
+            if let pairing = store.pairing {
+                RowDivider(inset: 16)
+                AddressRow(address: pairing.displayAddress)
             }
         }
-        .presentationDetents([.medium, .large])
     }
 }
 
-struct InfoRow: View {
-    let icon: String
-    let title: String
-    let value: String
+struct AddressRow: View {
+    let address: String
 
     var body: some View {
         HStack {
-            Label(title, systemImage: icon)
+            Text("Adres").font(.callout)
             Spacer(minLength: 12)
-            Text(value)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HiddenText(text: address)
         }
-    }
-}
-
-// MARK: - Ekran (klonowanie ekranu na PC przez AirPlay)
-
-/// Stan odbiornika na PC + instrukcja. iOS nie pozwala włączyć klonowania z aplikacji – robi się to w Centrum sterowania.
-struct ScreenMirrorRow: View {
-    let screen: PCInfo.Screen?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                IconTile(systemName: "rectangle.on.rectangle", size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.semibold))
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if screen?.enabled ?? true {
-                VStack(alignment: .leading, spacing: 6) {
-                    GuideLine(number: 1, text: "Otwórz **Centrum sterowania** (przesuń z prawego górnego rogu w dół).")
-                    GuideLine(number: 2, text: "Stuknij **Klonowanie ekranu** \(Image(systemName: "rectangle.on.rectangle")).")
-                    GuideLine(number: 3, text: "Wybierz **\(screen?.name ?? "nazwa komputera (Tandem)")**.")
-                }
-                .font(.footnote)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var title: String {
-        guard let screen else { return "Klonowanie ekranu" }
-        if !screen.enabled { return "Wyłączone na PC" }
-        if screen.streaming { return "Klonowanie trwa" }
-        return screen.ready ? "Gotowe na PC" : "Odbiornik nie działa"
-    }
-
-    private var subtitle: String {
-        guard let screen else { return "Pokaż ekran iPhone'a na komputerze – np. do streamu na Discordzie." }
-        if !screen.enabled { return "Włącz w Tandem na PC: menu Ekran." }
-        if screen.streaming { return "Na PC: okno „Ekran iPhone'a”" + (screen.audio ? " z dźwiękiem." : ", bez dźwięku.") }
-        return "Ekran (i dźwięk) iPhone'a w oknie na PC – udostępnisz je w Discordzie."
-    }
-}
-
-private struct GuideLine: View {
-    let number: Int
-    let text: LocalizedStringKey
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(number)")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 18, height: 18)
-                .background(Theme.accent, in: Circle())
-            Text(text).fixedSize(horizontal: false, vertical: true)
-        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
     }
 }
 
@@ -230,11 +186,12 @@ struct GlassTabBar: View {
     @State private var pressStart: Date?
     @State private var pressX: CGFloat = 0
 
-    private let items: [(AppTab, String, String)] = [
-        (.activity, "Aktywność", "bolt.horizontal.circle"),
-        (.clipboard, "Schowek", "doc.on.clipboard"),
-        (.files, "Pliki", "folder"),
-        (.camera, "Kamera", "video"),
+    /// Zakładka, nazwa, ikona i ikona zaznaczonej.
+    private let items: [(AppTab, String, String, String)] = [
+        (.activity, "Aktywność", "waveform.path.ecg", "waveform.path.ecg"),
+        (.clipboard, "Schowek", "doc.on.clipboard", "doc.on.clipboard.fill"),
+        (.files, "Pliki", "folder", "folder.fill"),
+        (.camera, "Kamera", "camera", "camera.fill"),
     ]
 
     private let space = "glassTabBar"
@@ -243,7 +200,7 @@ struct GlassTabBar: View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
                 ForEach(items, id: \.0) { item in
-                    label(item.0, title: item.1, icon: item.2)
+                    label(item.0, title: item.1, icon: item.2, litIcon: item.3)
                 }
             }
             .padding(5)
@@ -276,11 +233,11 @@ struct GlassTabBar: View {
     }
 
     /// Zakładka (bez Button – stuknięcia i przesuwanie obsługuje jeden gest na całej kapsule).
-    private func label(_ value: AppTab, title: String, icon: String) -> some View {
+    private func label(_ value: AppTab, title: String, icon: String, litIcon: String) -> some View {
         let active = tab == value
         let lit = lensX != nil ? hovered == value : active
         return HStack(spacing: 6) {
-            Image(systemName: active || lit ? icon + ".fill" : icon)
+            Image(systemName: active || lit ? litIcon : icon)
                 .font(.system(size: 17, weight: .semibold))
             if active {
                 Text(title)
@@ -411,102 +368,30 @@ private struct TabFramesKey: PreferenceKey {
     }
 }
 
-// MARK: - „Zablokuj PC” w Aktywności
+// MARK: - Blokada komputera
 
-struct LockPCButton: View {
+/// Przycisk z własnym wyglądem: pyta o potwierdzenie i blokuje PC.
+struct LockPCButton<Content: View>: View {
+    @ViewBuilder var content: Content
     @EnvironmentObject private var store: PairingStore
     @ObservedObject private var computer = ComputerStore.shared
     @State private var confirm = false
+    /// Wynik pokazuje tylko ten przycisk, który go wywołał (na ekranie bywają dwa).
+    @State private var message: String?
 
     var body: some View {
-        Button {
-            confirm = true
-        } label: {
-            Label("Zablokuj PC", systemImage: "lock.fill")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .foregroundStyle(Theme.accentText)
-                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .confirmationDialog("Zablokować komputer?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Zablokuj", role: .destructive) { Task { await computer.lock(store.pairing) } }
-        } message: {
-            Text("Jak Win+L – odblokujesz hasłem albo PIN-em na komputerze.")
-        }
-        .alert(computer.message ?? "", isPresented: Binding(get: { computer.message != nil }, set: { if !$0 { computer.message = nil } })) {
-            Button("OK", role: .cancel) {}
-        }
-    }
-}
-
-// MARK: - Co widzi PC (Ustawienia → Galeria i kontakty na PC)
-
-struct PCAccessInfo: View {
-    @State private var photos: Int?
-    @State private var videos: Int?
-    @State private var contacts: Int?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                stat(photos, "zdjęć", "photo")
-                stat(videos, "filmów", "video")
-                stat(contacts, "kontaktów", "person.2")
+        Button { confirm = true } label: { content }
+            .buttonStyle(PressStyle())
+            .confirmationDialog("Zablokować komputer?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Zablokuj", role: .destructive) {
+                    Task { message = await computer.lock(store.pairing) }
+                }
+            } message: {
+                Text("Jak Win+L – odblokujesz hasłem albo PIN-em na komputerze.")
             }
-            VStack(alignment: .leading, spacing: 6) {
-                capability("eye", "Podgląd całej galerii i albumów, zdjęcia w pełnej rozdzielczości")
-                capability("arrow.down.circle", "Pobieranie oryginałów (Live Photo jako Motion Photo) i przeciąganie na pulpit")
-                capability("plus.square.on.square", "Dodawanie zdjęć z komputera do aplikacji Zdjęcia")
-                capability("phone", "Dzwonienie i SMS z kontaktów – iPhone pyta o potwierdzenie")
+            .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("OK", role: .cancel) {}
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            Text("Działa, gdy Tandem jest otwarty na iPhonie albo działa w tle. Dane nie wychodzą poza Twoją sieć Wi-Fi.")
-                .font(.caption)
-                .foregroundStyle(Theme.inkMuted)
-        }
-        .padding(.vertical, 6)
-        .task { await count() }
-    }
-
-    private func stat(_ value: Int?, _ label: String, _ icon: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).foregroundStyle(Theme.accentText)
-            Text(value.map { $0.formatted() } ?? "–").font(.headline.monospacedDigit())
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(Theme.control, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func capability(_ icon: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: icon).frame(width: 18).foregroundStyle(Theme.accentText)
-            Text(text)
-        }
-    }
-
-    private func count() async {
-        let counts = await Task.detached(priority: .utility) { () -> (Int?, Int?, Int?) in
-            var p: Int?, v: Int?, c: Int?
-            if LinkPermissions.photosGranted {
-                p = PHAsset.fetchAssets(with: .image, options: nil).count
-                v = PHAsset.fetchAssets(with: .video, options: nil).count
-            }
-            if LinkPermissions.contactsGranted {
-                var n = 0
-                let request = CNContactFetchRequest(keysToFetch: [CNContactIdentifierKey as CNKeyDescriptor])
-                try? CNContactStore().enumerateContacts(with: request) { _, _ in n += 1 }
-                c = n
-            }
-            return (p, v, c)
-        }.value
-        photos = counts.0
-        videos = counts.1
-        contacts = counts.2
     }
 }
 
@@ -608,22 +493,5 @@ struct ShortcutAnimation: View {
             }
         }
         .frame(width: 70, height: 120)
-    }
-}
-
-// MARK: - Stopka Ustawień
-
-struct SettingsFooter: View {
-    let version: String
-
-    var body: some View {
-        HStack {
-            Text("Tandem \(version)")
-            Spacer()
-            Text("Written by Claude for Czarek")
-                .italic()
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.inkMuted)
     }
 }

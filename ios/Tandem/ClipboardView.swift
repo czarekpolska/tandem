@@ -8,68 +8,100 @@ struct ClipboardView: View {
     @EnvironmentObject private var store: PairingStore
     @ObservedObject private var activity = ActivityStore.shared
     @State private var query = ""
+    @FocusState private var searching: Bool
     @AppStorage(AppSettings.autoReadPhoneClipboard) private var autoRead = true
     @AppStorage(AppSettings.autoCopyFromPC) private var autoCopy = true
 
     var body: some View {
-        NavigationStack {
-            List {
-                if !pinned.isEmpty {
-                    Section("Przypięte") {
-                        ForEach(pinned) { entry in row(entry) }
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    PageTitle(text: "Schowek") {
+                        if activity.busy {
+                            ProgressView()
+                        } else {
+                            // Systemowy przycisk – iOS nie pyta wtedy o zgodę. Od razu do schowka PC.
+                            PasteControl()
+                                .frame(width: 112, height: 44)
+                                .accessibilityLabel("Wklej na PC")
+                        }
                     }
+                    Text("„Wklej” wysyła na PC to, co masz skopiowane na iPhonie.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkMuted)
+                        .padding(.horizontal, 4)
+                    search
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
 
+            if !pinned.isEmpty {
                 Section {
-                    sendRow
-                } footer: {
-                    Text(footer)
-                }
+                    ForEach(pinned) { entry in row(entry) }
+                } header: { header("Przypięte") }
+            }
 
-                Section(pinned.isEmpty ? "Historia" : "Pozostałe") {
-                    if others.isEmpty {
-                        Text(query.isEmpty ? "Historia jest pusta. Skopiuj coś na PC albo na iPhonie." : "Nic nie pasuje.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(others) { entry in row(entry) }
+            Section {
+                if others.isEmpty {
+                    Text(query.isEmpty ? "Historia jest pusta. Skopiuj coś na PC albo na iPhonie." : "Nic nie pasuje.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkMuted)
+                        .listRowBackground(Theme.surface)
                 }
+                ForEach(others) { entry in row(entry) }
+            } header: {
+                header("Historia")
+            } footer: {
+                Text(footer).foregroundStyle(Theme.inkMuted)
             }
-            .listStyle(.insetGrouped)
-            .tabBarSpace()
-            .scrollContentBackground(.hidden)
-            .background(Theme.window.ignoresSafeArea())
-            .navigationTitle("Schowek")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) { ConnectionPill() }
-            }
-            .searchable(text: $query, prompt: "Szukaj w historii")
-            .refreshable { await store.connect() }
         }
+        .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.immediately)
+        .statusBarShade()
+        .tabBarSpace()
+        .scrollContentBackground(.hidden)
+        .background(Theme.window.ignoresSafeArea())
+        .refreshable { await store.connect() }
+        // Przy pisaniu pasek zakładek nie stoi nad klawiaturą.
+        .onChange(of: searching) { TabBarVisibility.shared.hidden = $0 }
+        .onDisappear { TabBarVisibility.shared.hidden = false }
     }
 
-    /// Systemowy przycisk „Wklej” – iOS nie pyta wtedy o zgodę. Tekst albo obraz od razu do schowka PC.
-    private var sendRow: some View {
-        HStack(spacing: 12) {
-            IconTile(systemName: "arrow.up.doc.on.clipboard")
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Wklej na PC").font(.subheadline.weight(.semibold))
-                Text("To, co masz teraz skopiowane na iPhonie")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            if activity.busy {
-                ProgressView()
-            } else {
-                PasteButton(supportedContentTypes: [.image, .plainText, .text, .url]) { providers in
-                    handlePaste(providers)
+    private var search: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.inkMuted)
+            TextField("Szukaj w historii", text: $query)
+                .focused($searching)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searching = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.inkMuted)
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Wyczyść")
             }
         }
-        .padding(.vertical, 2)
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .frame(height: 46)
+        .background(Theme.surface, in: Capsule())
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text)
+            .font(.title3.weight(.bold))
+            .foregroundStyle(Theme.ink)
+            .textCase(nil)
+            .listRowInsets(EdgeInsets(top: 14, leading: 4, bottom: 8, trailing: 4))
     }
 
     private var footer: String {
@@ -82,26 +114,6 @@ struct ClipboardView: View {
             return "Nowości z PC od razu trafiają do schowka iPhone'a. Na PC wysyłasz przyciskiem „Wklej”."
         case (false, false):
             return "Wszystko ręcznie: stuknij wpis, żeby skopiować, albo „Wklej”, żeby wysłać na PC. Zmienisz to w Ustawieniach."
-        }
-    }
-
-    private func handlePaste(_ providers: [NSItemProvider]) {
-        guard let provider = providers.first else { return }
-        if provider.canLoadObject(ofClass: UIImage.self) {
-            _ = provider.loadObject(ofClass: UIImage.self) { object, _ in
-                guard let image = object as? UIImage else { return }
-                Task { @MainActor in await ActivityStore.shared.sendToPC(image: image) }
-            }
-        } else if provider.canLoadObject(ofClass: NSString.self) {
-            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
-                guard let text = object as? String else { return }
-                Task { @MainActor in await ActivityStore.shared.sendToPC(text: text) }
-            }
-        } else if provider.canLoadObject(ofClass: URL.self) {
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                Task { @MainActor in await ActivityStore.shared.sendToPC(text: url.absoluteString) }
-            }
         }
     }
 
@@ -129,7 +141,7 @@ struct ClipboardView: View {
             } label: {
                 Label(entry.pinned ? "Odepnij" : "Przypnij", systemImage: entry.pinned ? "pin.slash" : "pin")
             }
-            .tint(Theme.accent)
+            .tint(Color(hex: 0xC77700))
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
@@ -142,9 +154,11 @@ struct ClipboardView: View {
             } label: {
                 Label("Na PC", systemImage: "desktopcomputer")
             }
-            .tint(Theme.success)
+            .tint(Theme.toggleOn)
         }
-        .contextMenu { ClipMenu.Items(entry: entry) }
+        .listRowBackground(Theme.surface)
+        .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+        .contextMenu { ClipMenuItems(entry: entry) }
         // Przytrzymaj i przesuń: obrazek albo tekst do innej aplikacji (drugim palcem przejdź do niej i puść).
         .onDrag { ClipDrag.provider(for: entry) }
     }
@@ -191,32 +205,33 @@ private struct ClipRow: View {
     let entry: ClipEntry
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: entry.source == "phone" ? "iphone" : "laptopcomputer")
-                .font(.body)
-                .foregroundStyle(Theme.accentText)
-                .frame(width: 24)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 14) {
+            IconTile(systemName: icon, size: 34)
+            VStack(alignment: .leading, spacing: 3) {
                 if entry.isImage {
                     ClipImage(entry: entry, height: 100)
                 } else {
-                    Text(entry.text)
-                        .font(.subheadline)
+                    Text(entry.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .font(.callout)
+                        .foregroundStyle(Theme.ink)
                         .lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text((entry.source == "phone" ? "Z iPhone'a" : "Z komputera") + " · " + TimeText.relative(entry.at))
-                    .font(.caption)
+                Text((entry.source == "phone" ? "Z iPhone'a" : "Z komputera") + ", " + TimeText.relative(entry.at))
+                    .font(.footnote)
                     .foregroundStyle(Theme.inkMuted)
             }
-            if entry.pinned {
-                Image(systemName: "pin.fill")
-                    .font(.caption)
-                    .foregroundStyle(Theme.accentText)
-            }
+            Image(systemName: "doc.on.doc")
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkMuted)
+                .accessibilityHidden(true)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
         .contentShape(Rectangle())
+    }
+
+    private var icon: String {
+        if entry.pinned { return "pin" }
+        return entry.source == "phone" ? "iphone" : "desktopcomputer"
     }
 }

@@ -12,56 +12,35 @@ struct FilesView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    sendCard
+                VStack(alignment: .leading, spacing: 10) {
+                    PageTitle(text: "Pliki")
+                    sendButtons
 
                     if let transfer = store.transfer {
                         TransferProgressView(transfer: transfer)
                     }
 
-                    let waiting = activity.transfers.filter(\.waiting)
-                    let inboxOnly = store.inbox.filter { entry in !activity.transfers.contains { $0.outboxId == entry.id } }
-                    if !waiting.isEmpty || !inboxOnly.isEmpty {
-                        DayHeader.Custom(text: "Z komputera – czeka na odbiór")
-                        ForEach(inboxOnly) { InboxCard(entry: $0) }
-                        ForEach(waiting) { TransferCard(item: $0) }
-                    }
+                    waitingSection
+                    historySection
 
-                    let history = activity.transfers.filter { !$0.waiting }
-                    DayHeader.Custom(text: "Historia")
-                    if history.isEmpty {
-                        Text("Tu pojawią się pliki wysłane w obie strony.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 8)
-                    } else {
-                        ForEach(history.prefix(limit)) { TransferCard(item: $0) }
-                        if history.count > limit {
-                            Button("Pokaż więcej") { limit += 30 }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
+                    SectionTitle(text: "Szybciej").padding(.top, 8)
+                    RowCard {
+                        NavigationLink { ShareGuideView() } label: {
+                            LookRow(icon: "square.and.arrow.up", title: "Menu Udostępnij",
+                                    subtitle: "Na PC prosto ze Zdjęć, Safari i Plików") { RowArrow() }
                         }
+                        .buttonStyle(.plain)
                     }
-
-                    DayHeader.Custom(text: "Skróty")
-                    NavigationLink {
-                        ShareGuideView()
-                    } label: {
-                        GuideRow(icon: "square.and.arrow.up.fill",
-                                 title: "Wysyłaj z menu Udostępnij",
-                                 subtitle: "Zdjęcia i pliki na PC prosto ze Zdjęć, Safari i Plików")
-                    }
-                    .buttonStyle(.plain)
+                    CardNote(text: "Z PC na iPhone'a: kliknij plik prawym przyciskiem → **Wyślij do** → **iPhone (Tandem)**.")
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
                 .padding(.bottom, 24)
             }
+            .statusBarShade()
             .tabBarSpace()
             .background(Theme.window.ignoresSafeArea())
-            .navigationTitle("Pliki")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) { ConnectionPill() }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { await store.connect() }
             .onChange(of: photoItems) { items in
                 guard !items.isEmpty else { return }
@@ -82,38 +61,86 @@ struct FilesView: View {
         }
     }
 
-    private var sendCard: some View {
-        Card {
-            HStack(spacing: 12) {
-                IconTile(systemName: "arrow.up.circle")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Wyślij na PC").font(.headline)
-                    Text("Trafią do folderu Tandem na komputerze")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
+    private var sendButtons: some View {
+        HStack(spacing: 10) {
+            PhotosPicker(selection: $photoItems, matching: .any(of: [.images, .videos])) {
+                SendTile(icon: "photo", title: "Zdjęcia", primary: true)
             }
-            HStack(spacing: 10) {
-                PhotosPicker(selection: $photoItems, matching: .any(of: [.images, .videos])) {
-                    Label("Zdjęcia", systemImage: "photo.on.rectangle")
-                        .frame(maxWidth: .infinity)
-                }
-                Button {
-                    showFiles = true
-                } label: {
-                    Label("Pliki", systemImage: "doc")
-                        .frame(maxWidth: .infinity)
-                }
+            .buttonStyle(PressStyle())
+            Button { showFiles = true } label: {
+                SendTile(icon: "folder", title: "Pliki", primary: false)
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .disabled(store.transfer != nil)
-
-            Text("Z PC na iPhone'a: kliknij plik prawym przyciskiem → **Wyślij do** → **iPhone (Tandem)**. Zdjęcia do aplikacji Zdjęcia wyślesz z okna **Galeria** na PC.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(PressStyle())
         }
-        .padding(.top, 4)
+        .disabled(store.transfer != nil)
+    }
+
+    @ViewBuilder
+    private var waitingSection: some View {
+        let waiting = activity.transfers.filter(\.waiting)
+        let inboxOnly = store.inbox.filter { entry in !activity.transfers.contains { $0.outboxId == entry.id } }
+        if !waiting.isEmpty || !inboxOnly.isEmpty {
+            SectionTitle(text: "Czeka na odbiór").padding(.top, 8)
+            RowCard {
+                ForEach(inboxOnly) { entry in
+                    if entry.id != inboxOnly.first?.id { RowDivider() }
+                    InboxRow(entry: entry)
+                }
+                ForEach(waiting) { item in
+                    if !inboxOnly.isEmpty || item.id != waiting.first?.id { RowDivider() }
+                    TransferRow(item: item)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var historySection: some View {
+        let history = activity.transfers.filter { !$0.waiting }
+        SectionTitle(text: "Historia").padding(.top, 8)
+        if history.isEmpty {
+            RowCard {
+                Text("Tu pojawią się pliki wysłane w obie strony.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.inkMuted)
+                    .padding(16)
+            }
+        } else {
+            RowCard {
+                LazyVStack(spacing: 0) {
+                    ForEach(history.prefix(limit)) { item in
+                        if item.id != history.first?.id { RowDivider() }
+                        TransferRow(item: item)
+                    }
+                }
+            }
+            if history.count > limit {
+                Button("Pokaż więcej") { limit += 30 }
+                    .buttonStyle(WideStyle())
+            }
+        }
+    }
+}
+
+private struct SendTile: View {
+    let icon: String
+    let title: String
+    let primary: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Image(systemName: icon).font(.system(size: 24, weight: .medium))
+            Spacer(minLength: 0)
+            Text(title).font(.headline)
+            Text("Wyślij na komputer")
+                .font(.footnote)
+                .opacity(primary ? 0.8 : 0.7)
+        }
+        .foregroundStyle(primary ? Theme.onAccent : Theme.ink)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 124)
+        .background(primary ? Theme.accent : Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .contentShape(Rectangle())
     }
 }

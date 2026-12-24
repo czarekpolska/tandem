@@ -74,6 +74,8 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var encoder: VTCompressionSession?
     private var encoderSize = (width: Int32(0), height: Int32(0))
     private var forceKeyframe = true
+    /// Podgląd tylko na iPhonie – klatek nie kodujemy.
+    private var previewOnly = false
     private var bitrate = 10_000_000
     private var maxBitrate = 12_000_000
     private var fps: Int32 = 30
@@ -148,10 +150,20 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
         setCapture(false)
         videoQueue.async {
+            self.previewOnly = false
             if let encoder = self.encoder {
                 VTCompressionSessionInvalidate(encoder)
                 self.encoder = nil
             }
+        }
+    }
+
+    /// Podgląd tylko na iPhonie, gdy PC nie potrzebuje obrazu: aparat działa, ale klatki nigdzie nie idą.
+    func setLocalPreview(_ on: Bool) {
+        netQueue.async {
+            guard self.state == .waiting else { return } // w międzyczasie PC sam poprosił o obraz
+            self.videoQueue.async { self.previewOnly = on }
+            self.setCapture(on)
         }
     }
 
@@ -255,7 +267,10 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         case "start":
             state = .live
             setCapture(true)
-            videoQueue.async { self.forceKeyframe = true }
+            videoQueue.async {
+                self.previewOnly = false
+                self.forceKeyframe = true
+            }
         case "stop":
             state = .waiting
             setCapture(false)
@@ -644,7 +659,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // MARK: - Kodowanie (videoQueue)
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard !previewOnly, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let width = Int32(CVPixelBufferGetWidth(pixelBuffer))
         let height = Int32(CVPixelBufferGetHeight(pixelBuffer))
         if encoder == nil || encoderSize.width != width || encoderSize.height != height {

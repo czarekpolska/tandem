@@ -4,7 +4,7 @@ enum AppTab: Hashable {
     case activity, clipboard, files, camera, settings
 }
 
-/// Główny ekran po sparowaniu (wariant C „Aktywność”): cztery zakładki i ustawienia.
+/// Główny ekran po sparowaniu: cztery zakładki i ustawienia.
 /// Własny szklany pasek (`GlassTabBar`): nazwa tylko przy aktywnej zakładce, zębatka osobno po prawej.
 /// Liquid Glass na iOS 26, materiał na starszych.
 struct MainTabs: View {
@@ -41,7 +41,7 @@ struct MainTabs: View {
     /// Systemowy TabView (trzyma stan zakładek) z ukrytym paskiem + własny szklany pasek na dole.
     private var tabs: some View {
         TabView(selection: $tab) {
-            ActivityView(tab: $tab)
+            ActivityView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.activity)
             ClipboardView()
@@ -87,68 +87,8 @@ extension View {
     }
 }
 
-/// Kropka + nazwa komputera (w prawym górnym rogu zakładek).
-struct ConnectionPill: View {
-    @EnvironmentObject private var store: PairingStore
-    @ObservedObject private var cable = CableMonitor.shared
-    @State private var showComputer = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-            if store.isConnected && cable.overCable {
-                Image(systemName: "cable.connector").font(.caption2.weight(.semibold))
-            }
-            Text(store.pairing?.pcName ?? "Komputer")
-                .font(.footnote.weight(.semibold))
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Theme.control, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
-        .contentShape(Capsule())
-        .onTapGesture { showComputer = true }
-        .sheet(isPresented: $showComputer) { ComputerSheet().environmentObject(store) }
-        .accessibilityLabel(label)
-        .accessibilityHint("Stuknij, aby zobaczyć komputer")
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private var color: Color {
-        switch store.status {
-        case .connected: return Theme.success
-        case .connecting: return Theme.warning
-        case .failed: return Theme.danger
-        case .idle: return Theme.inkMuted.opacity(0.6)
-        }
-    }
-
-    private var label: String {
-        switch store.status {
-        case .connected: return cable.overCable ? "Połączono z komputerem kablem" : "Połączono z komputerem"
-        case .connecting: return "Łączenie"
-        case .failed: return "Brak połączenia – stuknij, aby spróbować ponownie"
-        case .idle: return "Nie połączono"
-        }
-    }
-}
-
-/// Nagłówek sekcji osi czasu: „DZIŚ”, „WCZORAJ”, „12 GRUDNIA”.
-struct DayHeader: View {
-    let date: Date
-
-    var body: some View {
-        Text(Self.title(for: date).uppercased())
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.inkMuted)
-            .tracking(0.6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 8)
-    }
-
+/// Nagłówki dni: „Dziś”, „Wczoraj”, „12 grudnia”.
+enum DayHeader {
     static func title(for date: Date) -> String {
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return "Dziś" }

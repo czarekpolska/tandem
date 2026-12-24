@@ -4,15 +4,14 @@ struct ContentView: View {
     @EnvironmentObject private var store: PairingStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var showScanner = false
+    @AppStorage(AppTheme.key) private var theme: AppTheme = .system
 
     var body: some View {
         Group {
             if let pairing = store.pairing {
                 MainTabs(pairing: pairing)
             } else {
-                NavigationStack {
-                    NotPairedView(showScanner: $showScanner)
-                }
+                NotPairedView(showScanner: $showScanner)
             }
         }
         .overlay(alignment: .top) {
@@ -64,114 +63,24 @@ struct ContentView: View {
             BluetoothBeacon.shared.refresh(store.pairing)
         }
         .task { await store.connect() }
-    }
-}
-
-// MARK: - Galeria i kontakty na PC
-
-/// Zgody, których potrzebuje okno Tandem na PC (Galeria, Kontakty).
-struct PhoneAccessCard: View {
-    @ObservedObject private var link = LinkClient.shared
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var photos = LinkPermissions.photosGranted
-    @State private var contacts = LinkPermissions.contactsGranted
-
-    var body: some View {
-        Card {
-            HStack(spacing: 12) {
-                IconTile(systemName: "photo.on.rectangle.angled")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Galeria i kontakty na PC").font(.headline)
-                    HStack(spacing: 6) {
-                        Circle().fill(link.connected ? Theme.success : Theme.inkMuted.opacity(0.6)).frame(width: 8, height: 8)
-                        Text(link.connected ? "Komputer może przeglądać" : "Czeka na połączenie")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            Divider()
-            row(icon: "photo", title: "Zdjęcia i filmy", granted: photos, asked: LinkPermissions.photosAsked) {
-                await LinkPermissions.requestPhotos()
-            }
-            row(icon: "person.crop.circle", title: "Kontakty", granted: contacts, asked: LinkPermissions.contactsAsked) {
-                await LinkPermissions.requestContacts()
-            }
-            Text("Otwórz Tandem na komputerze → **Galeria** albo **Kontakty**. Działa, gdy ta aplikacja jest otwarta.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { refresh() }
-        }
-    }
-
-    private func refresh() {
-        photos = LinkPermissions.photosGranted
-        contacts = LinkPermissions.contactsGranted
-    }
-
-    @ViewBuilder
-    private func row(icon: String, title: String, granted: Bool, asked: Bool, request: @escaping () async -> Void) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.body)
-                .foregroundStyle(Theme.inkMuted)
-                .frame(width: 24)
-            Text(title).font(.subheadline.weight(.medium))
-            Spacer()
-            if granted {
-                Label("Dostęp", systemImage: "checkmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.success)
-            } else {
-                Button(asked ? "Ustawienia" : "Zezwól") {
-                    if asked {
-                        LinkPermissions.openSettings()
-                    } else {
-                        Task {
-                            await request()
-                            refresh()
-                        }
-                    }
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-            }
-        }
+        .onAppear { AppTheme.applySaved() }
+        .onChange(of: theme) { $0.apply() }
     }
 }
 
 // MARK: - Wspólne elementy
 
-/// Karta: powierzchnia z cienką ramką (jak karty w aplikacji na PC).
-struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            content
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
-    }
-}
-
-/// Ikona na miękkim tle akcentu – jednobarwna, jak na PC (gradient tylko w logo).
+/// Ikona na szarym tle, jak w oknie na PC (kolorowe jest tylko logo).
 struct IconTile: View {
     let systemName: String
     var size: CGFloat = 40
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: size * 0.42, weight: .semibold))
+            .font(.system(size: size * 0.45, weight: .medium))
             .foregroundStyle(Theme.accentText)
             .frame(width: size, height: size)
-            .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+            .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
     }
 }
 
@@ -193,89 +102,37 @@ struct TandemMark: View {
     }
 }
 
-struct StatusLine: View {
-    let status: PairingStore.Status
-    @ObservedObject private var cable = CableMonitor.shared
-
-    var body: some View {
-        switch status {
-        case .idle:
-            dot(.gray, "Nie połączono")
-        case .connecting:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text("Łączenie…").font(.subheadline).foregroundStyle(.secondary)
-            }
-        case .connected:
-            dot(Theme.success, cable.overCable ? "Połączono kablem" : "Połączono")
-        case .failed(let message):
-            Text(message)
-                .font(.footnote)
-                .foregroundStyle(Theme.danger)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func dot(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
-}
-
 struct TransferProgressView: View {
     let transfer: PairingStore.Transfer
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(transfer.title).font(.footnote.weight(.semibold))
-                Spacer()
+        RowCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    IconTile(systemName: "arrow.up", size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(transfer.title).font(.callout).lineLimit(1)
+                        if !transfer.subtitle.isEmpty {
+                            Text(transfer.subtitle)
+                                .font(.footnote)
+                                .foregroundStyle(Theme.inkMuted)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if let progress = transfer.progress {
+                        Text("\(Int(progress * 100))%")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                    } else {
+                        ProgressView()
+                    }
+                }
                 if let progress = transfer.progress {
-                    Text("\(Int(progress * 100))%")
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    ProgressView(value: min(max(progress, 0), 1)).tint(Theme.success)
                 }
             }
-            if let progress = transfer.progress {
-                ProgressView(value: progress)
-            } else {
-                ProgressView().frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if !transfer.subtitle.isEmpty {
-                Text(transfer.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            .padding(14)
         }
-        .padding(12)
-        .background(Theme.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-}
-
-struct GuideRow: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        Card {
-            HStack(spacing: 12) {
-                IconTile(systemName: icon)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    Text(subtitle)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .contentShape(Rectangle())
     }
 }
 
@@ -322,6 +179,8 @@ struct BackTapGuideView: View {
             }
         }
         .tabBarSpace()
+        .scrollContentBackground(.hidden)
+        .background(Theme.window.ignoresSafeArea())
         .navigationTitle("Stuknięcie w tył")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -365,6 +224,8 @@ struct ShareGuideView: View {
             }
         }
         .tabBarSpace()
+        .scrollContentBackground(.hidden)
+        .background(Theme.window.ignoresSafeArea())
         .navigationTitle("Menu Udostępnij")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -379,7 +240,7 @@ struct Step: View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(number)")
                 .font(.footnote.bold())
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAccent)
                 .frame(width: 24, height: 24)
                 .background(Theme.accent, in: Circle())
             Text(text)
@@ -397,42 +258,91 @@ private struct NotPairedView: View {
     @Binding var showScanner: Bool
 
     var body: some View {
-        VStack(spacing: 22) {
-            Spacer()
-            TandemMark(size: 96)
-                .shadow(color: Theme.accent.opacity(0.3), radius: 20, y: 10)
-            VStack(spacing: 8) {
-                Text(store.needsRepair ? "Sparuj ponownie" : "Witaj w Tandem")
-                    .font(.largeTitle.bold())
-                Text(store.needsRepair
-                     ? "Tandem szyfruje teraz połączenie z komputerem. Zaktualizuj Tandem na PC (Ustawienia → O programie → Aktualizuj) i zeskanuj nowy kod QR."
-                     : "Uruchom Tandem na komputerze i zeskanuj kod QR, który pokaże się na ekranie.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-            }
-            Button {
-                showScanner = true
-            } label: {
-                Label("Skanuj kod QR", systemImage: "qrcode.viewfinder")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .padding(.horizontal, 32)
+        ScrollView {
+            VStack(spacing: 0) {
+                MonitorView {
+                    Image(systemName: "qrcode")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(Color(hex: 0x111111))
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.white)
+                }
+                .accessibilityHidden(true)
 
-            if case .failed(let message) = store.status {
-                Text(message).font(.footnote).foregroundStyle(Theme.danger)
+                VStack(spacing: 8) {
+                    Text(store.needsRepair ? "Sparuj ponownie" : "Połącz iPhone'a z\u{00A0}komputerem")
+                        .font(.title.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(store.needsRepair
+                         ? "Tandem szyfruje teraz połączenie z komputerem. Zaktualizuj Tandem na PC (Ustawienia → O programie → Aktualizuj) i zeskanuj nowy kod QR."
+                         : "Zeskanuj kod raz. Potem łączą się same.")
+                        .font(.callout)
+                        .foregroundStyle(Theme.inkMuted)
+                }
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 28)
+                .padding(.top, 6)
+
+                RowCard {
+                    PairStep(number: 1, text: "Otwórz Tandem na komputerze")
+                    RowDivider()
+                    PairStep(number: 2, text: "Pokaże się kod QR")
+                    RowDivider()
+                    PairStep(number: 3, text: "Zeskanuj go tym iPhonem")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 26)
+
+                if case .failed(let message) = store.status {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.danger)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 14)
+                }
             }
-            Spacer()
-            Spacer()
+            .padding(.top, 32)
+            .padding(.bottom, 24)
         }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 12) {
+                Button { showScanner = true } label: { Label("Skanuj kod QR", systemImage: "qrcode.viewfinder") }
+                    .buttonStyle(PillStyle(height: 54, wide: true))
+                Text("To samo Wi-Fi albo kabel i Hotspot osobisty")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkMuted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Theme.window)
+        }
         .background(Theme.window.ignoresSafeArea())
+    }
+}
+
+/// Krok z numerem w szarym kółku (parowanie, klonowanie ekranu).
+struct PairStep: View {
+    let number: Int
+    let text: LocalizedStringKey
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("\(number)")
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 34, height: 34)
+                .background(Theme.accentSoft, in: Circle())
+            Text(text).font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(minHeight: 56)
     }
 }
 
@@ -453,9 +363,7 @@ private struct BannerView: View {
             Spacer(minLength: 0)
             if banner.offersPCClipboard {
                 Button("Kopiuj", action: copyFromPC)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(SmallPillStyle(primary: true))
             }
         }
         .padding(.horizontal, 16)
