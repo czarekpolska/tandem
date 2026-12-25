@@ -18,6 +18,8 @@ public record HelloResponse(string PcName, string Version);
 /// </summary>
 public record ClipboardPush(string Text, bool? Force, bool? HistoryOnly = null);
 public record LocalSendRequest(List<string> Paths);
+public record FilesRequest(List<string>? Names, int Count, long Size);
+public record PcSettingsChange(bool? AskBeforeReceive);
 
 /// <summary>Serwer HTTPS w sieci lokalnej. iPhone jest klientem, PC jest "bazą".</summary>
 public sealed class Server(Config config, ClipboardService clipboard, Outbox outbox, Dispatcher ui,
@@ -29,6 +31,8 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
     public const string QuietHeader = "X-Tandem-Quiet";
     /// <summary>"cache" = plik do pamięci podręcznej (przeciąganie z galerii) – bez historii i bez dymka.</summary>
     public const string StoreHeader = "X-Tandem-Store";
+    /// <summary>Przepustka z /api/files/request (gdy PC pyta o zgodę na pliki).</summary>
+    public const string TicketHeader = "X-Tandem-Ticket";
     /// <summary>"1" = nie zmieniaj pliku (np. HEIC z Live Photo – PC sam złoży Motion Photo).</summary>
     public const string RawHeader = "X-Tandem-Raw";
 
@@ -42,6 +46,15 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
 
     /// <summary>Telefon się przywitał (nazwa urządzenia). Wywoływane z wątku serwera.</summary>
     public event Action<string>? DeviceHello;
+
+    /// <summary>Ekran PC na iPhonie (WebSocket /api/pc/screen).</summary>
+    public Func<System.Net.WebSockets.WebSocket, CancellationToken, Task>? ScreenHandler { get; set; }
+
+    /// <summary>Zgoda na pliki z iPhone'a.</summary>
+    public ReceiveGate Gate { get; } = new();
+
+    /// <summary>iPhone zmienił ustawienie komputera. Wątek serwera.</summary>
+    public event Action? SettingsChanged;
 
     /// <summary>Na iPhonie wybrano „Rozłącz komputer”. Wątek serwera.</summary>
     public event Action? DeviceUnpaired;
@@ -131,6 +144,23 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             await LinkHandler(socket, ctx.RequestAborted);
         });
 
+        // --- Ekran PC: obraz monitora na iPhonie, dotyk i klawiatura z powrotem (od 0.12.0) ---
+        app.Map("/api/pc/screen", async (HttpContext ctx) =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest || ScreenHandler is null)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+            if (!config.PcScreen)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+            await ScreenHandler(socket, ctx.RequestAborted);
+        });
+
         app.MapPost("/api/hello", (HelloRequest req) =>
         {
             DeviceHello?.Invoke(string.IsNullOrWhiteSpace(req.DeviceName) ? "iPhone" : req.DeviceName);
@@ -159,6 +189,20 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             tandemUptimeSeconds = (long)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds,
             screen = ScreenInfo(),
             updateAvailable = Updater.Available?.Version.ToString(),
+            pcScreen = config.PcScreen,
+            askBeforeReceive = config.AskBeforeReceive,
+        });
+
+        // Ustawienie wspólne dla obu urządzeń (na iPhonie: Ustawienia → Pliki).
+        app.MapPost("/api/pc/settings", (PcSettingsChange change) =>
+        {
+            if (change.AskBeforeReceive is { } ask && ask != config.AskBeforeReceive)
+            {
+                config.AskBeforeReceive = ask;
+                config.Save();
+                SettingsChanged?.Invoke();
+            }
+            return Results.Ok();
         });
 
         app.MapPost("/api/pc/lock", () =>
@@ -266,6 +310,15 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         });
 
         // --- Pliki telefon -> PC ---
+        // Najpierw pytanie o całą paczkę: jedno okienko na PC, a nie osobne przy każdym zdjęciu.
+        app.MapPost("/api/files/request", async (FilesRequest req, HttpContext ctx) =>
+        {
+            int count = Math.Clamp(req.Count, 1, 10_000);
+            if (!config.AskBeforeReceive) return Results.Ok(new { answer = "yes", ticket = (string?)null });
+            var answer = await Gate.AskAsync(new ReceiveRequest(req.Names ?? [], count, Math.Max(0, req.Size)), ctx.RequestAborted);
+            return Results.Ok(new { answer = answer switch { true => "yes", false => "no", _ => "timeout" }, ticket = answer == true ? Gate.Issue(count) : null });
+        });
+
         // Treść żądania = surowe bajty pliku, nazwa w nagłówku X-Tandem-Filename (zakodowana jak w URL).
         app.MapPost("/api/files", async (HttpContext ctx) =>
         {
@@ -273,6 +326,13 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             var name = FileNames.Sanitize(Uri.UnescapeDataString(rawName));
             bool toCache = ctx.Request.Headers[StoreHeader] == "cache";
             bool raw = ctx.Request.Headers[RawHeader] == "1";
+            bool ordered = toCache || ctx.Request.Headers[QuietHeader] == "1"; // zamówione w oknie na PC
+            if (config.AskBeforeReceive && !ordered && !Gate.Use(ctx.Request.Headers[TicketHeader]))
+            {
+                // Starsza aplikacja na iPhonie nie pyta sama – pytamy przy pliku, zanim cokolwiek odbierzemy.
+                if (await Gate.AskAsync(new ReceiveRequest([name], 1, ctx.Request.ContentLength ?? 0), ctx.RequestAborted) != true)
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
             var folder = toCache ? GalleryCacheFolder : config.EffectiveReceiveFolder;
             Directory.CreateDirectory(folder);
 

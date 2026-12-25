@@ -293,12 +293,13 @@ struct ConnectionPage: View {
                     .disabled(store.status == .connecting)
                 Button("Rozłącz komputer") { showUnpair = true }
                     .buttonStyle(WideStyle(color: Theme.danger))
+                    // Na samym przycisku, bo iOS pokazuje pytanie przy widoku, do którego jest podpięte.
+                    .confirmationDialog("Rozłączyć \(pairing.pcName)?", isPresented: $showUnpair, titleVisibility: .visible) {
+                        Button("Rozłącz", role: .destructive) { store.unpair() }
+                    } message: {
+                        Text("Aby połączyć ponownie, zeskanujesz kod QR z komputera.")
+                    }
             }
-        }
-        .confirmationDialog("Rozłączyć \(pairing.pcName)?", isPresented: $showUnpair, titleVisibility: .visible) {
-            Button("Rozłącz", role: .destructive) { store.unpair() }
-        } message: {
-            Text("Aby połączyć ponownie, zeskanujesz kod QR z komputera.")
         }
     }
 
@@ -371,6 +372,86 @@ struct ClipboardPage: View {
                 SystemSettingsRow(icon: "hand.raised", title: "Wklejanie bez pytania", subtitle: "Włączysz w Ustawieniach iOS")
             }
         }
+    }
+}
+
+// MARK: - Pliki
+
+struct FilesPage: View {
+    @EnvironmentObject private var store: PairingStore
+    @ObservedObject private var computer = ComputerStore.shared
+
+    var body: some View {
+        SettingsPage(title: "Pliki") {
+            SettingsGroup(title: "Wysyłanie na komputer", note: note) {
+                ToggleRow(icon: "hand.raised", title: "Pytaj o zgodę na komputerze",
+                          subtitle: "Zdjęcia i pliki wyślą się dopiero, gdy klikniesz tam „Przyjmij”",
+                          isOn: Binding(get: { computer.askBeforeReceive ?? false },
+                                        set: { on in Task { await computer.setAskBeforeReceive(on, store) } }))
+                    .disabled(computer.askBeforeReceive == nil)
+            }
+        }
+        .task { await computer.refresh(store.pairing) }
+    }
+
+    private var note: LocalizedStringKey {
+        if computer.askBeforeReceive != nil { return "To samo ustawienie jest w Tandem na komputerze: Ustawienia → Pliki i zdjęcia." }
+        if computer.info != nil || computer.unsupported { return "Zaktualizuj Tandem na komputerze, żeby to włączyć." }
+        return computer.loading ? "Pytam komputer…" : "Połącz się z komputerem, żeby to zmienić."
+    }
+}
+
+// MARK: - Ekran PC
+
+struct PCScreenPage: View {
+    @AppStorage(PCScreenSettings.direct) private var direct = false
+    @AppStorage(PCScreenSettings.height) private var height = 0
+    @AppStorage(PCScreenSettings.rotates) private var rotates = true
+
+    var body: some View {
+        SettingsPage(title: "Ekran PC") {
+            SettingsGroup(title: "Sterowanie na start",
+                          note: "Gładzik: palec przesuwa kursor. Dotyk: stukasz wprost w obraz, jak na tablecie.") {
+                SegmentRow(options: [(false, "Gładzik"), (true, "Dotyk")], selection: $direct)
+            }
+            SettingsGroup(title: "Jakość", note: "Auto dobiera jakość do połączenia.") {
+                SegmentRow(options: [(0, "Auto"), (720, "720p"), (1080, "1080p")], selection: $height)
+            }
+            SettingsGroup(note: "Ekranu blokady i pytań administratora nie da się pokazać ani obsłużyć. Gdy działa program przeciw oszustwom, na przykład FACEIT, sterowanie samo się wyłącza.") {
+                ToggleRow(icon: "rotate.right", title: "Obracaj sam", subtitle: "Pełny ekran, gdy obrócisz telefon", isOn: $rotates)
+            }
+        }
+    }
+}
+
+/// Przełącznik segmentowy na karcie.
+private struct SegmentRow<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let selected = option.value == selection
+                Button {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = option.value }
+                } label: {
+                    Text(option.title)
+                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(selected ? Theme.segment : Color.clear, in: Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+        }
+        .padding(4)
+        .background(Theme.control, in: Capsule())
+        .padding(14)
     }
 }
 

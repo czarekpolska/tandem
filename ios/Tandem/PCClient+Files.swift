@@ -37,6 +37,8 @@ extension PCClient {
     static let storeHeader = "X-Tandem-Store"
     /// "1" = PC nie zmienia pliku (części Live Photo – PC sam je łączy).
     static let rawHeader = "X-Tandem-Raw"
+    /// Przepustka z `askToReceive`, gdy komputer pyta o zgodę na pliki.
+    static let ticketHeader = "X-Tandem-Ticket"
 
     /// Długie połączenia na pliki (duże filmy) - osobna sesja z luźnymi limitami czasu.
     private static let transferSession: URLSession = {
@@ -53,11 +55,35 @@ extension PCClient {
         return r.ip
     }
 
+    /// Pyta komputer, czy przyjmie całą paczkę. Zwraca przepustkę (nil = komputer nie pyta albo to starszy Tandem).
+    static func askToReceive(names: [String], size: Int64, ip: String, pairing: Pairing) async throws -> String? {
+        struct Question: Encodable { let names: [String]; let count: Int; let size: Int64 }
+        struct Answer: Decodable { let answer: String; let ticket: String? }
+        guard let url = pairing.url(ip: ip, path: "/api/files/request") else { throw PCClientError.needsRepair }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 70 // komputer czeka na kliknięcie 50 s
+        request.setValue(pairing.token, forHTTPHeaderField: tokenHeader)
+        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(Question(names: Array(names.prefix(5)), count: names.count, size: size))
+        let (data, response) = try await transferSession.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw PCClientError.unauthorized }
+        if status == 404 { return nil }
+        guard status == 200 else { throw PCClientError.badResponse(status) }
+        let answer = try JSONDecoder().decode(Answer.self, from: data)
+        switch answer.answer {
+        case "yes": return answer.ticket
+        case "no": throw TransferError.rejected
+        default: throw TransferError.noAnswer
+        }
+    }
+
     /// Wysyła plik prosto z dysku (strumieniowo - nie ładuje całości do pamięci).
     /// Zwraca nazwę, pod jaką PC zapisał plik (może się różnić, np. "zdjęcie (2).jpg").
     @discardableResult
     static func upload(fileURL: URL, name: String, ip: String, pairing: Pairing, quiet: Bool = false,
-                       store: String? = nil, raw: Bool = false,
+                       store: String? = nil, raw: Bool = false, ticket: String? = nil,
                        progress: ((Double) -> Void)? = nil) async throws -> String? {
         guard let url = pairing.url(ip: ip, path: "/api/files") else { throw PCClientError.needsRepair }
         var request = URLRequest(url: url)
@@ -70,11 +96,13 @@ extension PCClient {
         if quiet { request.setValue("1", forHTTPHeaderField: quietHeader) }
         if let store { request.setValue(store, forHTTPHeaderField: storeHeader) }
         if raw { request.setValue("1", forHTTPHeaderField: rawHeader) }
+        if let ticket { request.setValue(ticket, forHTTPHeaderField: ticketHeader) }
 
         let delegate = UploadProgressDelegate(onProgress: progress)
         let (data, response) = try await transferSession.upload(for: request, fromFile: fileURL, delegate: delegate)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw PCClientError.unauthorized }
+        if status == 403 { throw TransferError.rejected }
         guard status == 200 else { throw PCClientError.badResponse(status) }
         struct Saved: Decodable { let savedAs: String }
         return (try? JSONDecoder().decode(Saved.self, from: data))?.savedAs
@@ -124,11 +152,15 @@ extension PCClient {
 enum TransferError: LocalizedError {
     case missingOnPC
     case noFiles
+    case rejected
+    case noAnswer
 
     var errorDescription: String? {
         switch self {
         case .missingOnPC: return "Tego pliku nie ma już na komputerze (usunięty albo przeniesiony)."
         case .noFiles: return "Nie wybrano żadnych plików."
+        case .rejected: return "Komputer odrzucił pliki."
+        case .noAnswer: return "Nikt nie kliknął „Przyjmij” na komputerze. Wyślij jeszcze raz."
         }
     }
 }

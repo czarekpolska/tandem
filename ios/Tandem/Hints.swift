@@ -13,9 +13,11 @@ final class HintCenter: ObservableObject {
     static let shared = HintCenter()
 
     struct Shown: Equatable {
+        /// Który przycisk – dymek jedzie za nim, gdy strona się przewija.
+        let owner: UUID
         let hint: ButtonHint
         /// Przycisk, w układzie całego ekranu.
-        let anchor: CGRect
+        var anchor: CGRect
         /// Kamera obraca napisy razem z telefonem (0, 90 albo -90).
         let angle: Double
     }
@@ -23,12 +25,29 @@ final class HintCenter: ObservableObject {
     @Published private(set) var shown: Shown?
     private var hiding: Task<Void, Never>?
 
-    func show(_ hint: ButtonHint, at anchor: CGRect, angle: Double = 0) {
+    func show(_ hint: ButtonHint, owner: UUID, at anchor: CGRect, angle: Double = 0) {
         hiding?.cancel()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         withAnimation(.spring(response: 0.32, dampingFraction: 0.75)) {
-            shown = Shown(hint: hint, anchor: anchor, angle: angle)
+            shown = Shown(owner: owner, hint: hint, anchor: anchor, angle: angle)
         }
+    }
+
+    /// Przycisk się przesunął (przewijanie). Schowany pod górną krawędzią zabiera dymek ze sobą.
+    func move(_ owner: UUID, to anchor: CGRect) {
+        guard var current = shown, current.owner == owner, current.anchor != anchor else { return }
+        if anchor.maxY < 50 {
+            hide(owner)
+            return
+        }
+        current.anchor = anchor
+        shown = current
+    }
+
+    func hide(_ owner: UUID) {
+        guard shown?.owner == owner else { return }
+        hiding?.cancel()
+        withAnimation(.easeOut(duration: 0.15)) { shown = nil }
     }
 
     /// Palec puszczony: podpis zostaje jeszcze chwilę, żeby zdążyć go przeczytać.
@@ -146,6 +165,7 @@ private struct HoldStyle: ButtonStyle {
         /// Klasa, a nie wartość: położenie zmienia się przy każdym ruchu strony i nie ma przez to przerysowywać przycisku.
         @State private var place = Place()
         @State private var holding: Task<Void, Never>?
+        @State private var owner = UUID()
 
         var body: some View {
             label
@@ -153,7 +173,11 @@ private struct HoldStyle: ButtonStyle {
                 .scaleEffect(pressed ? (held ? 1.06 : 0.94) : 1)
                 .animation(.spring(response: 0.25, dampingFraction: 0.7), value: pressed)
                 .animation(.spring(response: 0.3, dampingFraction: 0.6), value: held)
-                .onScreenFrame { place.frame = $0 }
+                .onScreenFrame {
+                    place.frame = $0
+                    HintCenter.shared.move(owner, to: $0)
+                }
+                .onDisappear { HintCenter.shared.hide(owner) }
                 .onChange(of: pressed) { down in
                     holding?.cancel()
                     if down {
@@ -162,7 +186,7 @@ private struct HoldStyle: ButtonStyle {
                             try? await Task.sleep(nanoseconds: 350_000_000)
                             guard !Task.isCancelled else { return }
                             held = true
-                            HintCenter.shared.show(hint, at: place.frame, angle: angle)
+                            HintCenter.shared.show(hint, owner: owner, at: place.frame, angle: angle)
                         }
                     } else if held {
                         HintCenter.shared.release()

@@ -87,13 +87,15 @@ final class ThemeController {
         planNextChange()
     }
 
-    /// Wybór w Ustawieniach: nowy motyw rozlewa się kołem od dotkniętego miejsca.
-    func apply(from point: CGPoint) {
-        change(from: point)
+    /// Wybór w Ustawieniach: nowy motyw rozlewa się falą od dotkniętego miejsca.
+    /// Bez miejsca (pora dnia przy otwartej aplikacji) fala schodzi z góry ekranu.
+    func apply(from point: CGPoint?) {
+        let top = CGPoint(x: UIScreen.main.bounds.midX, y: UIScreen.main.bounds.height * 0.06)
+        change(from: point ?? top)
         planNextChange()
     }
 
-    /// Powrót do aplikacji, zmiana godzin albo pora dnia: zwykłe przenikanie, tylko gdy motyw naprawdę się zmienia.
+    /// Powrót do aplikacji albo zmiana godzin: zwykłe przenikanie, tylko gdy motyw naprawdę się zmienia.
     func refresh() {
         change(from: nil)
         planNextChange()
@@ -108,7 +110,7 @@ final class ThemeController {
             // Sekunda zapasu, żeby godzina na pewno już minęła.
             try? await Task.sleep(nanoseconds: UInt64(max(next.timeIntervalSinceNow, 0) + 1) * 1_000_000_000)
             guard !Task.isCancelled else { return }
-            self?.refresh()
+            self?.apply(from: nil)
         }
     }
 
@@ -145,41 +147,10 @@ final class ThemeController {
             }
             return
         }
-        reveal(under: old, from: point)
-    }
-
-    /// W zdjęciu rośnie okrągła dziura, przez którą widać nowy motyw.
-    private func reveal(under old: UIView, from point: CGPoint) {
-        let bounds = old.bounds
-        let corners = [CGPoint(x: bounds.minX, y: bounds.minY), CGPoint(x: bounds.maxX, y: bounds.minY),
-                       CGPoint(x: bounds.minX, y: bounds.maxY), CGPoint(x: bounds.maxX, y: bounds.maxY)]
-        let radius = corners.map { hypot($0.x - point.x, $0.y - point.y) }.max() ?? bounds.height
-
-        func hole(_ radius: CGFloat) -> CGPath {
-            let path = UIBezierPath(rect: bounds)
-            path.append(UIBezierPath(ovalIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)))
-            return path.cgPath
-        }
-
-        let mask = CAShapeLayer()
-        mask.frame = bounds
-        mask.fillRule = .evenOdd
-        mask.path = hole(1)
-        old.layer.mask = mask
-
         // Chwila, żeby SwiftUI zdążyło przerysować aplikację w nowych kolorach.
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 50_000_000)
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { old.removeFromSuperview() }
-            let animation = CABasicAnimation(keyPath: "path")
-            animation.fromValue = mask.path
-            animation.toValue = hole(radius)
-            animation.duration = 0.55
-            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            mask.path = hole(radius)
-            mask.add(animation, forKey: "reveal")
-            CATransaction.commit()
+            ThemeTransition(old: old, window: window, from: point, toDark: then == .dark).run()
         }
     }
 }

@@ -44,6 +44,11 @@ internal static class LookShots
                 await UnpairAsync(app, folder);
                 continue;
             }
+            else if (step is "ask" or "pcscreen")
+            {
+                await (step == "ask" ? AskReceiveAsync(app, folder) : PcScreen.PcScreenTest.RunAsync(app, folder));
+                continue;
+            }
             else if (step == "tray") await TrayFocusAsync(app, folder);
             else if (step == "apps")
             {
@@ -167,6 +172,84 @@ internal static class LookShots
         bmp.Render(v);
         bmp.Freeze();
         return bmp;
+    }
+
+    /// <summary>Zgoda na pliki: jedno pytanie na paczkę, przepustka na dokładnie tyle plików, odmowa bez zapisu.</summary>
+    private static async Task AskReceiveAsync(App app, string folder)
+    {
+        var log = new List<string>();
+        var config = app.Config;
+        config.Port = 48998;
+        config.ReceiveFolder = Path.Combine(folder, "odebrane");
+        config.AskBeforeReceive = true;
+        var server = new Server(config, null!, app.Outbox, app.Dispatcher, app.ClipboardHistory, app.TransferHistory);
+        app.WireForTest(server);
+        await server.StartAsync();
+        using var handler = new System.Net.Http.HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        using var http = new System.Net.Http.HttpClient(handler);
+        http.DefaultRequestHeaders.Add(Server.TokenHeader, config.Token);
+        string address = $"https://127.0.0.1:{config.Port}";
+        async Task<string> Upload(string name, string? ticket, bool quiet = false)
+        {
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, address + "/api/files") { Content = new System.Net.Http.ByteArrayContent(new byte[2000]) };
+            request.Headers.Add(Server.FilenameHeader, name);
+            if (ticket is not null) request.Headers.Add(Server.TicketHeader, ticket);
+            if (quiet) request.Headers.Add(Server.QuietHeader, "1");
+            try { return ((int)(await http.SendAsync(request)).StatusCode).ToString(); }
+            catch (System.Net.Http.HttpRequestException) { return "zerwane"; }
+        }
+        async Task<ReceivePrompt?> Prompt()
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                if (app.Windows.OfType<ReceivePrompt>().FirstOrDefault() is { IsLoaded: true } shown) return shown;
+                await Task.Delay(50);
+            }
+            return null;
+        }
+        static void Press(ReceivePrompt window, string text)
+        {
+            var button = Descendants(window).OfType<System.Windows.Controls.Button>().First(b => (string)b.Content == text);
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        }
+        async Task<System.Text.Json.JsonElement> Ask(string press)
+        {
+            var asking = System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(http, address + "/api/files/request",
+                new { names = new[] { "IMG_2041.HEIC", "IMG_2042.HEIC", "wakacje nad morzem.mov", "IMG_2044.HEIC" }, count = 2, size = 48_300_000 });
+            var prompt = await Prompt();
+            if (prompt is null) { log.Add("BŁĄD: nie ma okienka"); return default; }
+            await Task.Delay(150);
+            if (press == "Przyjmij") Save(prompt, Path.Combine(folder, "ask.png"));
+            Press(prompt, press);
+            return System.Text.Json.JsonDocument.Parse(await (await asking).Content.ReadAsStringAsync()).RootElement.Clone();
+        }
+
+        var yes = await Ask("Przyjmij");
+        log.Add($"zgoda: {yes}".Replace(yes.GetProperty("ticket").GetString() ?? "-", "<przepustka>"));
+        var ticket = yes.GetProperty("ticket").GetString();
+        log.Add($"plik 1: {await Upload("a.txt", ticket)}, plik 2: {await Upload("b.txt", ticket)}");
+        var third = Upload("c.txt", ticket);
+        var extra = await Prompt();
+        log.Add($"trzeci plik na przepustce dla dwóch: {(extra is null ? "BŁĄD: przeszedł bez pytania" : "pyta od nowa")}");
+        if (extra is not null) Press(extra, "Odrzuć");
+        log.Add($"po odrzuceniu: {await third}");
+        log.Add($"odmowa paczki: {await Ask("Odrzuć")}");
+        log.Add($"zamówiony z PC: {await Upload("d.txt", null, quiet: true)}");
+        await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(http, address + "/api/pc/settings", new { askBeforeReceive = false });
+        log.Add($"iPhone wyłączył pytanie: {!config.AskBeforeReceive}; plik bez pytania: {await Upload("e.txt", null)}");
+        log.Add("zapisane: " + string.Join(", ", Directory.GetFiles(config.ReceiveFolder).Select(Path.GetFileName)));
+        File.WriteAllLines(Path.Combine(folder, "ask.txt"), log);
+        await server.StopAsync();
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var deeper in Descendants(child)) yield return deeper;
+        }
     }
 
     private static void Save(Window window, string path)

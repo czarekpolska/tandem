@@ -63,12 +63,18 @@ struct SendFilesToPCIntent: AppIntent {
         pairing.lastGoodIP = ip
         pairing.save()
 
+        let names = files.map { $0.filename.isEmpty ? "plik" : $0.filename }
+        let size = files.reduce(Int64(0)) { sum, file in
+            sum + Int64(file.fileURL.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0)
+        }
+        let ticket = try await PCClient.askToReceive(names: names, size: size, ip: ip, pairing: pairing)
+
         for file in files {
             let name = file.filename.isEmpty ? "plik" : file.filename
             if let url = file.fileURL {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                try await PCClient.upload(fileURL: url, name: name, ip: ip, pairing: pairing)
+                try await PCClient.upload(fileURL: url, name: name, ip: ip, pairing: pairing, ticket: ticket)
             } else {
                 // Skróty podały same dane - zapisujemy je na chwilę do pliku i wysyłamy.
                 let folder = FileManager.default.temporaryDirectory
@@ -77,7 +83,7 @@ struct SendFilesToPCIntent: AppIntent {
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let temp = folder.appendingPathComponent(name)
                 try file.data.write(to: temp)
-                try await PCClient.upload(fileURL: temp, name: name, ip: ip, pairing: pairing)
+                try await PCClient.upload(fileURL: temp, name: name, ip: ip, pairing: pairing, ticket: ticket)
             }
         }
 

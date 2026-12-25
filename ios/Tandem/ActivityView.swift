@@ -7,9 +7,15 @@ struct ActivityView: View {
     @ObservedObject private var activity = ActivityStore.shared
     /// Ostatnia próba połączenia się nie udała. Samo „łączę” (przy każdym otwarciu) nie zmienia wyglądu strony.
     @State private var offline = false
-    @State private var limit = 12
+    private static let limit = 12
 
     var body: some View {
+        NavigationStack {
+            page.toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ComputerHero(offline: offline)
@@ -61,21 +67,17 @@ struct ActivityView: View {
         if items.isEmpty {
             EmptyActivity()
         } else {
-            ForEach(TimelineItem.days(Array(items.prefix(limit)))) { day in
+            ForEach(TimelineItem.days(Array(items.prefix(Self.limit)))) { day in
                 SectionTitle(text: DayHeader.title(for: day.date)).padding(.top, 8)
                 RowCard {
                     ForEach(day.items) { item in
                         if item.id != day.items.first?.id { RowDivider() }
-                        switch item {
-                        case .clip(let entry): ClipFeedRow(entry: entry)
-                        case .transfer(let transfer): TransferRow(item: transfer)
-                        case .photos(let photos): PhotosRow(items: photos)
-                        }
+                        TimelineRow(item: item)
                     }
                 }
             }
-            if items.count > limit {
-                Button("Pokaż więcej") { limit += 20 }
+            if items.count > Self.limit {
+                NavigationLink("Pokaż więcej") { AllActivityPage() }
                     .buttonStyle(WideStyle())
             }
         }
@@ -85,6 +87,69 @@ struct ActivityView: View {
     private var waitingOnlyInInbox: [OutboxEntry] {
         let known = Set(activity.transfers.compactMap(\.outboxId))
         return store.inbox.filter { !known.contains($0.id) }
+    }
+}
+
+private struct TimelineRow: View {
+    let item: TimelineItem
+
+    var body: some View {
+        switch item {
+        case .clip(let entry): ClipFeedRow(entry: entry)
+        case .transfer(let transfer): TransferRow(item: transfer)
+        case .photos(let photos): PhotosRow(items: photos)
+        }
+    }
+}
+
+/// „Pokaż więcej”: cała historia na osobnej stronie. Wiersze powstają dopiero, gdy do nich dojedziesz,
+/// więc nawet długa lista otwiera się od razu.
+private struct AllActivityPage: View {
+    @ObservedObject private var activity = ActivityStore.shared
+
+    var body: some View {
+        let days = TimelineItem.days(TimelineItem.build(clips: activity.clips, transfers: activity.transfers, limit: .max))
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(days) { day in
+                    SectionTitle(text: DayHeader.title(for: day.date))
+                        .padding(.top, day.id == days.first?.id ? 4 : 26)
+                        .padding(.bottom, 10)
+                    ForEach(day.items) { item in
+                        let first = item.id == day.items.first?.id, last = item.id == day.items.last?.id
+                        VStack(spacing: 0) {
+                            if !first { RowDivider() }
+                            TimelineRow(item: item)
+                        }
+                        .background(Theme.surface)
+                        .clipShape(CardEdge(top: first, bottom: last))
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .tabBarSpace()
+        .background(Theme.window.ignoresSafeArea())
+        .navigationTitle("Cała aktywność")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .refreshable { await activity.refresh() }
+    }
+}
+
+/// Karta złożona z osobnych wierszy: zaokrąglona tylko u góry pierwszego i na dole ostatniego.
+private struct CardEdge: Shape {
+    let top: Bool
+    let bottom: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var corners: UIRectCorner = []
+        if top { corners.formUnion([.topLeft, .topRight]) }
+        if bottom { corners.formUnion([.bottomLeft, .bottomRight]) }
+        return Path(UIBezierPath(roundedRect: rect, byRoundingCorners: corners,
+                                 cornerRadii: CGSize(width: Theme.radius, height: Theme.radius)).cgPath)
     }
 }
 
@@ -101,17 +166,28 @@ private struct ComputerHero: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button { showComputer = true } label: {
+            Button {
+                if offline { showComputer = true } else { PCScreenPresenter.shared.open = true }
+            } label: {
                 MonitorView {
                     if offline {
                         PCSleeping(text: store.status == .connecting ? "Szukam komputera…" : "Komputer nie odpowiada")
                     } else {
-                        PCDesktop()
+                        PCDesktop().overlay(alignment: .bottomTrailing) {
+                            Label("Ekran PC", systemImage: "viewfinder")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .frame(height: 30)
+                                .background(Color(hex: 0x171717), in: Capsule())
+                                .padding(.trailing, 9)
+                                .padding(.bottom, 21)
+                        }
                     }
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Komputer, szczegóły")
+            .accessibilityLabel(offline ? "Komputer, szczegóły" : "Otwórz ekran komputera")
 
             Button { showComputer = true } label: {
                 HStack(spacing: 4) {
@@ -180,11 +256,10 @@ private struct ComputerHero: View {
                 }
                 .disabled(store.transfer != nil)
 
-                PasteControl(iconOnly: true, primary: false)
-                    .frame(width: 50, height: 50)
-                    .allowsHitTesting(!activity.busy)
-                    .accessibilityLabel("Wklej na PC")
-                    .accessibilityHint("Wysyła do schowka komputera to, co masz skopiowane na iPhonie")
+                HintButton(hint: ButtonHint(title: "Ekran PC", detail: "Pokazuje ekran komputera. Sterujesz nim gładzikiem, dotykiem i klawiaturą."),
+                           action: { PCScreenPresenter.shared.open = true }) {
+                    RoundIcon(systemName: "display")
+                }
 
                 LockPCButton { RoundIcon(systemName: "lock") }
             }
@@ -248,10 +323,10 @@ enum TimelineItem: Identifiable {
     }
 
     /// Od najnowszego; zdjęcia i filmy z rzędu (w tę samą stronę, co najwyżej 3 minuty przerwy) sklejone w jeden wpis.
-    static func build(clips: [ClipEntry], transfers: [TransferItem]) -> [TimelineItem] {
+    static func build(clips: [ClipEntry], transfers: [TransferItem], limit: Int = 120) -> [TimelineItem] {
         let sorted = (clips.map(TimelineItem.clip) + transfers.map(TimelineItem.transfer))
             .sorted { $0.date > $1.date }
-            .prefix(120)
+            .prefix(limit)
         var result: [TimelineItem] = []
         for item in sorted {
             guard case .transfer(let next) = item, groupable(next), let last = result.last else {

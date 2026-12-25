@@ -21,6 +21,9 @@ struct PCInfo: Decodable {
     let screen: Screen?
     /// Nowsza wersja, którą Tandem na PC już znalazł (od 0.9.9).
     let updateAvailable: String?
+    /// Od 0.12.0: czy PC pozwala na Ekran PC i czy pyta o zgodę na pliki.
+    let pcScreen: Bool?
+    let askBeforeReceive: Bool?
 }
 
 extension PCClient {
@@ -30,6 +33,12 @@ extension PCClient {
         if r.status == 404 { return nil }
         guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
         return try JSONDecoder().decode(PCInfo.self, from: r.data)
+    }
+
+    static func setAskBeforeReceive(_ pairing: Pairing, _ on: Bool) async throws {
+        let body = try JSONEncoder().encode(["askBeforeReceive": on])
+        let r = try await request(pairing, method: "POST", path: "/api/pc/settings", body: body)
+        guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
     }
 
     /// „Rozłącz komputer” na iPhonie: PC zmienia klucz i pokazuje nowy kod QR. Starszy Tandem na PC tego nie zna (404).

@@ -12,6 +12,8 @@ final class ComputerStore: ObservableObject {
     @Published private(set) var loading = false
     /// Stara wersja Tandem na PC (brak /api/pc/info).
     @Published private(set) var unsupported = false
+    /// Komputer pyta o zgodę, zanim przyjmie pliki (nil = nie wiadomo albo starszy Tandem na PC).
+    @Published private(set) var askBeforeReceive: Bool?
 
     func refresh(_ pairing: Pairing?) async {
         guard let pairing, !loading else { return }
@@ -22,6 +24,20 @@ final class ComputerStore: ObservableObject {
             unsupported = info == nil
         } catch {
             info = nil
+        }
+        askBeforeReceive = info?.askBeforeReceive
+    }
+
+    /// Zmienia ustawienie na komputerze; bez odpowiedzi przełącznik wraca na miejsce.
+    func setAskBeforeReceive(_ on: Bool, _ store: PairingStore) async {
+        guard let pairing = store.pairing else { return }
+        let before = askBeforeReceive
+        askBeforeReceive = on
+        do {
+            try await PCClient.setAskBeforeReceive(pairing, on)
+        } catch {
+            askBeforeReceive = before
+            store.showError(error)
         }
     }
 
@@ -75,35 +91,43 @@ struct ComputerSheet: View {
                 }
 
                 HStack(spacing: 10) {
-                    LockPCButton(hinted: false) {
-                        Label("Zablokuj", systemImage: "lock")
+                    Button {
+                        dismiss()
+                        // iOS nie otworzy pełnego ekranu, dopóki zamyka się arkusz.
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 450_000_000)
+                            PCScreenPresenter.shared.open = true
+                        }
+                    } label: {
+                        Label("Ekran PC", systemImage: "viewfinder")
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(Theme.onAccent)
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
                             .background(Theme.accent, in: Capsule())
                     }
-                    Button {
-                        Task {
-                            await store.connect()
-                            await computer.refresh(store.pairing)
-                        }
-                    } label: {
-                        Label("Połącz ponownie", systemImage: "arrow.clockwise")
+                    .buttonStyle(PressStyle())
+                    .disabled(!store.isConnected)
+                    LockPCButton(hinted: false) {
+                        Label("Zablokuj", systemImage: "lock")
                             .font(.callout.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
                             .foregroundStyle(Theme.ink)
-                            .padding(.horizontal, 12)
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
                             .background(Theme.surface, in: Capsule())
                     }
-                    .buttonStyle(PressStyle())
-                    .disabled(store.status == .connecting)
                 }
 
                 details
+
+                Button(store.status == .connecting ? "Łączę…" : "Połącz ponownie") {
+                    Task {
+                        await store.connect()
+                        await computer.refresh(store.pairing)
+                    }
+                }
+                .buttonStyle(WideStyle())
+                .disabled(store.status == .connecting)
             }
             .padding(16)
             .padding(.top, 8)

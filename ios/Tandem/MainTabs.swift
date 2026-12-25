@@ -14,11 +14,22 @@ struct MainTabs: View {
     @ObservedObject private var activity = ActivityStore.shared
     @State private var tab: AppTab = .activity
     @ObservedObject private var barVisibility = TabBarVisibility.shared
+    @ObservedObject private var pcScreen = PCScreenPresenter.shared
+    /// Komputer poprosił o kamerę, gdy na wierzchu był Ekran PC. Aparat nie może ruszyć niewidoczny pod spodem.
+    @State private var cameraWaiting = false
 
     var body: some View {
         tabs
             // PC potrzebuje obrazu (Zoom/Teams albo podgląd w oknie Tandem) – sami przechodzimy do Kamery.
-            .onChange(of: link.cameraRequests) { _ in tab = .camera }
+            .onChange(of: link.cameraRequests) { _ in
+                if pcScreen.open { cameraWaiting = true } else { tab = .camera }
+            }
+            .fullScreenCover(isPresented: $pcScreen.open) { PCScreenView(pairing: store.pairing ?? pairing, store: store) }
+            .onChange(of: pcScreen.open) { open in
+                guard !open, cameraWaiting else { return }
+                cameraWaiting = false
+                tab = .camera
+            }
             // PC wrócił (np. po aktualizacji Tandem): świeża wersja i stan w Ustawieniach, bez restartu aplikacji.
             .onChange(of: link.connected) { connected in
                 guard connected else { return }

@@ -75,6 +75,12 @@ public sealed class Config
     /// <summary>Aplikacje, które przysłały już powiadomienie (klucz = identyfikator w iOS) – do wyciszania na PC.</summary>
     public Dictionary<string, PhoneApp> PhoneApps { get; set; } = [];
 
+    /// <summary>Zanim iPhone wyśle plik albo zdjęcie, na PC pojawia się pytanie „Przyjmij / Odrzuć” (to samo ustawienie zmienia iPhone).</summary>
+    public bool AskBeforeReceive { get; set; }
+
+    /// <summary>iPhone może pokazać ekran komputera i nim sterować.</summary>
+    public bool PcScreen { get; set; } = true;
+
     /// <summary>Zamieniaj zdjęcia HEIC z iPhone'a na JPG.</summary>
     public bool ConvertHeic { get; set; } = true;
 

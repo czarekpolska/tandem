@@ -69,6 +69,8 @@ final class PairingStore: ObservableObject {
 
     /// Był sparowany komputer sprzed szyfrowania – ekran startowy prosi o nowy kod QR.
     @Published private(set) var needsRepair = false
+    /// Nazwa komputera, który sam zakończył połączenie – ekran parowania mówi, co się stało.
+    @Published private(set) var endedBy: String?
 
     init() {
         pairing = Pairing.loadSaved()
@@ -117,6 +119,7 @@ final class PairingStore: ObservableObject {
             return false
         }
         needsRepair = false
+        endedBy = nil
         pairing = newPairing
         newPairing.save()
         UserDefaults.standard.removeObject(forKey: lastAppliedKey)
@@ -138,7 +141,8 @@ final class PairingStore: ObservableObject {
         guard let current = pairing, current.token == token else { return }
         let name = current.pcName
         forgetPC()
-        status = .failed("\(name) zakończył parowanie. Zeskanuj nowy kod QR z komputera.")
+        endedBy = name
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 
     private func forgetPC() {

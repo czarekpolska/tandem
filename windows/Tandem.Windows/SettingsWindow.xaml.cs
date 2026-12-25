@@ -125,6 +125,8 @@ public partial class SettingsWindow : Window
 
         // Przełączniki (każdy jest w dwóch miejscach: Główna + swoja strona)
         FilesHeicBox.IsChecked = _config.ConvertHeic;
+        AskReceiveBox.IsChecked = _config.AskBeforeReceive;
+        PcScreenBox.IsChecked = _config.PcScreen;
         ClipboardBox.IsChecked = ClipShareBox.IsChecked = _config.ShareClipboard;
         AutoStartBox.IsChecked = _config.AutoStart;
         AutoApplyBox.IsChecked = ClipAutoBox.IsChecked = _config.AutoApplyPhoneClipboard;
@@ -662,6 +664,21 @@ public partial class SettingsWindow : Window
         _config.ConvertHeic = ((CheckBox)sender).IsChecked == true;
         _config.Save();
         Refresh();
+    }
+
+    private void AskReceive_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.AskBeforeReceive = ((CheckBox)sender).IsChecked == true;
+        _config.Save();
+    }
+
+    private void PcScreen_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.PcScreen = ((CheckBox)sender).IsChecked == true;
+        _config.Save();
+        if (!_config.PcScreen) App.Current.PcScreen.Disconnect();
     }
 
     private void Clipboard_Changed(object sender, RoutedEventArgs e)

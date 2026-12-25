@@ -96,6 +96,22 @@ extension PairingStore {
             let ip = try await PCClient.ping(current)
             remember(ip: ip)
 
+            var size: Int64 = 0
+            for url in urls {
+                let scoped = securityScoped && url.startAccessingSecurityScopedResource()
+                size += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+            // Napis o zgodzie pokazujemy dopiero, gdy komputer nie odpowiada od razu, czyli naprawdę pyta.
+            let waiting = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard !Task.isCancelled else { return }
+                self.transfer = Transfer(title: "Czekam na zgodę", subtitle: "Kliknij „Przyjmij” na komputerze", progress: nil)
+            }
+            defer { waiting.cancel() }
+            let ticket = try await PCClient.askToReceive(names: urls.map(\.lastPathComponent), size: size, ip: ip, pairing: current)
+            waiting.cancel()
+
             for (index, url) in urls.enumerated() {
                 let scoped = securityScoped && url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -105,7 +121,7 @@ extension PairingStore {
                     subtitle: url.lastPathComponent,
                     progress: 0
                 )
-                try await PCClient.upload(fileURL: url, name: url.lastPathComponent, ip: ip, pairing: current) { [weak self] value in
+                try await PCClient.upload(fileURL: url, name: url.lastPathComponent, ip: ip, pairing: current, ticket: ticket) { [weak self] value in
                     Task { @MainActor in self?.transfer?.progress = value }
                 }
             }

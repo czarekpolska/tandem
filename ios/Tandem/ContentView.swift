@@ -272,12 +272,18 @@ private struct NotPairedView: View {
                 .accessibilityHidden(true)
 
                 VStack(spacing: 8) {
-                    Text(store.needsRepair ? "Sparuj ponownie" : "Połącz iPhone'a z\u{00A0}komputerem")
+                    if store.endedBy != nil {
+                        Label("Rozłączono", systemImage: "wifi.slash")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.warning)
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                            .background(Theme.surface, in: Capsule())
+                    }
+                    Text(title)
                         .font(.title.weight(.bold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(store.needsRepair
-                         ? "Tandem szyfruje teraz połączenie z komputerem. Zaktualizuj Tandem na PC (Ustawienia → O programie → Aktualizuj) i zeskanuj nowy kod QR."
-                         : "Zeskanuj kod raz. Potem łączą się same.")
+                    Text(explanation)
                         .font(.callout)
                         .foregroundStyle(Theme.inkMuted)
                 }
@@ -321,6 +327,18 @@ private struct NotPairedView: View {
             .background(Theme.window)
         }
         .background(Theme.window.ignoresSafeArea())
+    }
+
+    private var title: String {
+        if store.endedBy != nil { return "Komputer zakończył połączenie" }
+        return store.needsRepair ? "Sparuj ponownie" : "Połącz iPhone'a z\u{00A0}komputerem"
+    }
+
+    private var explanation: String {
+        if let name = store.endedBy { return "\(name) rozłączył tego iPhone'a. Zeskanuj nowy kod QR z komputera, żeby połączyć je znowu." }
+        return store.needsRepair
+            ? "Tandem szyfruje teraz połączenie z komputerem. Zaktualizuj Tandem na PC (Ustawienia → O programie → Aktualizuj) i zeskanuj nowy kod QR."
+            : "Zeskanuj kod raz. Potem łączą się same."
     }
 }
 

@@ -22,6 +22,9 @@ public partial class App : Application
     public VirtualCamera Camera { get; } = new();
     public CameraLink CameraLink { get; private set; } = null!;
     public PhoneLink PhoneLink { get; } = new();
+    /// <summary>Ekran komputera pokazywany i sterowany na iPhonie.</summary>
+    public Tandem.PcScreen.PcScreenLink PcScreen { get; } = new();
+    private long _pcScreenAnnounced = long.MinValue / 2;
     /// <summary>Powiadomienia innych aplikacji z iPhone'a (Bluetooth).</summary>
     public Tandem.Bluetooth.PhoneNotifications PhoneNotifications { get; } = new();
     private readonly Tandem.Bluetooth.PhoneToasts _phoneToasts = new();
@@ -68,10 +71,29 @@ public partial class App : Application
     /// <summary>Test rozłączania (LookShots): zdarzenia serwera jak w zwykłym Tandem.</summary>
     internal void WireForTest(Server server)
     {
+        WireShared(server);
         server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
         server.DeviceUnpaired += () => Dispatcher.BeginInvoke(OnDeviceUnpaired);
     }
 #endif
+    /// <summary>Zdarzenia serwera potrzebne też w testach wersji deweloperskiej.</summary>
+    private void WireShared(Server server)
+    {
+        server.ScreenHandler = PcScreen.HandleAsync;
+        server.SettingsChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.Refresh());
+        server.Gate.Ask = (request, cancel) => Dispatcher.InvokeAsync(() =>
+            ReceivePrompt.AskAsync(Config.PairedDeviceName ?? "iPhone", request, cancel, HideInTests)).Task.Unwrap();
+    }
+
+    /// <summary>Ktoś patrzy na ten ekran przez iPhone'a – mówimy o tym (najwyżej raz na 10 minut, żeby nie przeszkadzać).</summary>
+    private void OnPcScreenActive(bool active)
+    {
+        if (_tray is not null) _tray.Text = active ? "Tandem – iPhone pokazuje ten ekran" : "Tandem";
+        if (!active || Environment.TickCount64 - _pcScreenAnnounced < 600_000) return;
+        _pcScreenAnnounced = Environment.TickCount64;
+        ShowBalloon("iPhone pokazuje ten ekran", "Możesz nim sterować z telefonu. Wyłączysz to w Ustawieniach → Połączenie.");
+    }
+
     private static string TestSuffix => LookOnly ? ".Test" : "";
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -136,6 +158,8 @@ public partial class App : Application
             if (Camera.InUse || CameraLink.PreviewActive) WakePhoneCamera();
         };
         Camera.InUseChanged += inUse => { if (inUse) WakePhoneCamera(); };
+        WireShared(_server);
+        PcScreen.ActiveChanged += active => Dispatcher.BeginInvoke(() => OnPcScreenActive(active));
         _server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
         _server.DeviceUnpaired += () => Dispatcher.BeginInvoke(OnDeviceUnpaired);
         _server.FileReceived += (path, quiet) => Dispatcher.Invoke(() => OnFileReceived(path, quiet));
@@ -370,13 +394,14 @@ public partial class App : Application
     // --- Okna ---
 
     /// <summary>Zrzuty i testy wersji deweloperskiej (TANDEM_SHOTS): okna stoją poza ekranem i nie zabierają fokusu.</summary>
-    [System.Diagnostics.Conditional("DEBUG")]
     private static void HideInTests(Window window)
     {
+#if DEBUG
         if (Environment.GetEnvironmentVariable("TANDEM_SHOTS") is not { Length: > 0 }) return;
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = window.Top = -20000;
         window.ShowActivated = window.ShowInTaskbar = false;
+#endif
     }
 
     public void ShowPairWindow()
@@ -415,6 +440,7 @@ public partial class App : Application
         // Otwarte połączenia sprawdzały klucz tylko na początku – bez tego telefon działałby dalej na starym.
         _ = PhoneLink.UnpairAsync();
         CameraLink?.DisconnectPhone();
+        PcScreen.Disconnect();
         Config.Token = Config.NewToken();
         Config.PairedDeviceName = null;
         ContactBook.Clear();

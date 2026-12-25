@@ -25,9 +25,13 @@ struct SettingsView: View {
                         RowDivider(inset: 58)
                         category("bell", "Powiadomienia") { NotificationsPage() }
                         RowDivider(inset: 58)
+                        category("folder", "Pliki") { FilesPage() }
+                        RowDivider(inset: 58)
                         category("photo.on.rectangle", "Galeria i kontakty") { AccessPage() }
                     }
                     RowCard {
+                        category("display", "Ekran PC") { PCScreenPage() }
+                        RowDivider(inset: 58)
                         category("iphone", "Ekran iPhone'a") { MirrorPage() }
                         RowDivider(inset: 58)
                         category("hand.tap", "Skróty") { ShortcutsPage() }
@@ -101,7 +105,7 @@ struct SettingsView: View {
 /// Podpis na dole Ustawień.
 struct CreditLine: View {
     var body: some View {
-        Text(verbatim: "Written by: Claude <> For Czarek <> Wersja \(UpdateChecker.currentVersion)")
+        Text(verbatim: "Written by: Claude • For Czarek • Wersja \(UpdateChecker.currentVersion)")
             .font(.footnote)
             .foregroundStyle(Theme.inkMuted)
             .lineLimit(1)

@@ -1072,6 +1072,17 @@
                     </Border>
                     <Border Style="{StaticResource GroupCard}">
                         <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE8D7;" />
+                            <CheckBox x:Name="AskReceiveBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="AskReceive_Changed" Unchecked="AskReceive_Changed" AutomationProperties.Name="Pytaj, zanim przyjmiesz plik" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Pytaj, zanim przyjmiesz plik" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Gdy iPhone wysyła zdjęcia albo pliki, w rogu ekranu wybierasz „Przyjmij” albo „Odrzuć”." Style="{StaticResource RowDesc}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource GroupCard}">
+                        <DockPanel>
                             <TextBlock Style="{StaticResource RowIcon}" Text="&#xEB9F;" />
                             <CheckBox x:Name="FilesHeicBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
                                       Checked="Heic_Changed" Unchecked="Heic_Changed" />
@@ -1195,6 +1206,19 @@
                                            VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
                         </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" MinHeight="60" Padding="16,12" Margin="0,12,0,0">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7F4;" />
+                            <CheckBox x:Name="PcScreenBox" DockPanel.Dock="Right" Style="{StaticResource LabeledToggleSwitch}" VerticalAlignment="Center"
+                                      Checked="PcScreen_Changed" Unchecked="PcScreen_Changed" AutomationProperties.Name="Ekran PC na iPhonie" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Ekran PC na iPhonie" Style="{StaticResource RowTitle}" />
+                                <TextBlock Text="Sparowany iPhone pokaże ten ekran i będzie nim sterować. Gdy działa program przeciw oszustwom, np. FACEIT, sterowanie samo się wyłącza."
+                                           Style="{StaticResource RowDesc}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
                     </Border>
 
                     </StackPanel>

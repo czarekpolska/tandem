@@ -297,13 +297,26 @@ extension View {
 ///
 /// System sam gasi ten przycisk, gdy w schowku nie ma nic do wysłania. Nie wolno ustawiać mu `isEnabled` ani dawać
 /// `.disabled`: raz wyłączony z zewnątrz zostawał szary także wtedy, gdy schowek był pełny (0.11.0).
-struct PasteControl: UIViewRepresentable {
+struct PasteControl: View {
     var iconOnly = false
     /// Czarna pigułka (główny przycisk) albo biała, jak okrągłe przyciski obok.
     var primary = true
+    @State private var owner = UUID()
+
+    var body: some View {
+        PasteButtonView(iconOnly: iconOnly, primary: primary, owner: owner)
+            .onScreenFrame { HintCenter.shared.move(owner, to: $0) }
+            .onDisappear { HintCenter.shared.hide(owner) }
+    }
+}
+
+private struct PasteButtonView: UIViewRepresentable {
+    let iconOnly: Bool
+    let primary: Bool
+    let owner: UUID
 
     func makeUIView(context: Context) -> PasteView {
-        PasteView(iconOnly: iconOnly, primary: primary)
+        PasteView(iconOnly: iconOnly, primary: primary, owner: owner)
     }
 
     func updateUIView(_ view: PasteView, context: Context) {}
@@ -311,12 +324,14 @@ struct PasteControl: UIViewRepresentable {
     final class PasteView: UIView {
         private let iconOnly: Bool
         private let primary: Bool
+        private let owner: UUID
         private var control: UIPasteControl?
         private var observers: [NSObjectProtocol] = []
 
-        init(iconOnly: Bool, primary: Bool) {
+        init(iconOnly: Bool, primary: Bool, owner: UUID) {
             self.iconOnly = iconOnly
             self.primary = primary
+            self.owner = owner
             super.init(frame: .zero)
 
             // Typy wprost z klas: samo „public.image” nie wystarcza, bo schowek trzyma np. „public.png”.
@@ -392,7 +407,7 @@ struct PasteControl: UIViewRepresentable {
                 let detail = Self.hasContent
                     ? "Wysyła do schowka komputera to, co masz skopiowane na iPhonie."
                     : "Wysyła schowek iPhone'a na komputer. Teraz jest szary, bo nic nie masz skopiowane."
-                HintCenter.shared.show(ButtonHint(title: "Wklej na PC", detail: detail), at: convert(bounds, to: nil))
+                HintCenter.shared.show(ButtonHint(title: "Wklej na PC", detail: detail), owner: owner, at: convert(bounds, to: nil))
             case .ended, .cancelled, .failed:
                 HintCenter.shared.release()
             default:
