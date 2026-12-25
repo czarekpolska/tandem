@@ -64,6 +64,14 @@ public partial class App : Application
 #else
     private const bool LookOnly = false;
 #endif
+#if DEBUG
+    /// <summary>Test rozłączania (LookShots): zdarzenia serwera jak w zwykłym Tandem.</summary>
+    internal void WireForTest(Server server)
+    {
+        server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
+        server.DeviceUnpaired += () => Dispatcher.BeginInvoke(OnDeviceUnpaired);
+    }
+#endif
     private static string TestSuffix => LookOnly ? ".Test" : "";
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -129,6 +137,7 @@ public partial class App : Application
         };
         Camera.InUseChanged += inUse => { if (inUse) WakePhoneCamera(); };
         _server.DeviceHello += name => Dispatcher.Invoke(() => OnDeviceHello(name));
+        _server.DeviceUnpaired += () => Dispatcher.BeginInvoke(OnDeviceUnpaired);
         _server.FileReceived += (path, quiet) => Dispatcher.Invoke(() => OnFileReceived(path, quiet));
         _server.OutboxAdded += added => Dispatcher.Invoke(() => AnnounceOutbox(added));
         _server.ClipboardFetched += ClipboardHistory.MarkOnPhone;
@@ -335,7 +344,8 @@ public partial class App : Application
             case "folder": WindowsShell.OpenFolder(Config.EffectiveReceiveFolder); break;
             case "pair": ShowPairWindow(); break;
             case "exit": ExitApp(); break;
-            case "open" when Config.PairedDeviceName is null: ShowPairWindow(); break;
+            // Bez sparowanego telefonu zakładki są puste – zostaje samo okno z kodem (ustawienia nadal dostępne).
+            case not "settings" when Config.PairedDeviceName is null: ShowPairWindow(); break;
             default:
                 ShowSettingsWindow();
                 if (key != "open") _settingsWindow?.ShowTab(key == "settings" ? "gear" : key);
@@ -359,6 +369,16 @@ public partial class App : Application
 
     // --- Okna ---
 
+    /// <summary>Zrzuty i testy wersji deweloperskiej (TANDEM_SHOTS): okna stoją poza ekranem i nie zabierają fokusu.</summary>
+    [System.Diagnostics.Conditional("DEBUG")]
+    private static void HideInTests(Window window)
+    {
+        if (Environment.GetEnvironmentVariable("TANDEM_SHOTS") is not { Length: > 0 }) return;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = window.Top = -20000;
+        window.ShowActivated = window.ShowInTaskbar = false;
+    }
+
     public void ShowPairWindow()
     {
         if (_pairWindow is { IsLoaded: true })
@@ -368,6 +388,7 @@ public partial class App : Application
             return;
         }
         _pairWindow = new PairWindow(Config);
+        HideInTests(_pairWindow);
         _pairWindow.Show();
         _pairWindow.Activate();
     }
@@ -381,13 +402,19 @@ public partial class App : Application
             return;
         }
         _settingsWindow = new SettingsWindow(Config);
+        HideInTests(_settingsWindow);
         _settingsWindow.Show();
         _settingsWindow.Activate();
     }
 
-    /// <summary>Odcina obecny telefon: nowy klucz, stary kod QR przestaje działać.</summary>
+    /// <summary>
+    /// Odcina obecny telefon: nowy klucz, stary kod QR przestaje działać. Okno Tandem się zamyka i zostaje samo okno z nowym kodem.
+    /// </summary>
     public void ResetPairing()
     {
+        // Otwarte połączenia sprawdzały klucz tylko na początku – bez tego telefon działałby dalej na starym.
+        _ = PhoneLink.UnpairAsync();
+        CameraLink?.DisconnectPhone();
         Config.Token = Config.NewToken();
         Config.PairedDeviceName = null;
         ContactBook.Clear();
@@ -397,6 +424,10 @@ public partial class App : Application
         _pairWindow?.Close();
         _pairWindow = null;
         ShowPairWindow();
+        var main = _settingsWindow;
+        _settingsWindow = null;
+        main?.Close();
+        _screenWindow?.Close();
     }
 
     // --- Powiadomienia iPhone'a (Bluetooth) ---
@@ -552,8 +583,20 @@ public partial class App : Application
         Config.SecurePaired = true;
         Config.Save();
         ShowBalloon("Sparowano!", $"{deviceName} jest połączony z tym komputerem.");
+        bool scanned = _pairWindow is { IsLoaded: true };
         _pairWindow?.Close();
+        _pairWindow = null;
         _settingsWindow?.Refresh();
+        // Kod zeskanowany z okna parowania: w jego miejsce wchodzi zwykłe okno Tandem.
+        if (scanned) ShowSettingsWindow();
+    }
+
+    /// <summary>Na iPhonie wybrano „Rozłącz komputer”.</summary>
+    private void OnDeviceUnpaired()
+    {
+        if (Config.PairedDeviceName is not { } name) return;
+        ResetPairing();
+        ShowBalloon("iPhone rozłączony", $"{name} zakończył parowanie. Zeskanuj nowy kod QR, aby połączyć go znowu.");
     }
 
     private void OnClipboardFromPhone(ClipboardItem item, bool applied)

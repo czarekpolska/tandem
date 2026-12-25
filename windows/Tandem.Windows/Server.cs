@@ -43,6 +43,9 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
     /// <summary>Telefon się przywitał (nazwa urządzenia). Wywoływane z wątku serwera.</summary>
     public event Action<string>? DeviceHello;
 
+    /// <summary>Na iPhonie wybrano „Rozłącz komputer”. Wątek serwera.</summary>
+    public event Action? DeviceUnpaired;
+
     /// <summary>Zapisano plik z telefonu (pełna ścieżka, true = bez powiadomienia). Wywoływane z wątku serwera.</summary>
     public event Action<string, bool>? FileReceived;
 
@@ -132,6 +135,14 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         {
             DeviceHello?.Invoke(string.IsNullOrWhiteSpace(req.DeviceName) ? "iPhone" : req.DeviceName);
             return new HelloResponse(Environment.MachineName, typeof(Server).Assembly.GetName().Version?.ToString(3) ?? "0");
+        });
+
+        // iPhone kończy parowanie: PC zmienia klucz i pokazuje nowy kod QR (od 0.11.1).
+        app.MapPost("/api/unpair", (HttpContext ctx) =>
+        {
+            // Dopiero po odpowiedzi – zmiana klucza zamyka połączenia tego telefonu.
+            ctx.Response.OnCompleted(() => { DeviceUnpaired?.Invoke(); return Task.CompletedTask; });
+            return Results.Ok();
         });
 
         // --- Komputer: karta „Komputer” i przycisk „Zablokuj PC” w aplikacji na iPhonie ---

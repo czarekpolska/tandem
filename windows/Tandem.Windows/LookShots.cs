@@ -8,7 +8,7 @@ namespace Tandem;
 
 /// <summary>
 /// Tylko wersja deweloperska: zrzuty wyglądu bez pokazywania czegokolwiek na ekranie (okna stoją poza nim i nie biorą fokusu).
-/// TANDEM_SHOTS = folder na PNG, TANDEM_SHOT_STEPS = kroki po przecinku: klucz zakładki, "set:SetGeneral", "mirror", "vol:30", "drag", "tray", "apps", "edit", "menu".
+/// TANDEM_SHOTS = folder na PNG, TANDEM_SHOT_STEPS = kroki po przecinku: klucz zakładki, "set:SetGeneral", "mirror", "vol:30", "drag", "tray", "apps", "edit", "menu", "unpair" (test rozłączania, wynik w unpair.txt).
 /// </summary>
 internal static class LookShots
 {
@@ -39,6 +39,11 @@ internal static class LookShots
             }
             else if (step.StartsWith("vol:", StringComparison.Ordinal)) ((System.Windows.Controls.Slider)window.FindName("ScreenVolumeSlider")).Value = int.Parse(step[4..]);
             else if (step == "drag") await DragVolumeAsync(window, folder);
+            else if (step == "unpair")
+            {
+                await UnpairAsync(app, folder);
+                continue;
+            }
             else if (step == "tray") await TrayFocusAsync(app, folder);
             else if (step == "apps")
             {
@@ -82,6 +87,64 @@ internal static class LookShots
         await Task.Delay(700);
         File.WriteAllText(Path.Combine(folder, "tray.txt"), $"aktywne okno bez zmian: {before == GetForegroundWindow()}; menu aktywne: {menu.IsActive}; samo się zamknęło: {closed}");
         if (!closed) menu.Close();
+    }
+
+    /// <summary>Prawdziwy serwer na osobnym porcie: rozłączenie z telefonu i z komputera ma zostawić samo okno z kodem QR.</summary>
+    private static async Task UnpairAsync(App app, string folder)
+    {
+        var log = new List<string>();
+        string Windows() => string.Join(" + ", app.Windows.OfType<Window>().Where(w => w.IsVisible && w is SettingsWindow or PairWindow && w != app.MainWindow)
+            .Select(w => w.GetType().Name).Order());
+        var config = app.Config;
+        config.Port = 48997;
+        var server = new Server(config, null!, app.Outbox, app.Dispatcher, app.ClipboardHistory, app.TransferHistory) { LinkHandler = app.PhoneLink.HandleAsync };
+        app.WireForTest(server);
+        await server.StartAsync();
+        using var handler = new System.Net.Http.HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        using var http = new System.Net.Http.HttpClient(handler);
+        async Task<int> Post(string path, string token)
+        {
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"https://127.0.0.1:{config.Port}{path}")
+                { Content = new System.Net.Http.StringContent("{\"deviceName\":\"Test\"}", System.Text.Encoding.UTF8, "application/json") };
+            request.Headers.Add(Server.TokenHeader, token);
+            return (int)(await http.SendAsync(request)).StatusCode;
+        }
+
+        config.PairedDeviceName = null;
+        app.ShowPairWindow();
+        foreach (var fromPhone in new[] { true, false })
+        {
+            var token = config.Token;
+            log.Add($"--- rozłącza {(fromPhone ? "iPhone" : "komputer")} ---");
+            log.Add($"hello: {await Post("/api/hello", token)}");
+            await Task.Delay(600);
+            log.Add($"po sparowaniu widać: {Windows()}");
+            using var socket = new System.Net.WebSockets.ClientWebSocket();
+            socket.Options.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+            socket.Options.SetRequestHeader(Server.TokenHeader, token);
+            await socket.ConnectAsync(new Uri($"wss://127.0.0.1:{config.Port}/api/link"), CancellationToken.None);
+            await Task.Delay(200);
+            if (fromPhone) log.Add($"unpair: {await Post("/api/unpair", token)}");
+            else app.ResetPairing();
+            var buffer = new byte[4096];
+            try
+            {
+                while (true)
+                {
+                    using var limit = new CancellationTokenSource(4000);
+                    var got = await socket.ReceiveAsync(buffer, limit.Token);
+                    if (got.MessageType == System.Net.WebSockets.WebSocketMessageType.Close) { log.Add("stałe połączenie zamknięte"); break; }
+                    log.Add("telefon dostał: " + System.Text.Encoding.UTF8.GetString(buffer, 0, got.Count));
+                }
+            }
+            catch (System.Net.WebSockets.WebSocketException) { log.Add("stałe połączenie zerwane"); }
+            catch (OperationCanceledException) { log.Add("BŁĄD: stałe połączenie nadal otwarte"); }
+            await Task.Delay(300);
+            log.Add($"po rozłączeniu widać: {Windows()}; klucz zmieniony: {token != config.Token}; stary klucz: {await Post("/api/hello", token)}; telefon: {config.PairedDeviceName ?? "brak"}");
+        }
+        if (app.Windows.OfType<PairWindow>().FirstOrDefault() is { } pair) Save(pair, Path.Combine(folder, "unpair.png"));
+        File.WriteAllLines(Path.Combine(folder, "unpair.txt"), log);
+        await server.StopAsync();
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

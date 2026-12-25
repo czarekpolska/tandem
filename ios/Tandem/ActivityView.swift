@@ -96,6 +96,7 @@ private struct ComputerHero: View {
     @ObservedObject private var activity = ActivityStore.shared
     @State private var showComputer = false
     @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showPhotos = false
     @State private var showFiles = false
 
     var body: some View {
@@ -136,6 +137,7 @@ private struct ComputerHero: View {
         }
         .padding(.bottom, 6)
         .sheet(isPresented: $showComputer) { ComputerSheet().environmentObject(store) }
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, matching: .any(of: [.images, .videos]))
         .onChange(of: photoItems) { items in
             guard !items.isEmpty else { return }
             photoItems = []
@@ -166,24 +168,25 @@ private struct ComputerHero: View {
             .disabled(store.status == .connecting)
         } else {
             HStack(spacing: 10) {
-                PhotosPicker(selection: $photoItems, matching: .any(of: [.images, .videos])) {
-                    Label("Wyślij zdjęcia", systemImage: "photo")
+                HintButton(hint: ButtonHint(title: "Wyślij zdjęcia", detail: "Wybrane zdjęcia i filmy trafią do folderu Tandem na komputerze."),
+                           action: { showPhotos = true }) {
+                    Label("Wyślij zdjęcia", systemImage: "photo").pillLook()
                 }
-                .buttonStyle(PillStyle())
                 .disabled(store.transfer != nil)
 
-                Button { showFiles = true } label: { RoundIcon(systemName: "folder") }
-                    .buttonStyle(PressStyle())
-                    .disabled(store.transfer != nil)
-                    .accessibilityLabel("Wyślij plik")
+                HintButton(hint: ButtonHint(title: "Wyślij plik", detail: "Dowolny plik z aplikacji Pliki, prosto do folderu Tandem na komputerze."),
+                           action: { showFiles = true }) {
+                    RoundIcon(systemName: "folder")
+                }
+                .disabled(store.transfer != nil)
 
                 PasteControl(iconOnly: true, primary: false)
                     .frame(width: 50, height: 50)
-                    .disabled(activity.busy)
-                    .accessibilityLabel("Wklej schowek na PC")
+                    .allowsHitTesting(!activity.busy)
+                    .accessibilityLabel("Wklej na PC")
+                    .accessibilityHint("Wysyła do schowka komputera to, co masz skopiowane na iPhonie")
 
                 LockPCButton { RoundIcon(systemName: "lock") }
-                    .accessibilityLabel("Zablokuj komputer")
             }
         }
     }

@@ -190,16 +190,23 @@ struct PillStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.callout.weight(.semibold))
+            .pillLook(height: height, wide: wide)
+            .opacity(enabled ? 1 : 0.4)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// Sam wygląd pigułki – dla przycisków z podpisem (`HintButton`).
+    func pillLook(height: CGFloat = 50, wide: Bool = false) -> some View {
+        font(.callout.weight(.semibold))
             .lineLimit(1)
             .padding(.horizontal, 22)
             .frame(maxWidth: wide ? .infinity : nil)
             .frame(height: height)
             .foregroundStyle(Theme.onAccent)
             .background(Theme.accent, in: Capsule())
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -287,6 +294,9 @@ extension View {
 
 /// Systemowy przycisk „Wklej” (UIPasteControl) w naszych kolorach – iOS nie pyta wtedy o zgodę na schowek.
 /// Napis i ikonę rysuje system, więc zmienić da się tylko kolory i kształt.
+///
+/// System sam gasi ten przycisk, gdy w schowku nie ma nic do wysłania. Nie wolno ustawiać mu `isEnabled` ani dawać
+/// `.disabled`: raz wyłączony z zewnątrz zostawał szary także wtedy, gdy schowek był pełny (0.11.0).
 struct PasteControl: UIViewRepresentable {
     var iconOnly = false
     /// Czarna pigułka (główny przycisk) albo biała, jak okrągłe przyciski obok.
@@ -296,40 +306,98 @@ struct PasteControl: UIViewRepresentable {
         PasteView(iconOnly: iconOnly, primary: primary)
     }
 
-    func updateUIView(_ view: PasteView, context: Context) {
-        view.isEnabled = context.environment.isEnabled
-    }
+    func updateUIView(_ view: PasteView, context: Context) {}
 
     final class PasteView: UIView {
-        private let control: UIPasteControl
-
-        var isEnabled: Bool {
-            get { control.isEnabled }
-            set { control.isEnabled = newValue }
-        }
+        private let iconOnly: Bool
+        private let primary: Bool
+        private var control: UIPasteControl?
+        private var observers: [NSObjectProtocol] = []
 
         init(iconOnly: Bool, primary: Bool) {
-            let configuration = UIPasteControl.Configuration()
-            configuration.displayMode = iconOnly ? .iconOnly : .iconAndLabel
-            configuration.cornerStyle = .capsule
-            configuration.baseBackgroundColor = UIColor(primary ? Theme.accent : Theme.surface)
-            configuration.baseForegroundColor = UIColor(primary ? Theme.onAccent : Theme.ink)
-            control = UIPasteControl(configuration: configuration)
+            self.iconOnly = iconOnly
+            self.primary = primary
             super.init(frame: .zero)
-            pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
-                "public.image", "public.utf8-plain-text", "public.plain-text", "public.text", "public.url",
-            ])
-            control.target = self
-            control.frame = bounds
-            control.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            addSubview(control)
+
+            // Typy wprost z klas: samo „public.image” nie wystarcza, bo schowek trzyma np. „public.png”.
+            let accepted = UIPasteConfiguration(forAccepting: UIImage.self)
+            accepted.addTypeIdentifiers(forAccepting: NSString.self)
+            accepted.addTypeIdentifiers(forAccepting: NSURL.self)
+            pasteConfiguration = accepted
+            install()
+
+            // Przytrzymanie pokazuje podpis i odbiera dotyk przyciskowi, więc nic się nie wkleja.
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+            hold.minimumPressDuration = 0.35
+            addGestureRecognizer(hold)
+
+            for name in [UIPasteboard.changedNotification, UIApplication.didBecomeActiveNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    // System najpierw sam sprawdza schowek – poprawiamy dopiero, gdyby tego nie zrobił.
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        self?.repair()
+                    }
+                })
+            }
         }
 
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) nieużywane") }
 
+        deinit {
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        }
+
+        /// Kolory są stałe od utworzenia, dlatego przy zmianie motywu powstaje nowy przycisk.
+        private func install() {
+            let configuration = UIPasteControl.Configuration()
+            configuration.displayMode = iconOnly ? .iconOnly : .iconAndLabel
+            configuration.cornerStyle = .capsule
+            configuration.baseBackgroundColor = UIColor(primary ? Theme.accent : Theme.surface).resolvedColor(with: traitCollection)
+            configuration.baseForegroundColor = UIColor(primary ? Theme.onAccent : Theme.ink).resolvedColor(with: traitCollection)
+            let fresh = UIPasteControl(configuration: configuration)
+            fresh.target = self
+            fresh.frame = bounds
+            fresh.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            control?.removeFromSuperview()
+            addSubview(fresh)
+            control = fresh
+        }
+
+        /// Szary przycisk mimo pełnego schowka: nowy przycisk sprawdza schowek od początku.
+        private func repair() {
+            guard window != nil, control?.isEnabled == false, Self.hasContent else { return }
+            install()
+        }
+
+        /// Samo sprawdzenie rodzaju, bez czytania treści – iOS o nic wtedy nie pyta.
+        static var hasContent: Bool {
+            let pasteboard = UIPasteboard.general
+            return pasteboard.hasStrings || pasteboard.hasImages || pasteboard.hasURLs
+        }
+
+        override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+            super.traitCollectionDidChange(previous)
+            if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { install() }
+        }
+
         override func paste(itemProviders: [NSItemProvider]) {
             PhonePaste.send(itemProviders)
+        }
+
+        @objc private func held(_ gesture: UILongPressGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                let detail = Self.hasContent
+                    ? "Wysyła do schowka komputera to, co masz skopiowane na iPhonie."
+                    : "Wysyła schowek iPhone'a na komputer. Teraz jest szary, bo nic nie masz skopiowane."
+                HintCenter.shared.show(ButtonHint(title: "Wklej na PC", detail: detail), at: convert(bounds, to: nil))
+            case .ended, .cancelled, .failed:
+                HintCenter.shared.release()
+            default:
+                break
+            }
         }
     }
 }

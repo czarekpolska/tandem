@@ -1191,7 +1191,7 @@
                             <DockPanel x:Name="ResetConfirm" Margin="36,12,0,0" Visibility="Collapsed">
                                 <Button DockPanel.Dock="Right" Content="Anuluj" Margin="8,0,0,0" Click="ResetCancel_Click" />
                                 <Button DockPanel.Dock="Right" Content="Rozłącz" Click="ResetConfirm_Click" Foreground="{DynamicResource DangerBrush}" />
-                                <TextBlock Text="Na pewno? Telefon trzeba będzie sparować od nowa." Foreground="{DynamicResource DangerBrush}"
+                                <TextBlock Text="Na pewno? Zostanie samo okno z nowym kodem QR." Foreground="{DynamicResource DangerBrush}"
                                            VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
                         </StackPanel>

@@ -50,7 +50,7 @@ final class CameraModel: ObservableObject {
     }
 
     func selectLens(_ lens: CameraLens) {
-        guard lens != settings.lens else { return }
+        guard lens != settings.lens || settings.zoom > 1.05 else { return } // ten sam obiektyw: powrót do 1×
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         change { $0.lens = lens; $0.zoom = 1 }
     }
@@ -109,11 +109,22 @@ final class CameraModel: ObservableObject {
         if !paused { streamer.start() }
     }
 
-    func setZoom(_ zoom: Double) {
-        let maxZoom = info?.maxZoom ?? 5
-        let clamped = min(max(zoom, 1), maxZoom)
-        guard abs(clamped - settings.zoom) > 0.01 else { return }
-        change { $0.zoom = clamped }
+    /// Przybliżenie na ekranie, liczone jak w Aparacie (0,5 · 1 · 3 · 7,5…).
+    var magnification: Double { settings.lens.magnification * settings.zoom }
+
+    /// Szczypanie: zoom idzie przez wszystkie tylne obiektywy, a właściwy wybiera się sam.
+    func setMagnification(_ value: Double) {
+        guard settings.lens != .front, let widest = CameraLens.back.first, let longest = CameraLens.back.last else {
+            let zoom = min(max(value, 1), min(info?.maxZoom ?? 5, 5))
+            if abs(zoom - settings.zoom) > 0.01 { change { $0.zoom = zoom } }
+            return
+        }
+        // Dalej niż 5× za ostatnim obiektywem obraz to już tylko powiększone piksele.
+        let clamped = min(max(value, widest.magnification), longest.magnification * 5)
+        let (lens, zoom) = CameraLens.at(magnification: clamped)
+        guard lens != settings.lens || abs(zoom - settings.zoom) > 0.01 else { return }
+        if lens != settings.lens { UISelectionFeedbackGenerator().selectionChanged() }
+        change { $0.lens = lens; $0.zoom = zoom }
     }
 
     func focus(at point: CGPoint) {
@@ -315,12 +326,14 @@ private struct CameraScreen: View {
         ZStack {
             HStack {
                 CameraButton(icon: model.settings.torch > 0.01 ? "flashlight.on.fill" : "flashlight.off.fill",
-                             title: "Latarka", active: model.settings.torch > 0.01, angle: model.uiAngle) { model.toggleTorch() }
+                             title: "Latarka", detail: "Włącza i gasi lampę. Moc ustawisz suwakiem, który się pokaże.",
+                             active: model.settings.torch > 0.01, angle: model.uiAngle) { model.toggleTorch() }
                     .opacity(hasTorch ? 1 : 0)
                     .disabled(!hasTorch)
                     .accessibilityHidden(!hasTorch)
                 Spacer(minLength: 8)
-                CameraButton(icon: "circle.grid.3x3.fill", title: "Opcje aparatu", active: model.panel != nil, angle: model.uiAngle) {
+                CameraButton(icon: "circle.grid.3x3.fill", title: "Opcje aparatu", detail: "Jasność, ostrość, odbicie, stabilizacja, rozdzielczość i jakość.",
+                             active: model.panel != nil, angle: model.uiAngle) {
                     model.panel = model.panel == nil ? .options : nil
                 }
             }
@@ -334,14 +347,24 @@ private struct CameraScreen: View {
 
     private var controls: some View {
         HStack {
-            CameraButton(icon: "moon.fill", title: "Wygaś ekran", active: false, angle: model.uiAngle) { model.dimNow() }
+            CameraButton(icon: "moon.fill", title: "Wygaś ekran", detail: "Ekran gaśnie, a obraz dalej leci na komputer. Stuknij, aby wrócić.",
+                         active: false, angle: model.uiAngle) { model.dimNow() }
             Spacer()
-            ShutterButton(on: model.showsVideo) { model.shutter() }
+            ShutterButton(on: model.showsVideo, hint: shutterHint, angle: model.uiAngle) { model.shutter() }
                 .disabled(!model.canUseShutter)
             Spacer()
-            CameraButton(icon: "arrow.triangle.2.circlepath", title: "Przód albo tył", active: false, angle: model.uiAngle) { model.flip() }
+            CameraButton(icon: "arrow.triangle.2.circlepath", title: "Przód albo tył", detail: "Przełącza między przednim aparatem a ostatnio używanym tylnym.",
+                         active: false, angle: model.uiAngle) { model.flip() }
         }
         .padding(.horizontal, 28)
+    }
+
+    private var shutterHint: ButtonHint {
+        if model.paused { return ButtonHint(title: "Włącz obraz", detail: "Komputer znowu zacznie dostawać obraz z kamery.") }
+        if model.state == .live { return ButtonHint(title: "Wstrzymaj obraz", detail: "Komputer przestaje dostawać obraz, dopóki nie włączysz go znowu.") }
+        return model.localPreview
+            ? ButtonHint(title: "Wyłącz podgląd", detail: "Aparat zaśnie i poczeka na aplikację na komputerze.")
+            : ButtonHint(title: "Podgląd na iPhonie", detail: "Sprawdź kadr przed rozmową. Na komputer nic jeszcze nie leci.")
     }
 
     // MARK: Podgląd
@@ -350,9 +373,9 @@ private struct CameraScreen: View {
         ZStack {
             Color(hex: 0x161617)
             CameraPreview(session: model.streamer.session,
-                          zoom: model.settings.zoom,
+                          zoom: model.magnification,
                           onFocus: { model.focus(at: $0) },
-                          onZoom: { model.setZoom($0) })
+                          onZoom: { model.setMagnification($0) })
                 .opacity(model.showsVideo ? 1 : 0)
             if !model.showsVideo {
                 WaitingInfo(state: model.state, paused: model.paused)
@@ -409,16 +432,17 @@ private struct CameraScreen: View {
 
 enum CameraPanel { case options, exposure, torch }
 
-/// Okrągły przycisk Kamery; włączony jest żółty, jak w Aparacie.
+/// Okrągły przycisk Kamery; włączony jest żółty, jak w Aparacie. Przytrzymanie pokazuje podpis.
 private struct CameraButton: View {
     let icon: String
     let title: String
+    let detail: String
     let active: Bool
     let angle: Double
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        HintButton(hint: ButtonHint(title: title, detail: detail), angle: angle, action: action) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(active ? Color.black : Color.white)
@@ -427,8 +451,6 @@ private struct CameraButton: View {
                 .background(active ? Theme.accentOnDark : Color(hex: 0x262628), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(title)
         .accessibilityAddTraits(active ? [.isSelected] : [])
     }
 }
@@ -436,10 +458,12 @@ private struct CameraButton: View {
 /// Biały pierścień z czerwonym środkiem: koło = włącz, kwadrat = wstrzymaj.
 private struct ShutterButton: View {
     let on: Bool
+    let hint: ButtonHint
+    let angle: Double
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        HintButton(hint: hint, angle: angle, action: action) {
             ZStack {
                 Circle().strokeBorder(.white, lineWidth: 4)
                 RoundedRectangle(cornerRadius: on ? 7 : 29, style: .continuous)
@@ -450,8 +474,6 @@ private struct ShutterButton: View {
             .contentShape(Circle())
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: on)
         }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(on ? "Wstrzymaj obraz" : "Włącz obraz")
     }
 }
 
@@ -761,7 +783,7 @@ private struct DimmedView: View {
 }
 
 /// Podgląd z aparatu (warstwa AVFoundation – rysuje GPU, bez kopiowania klatek).
-/// Stuknięcie = ostrość i ekspozycja w tym miejscu, szczypanie = zoom.
+/// Stuknięcie = ostrość i ekspozycja w tym miejscu, szczypanie = zoom przez wszystkie obiektywy.
 private struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let zoom: Double
@@ -864,14 +886,8 @@ private struct LensPicker: View {
     }
 
     private func zoomLabel(_ lens: CameraLens) -> String {
-        let base: Double
-        switch lens {
-        case .ultraWide: base = 0.5
-        case .tele: base = Double(lens.label.replacingOccurrences(of: "×", with: "")
-            .replacingOccurrences(of: ",", with: ".")) ?? 2
-        default: base = 1
-        }
-        return String(format: "%.1f×", base * model.settings.zoom).replacingOccurrences(of: ".", with: ",")
+        let value = model.magnification
+        return String(format: value < 9.95 ? "%.1f×" : "%.0f×", value).replacingOccurrences(of: ".", with: ",")
     }
 }
 

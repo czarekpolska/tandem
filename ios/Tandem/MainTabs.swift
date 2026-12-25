@@ -60,6 +60,15 @@ struct MainTabs: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !barVisibility.hidden {
                 GlassTabBar(tab: $tab)
+                    // Pod szklanym paskiem treść przygasa, żeby napisy z listy nie mieszały się z ikonami.
+                    .background(alignment: .bottom) {
+                        if tab != .camera {
+                            LinearGradient(colors: [Theme.window.opacity(0), Theme.window.opacity(0.92)], startPoint: .top, endPoint: .center)
+                                .frame(height: 96)
+                                .ignoresSafeArea(edges: .bottom)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

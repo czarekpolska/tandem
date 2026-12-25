@@ -76,6 +76,9 @@ public sealed class CameraLink
         _current?.SendJson(new { cmd = "set", settings });
     }
 
+    /// <summary>Koniec parowania: zamyka połączenie kamery ze starym kluczem.</summary>
+    public void DisconnectPhone() => _current?.Abort();
+
     /// <summary>Ostrość i ekspozycja w punkcie obrazu (0–1, tak jak widać go na PC).</summary>
     public void Focus(double x, double y) => _current?.SendJson(new { cmd = "focus", x, y });
 

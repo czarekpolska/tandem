@@ -57,40 +57,104 @@ private struct SystemSettingsRow: View {
 
 struct AppearancePage: View {
     @AppStorage(AppTheme.key) private var theme: AppTheme = .system
+    @AppStorage(ThemeSchedule.dayKey) private var day = ThemeSchedule.defaultDay
+    @AppStorage(ThemeSchedule.nightKey) private var night = ThemeSchedule.defaultNight
 
     var body: some View {
         SettingsPage(title: "Wygląd") {
-            SettingsGroup(title: "Motyw", note: "„Jak iPhone” zmienia się razem z systemem, na przykład wieczorem.") {
+            SettingsGroup(title: "Motyw", note: note) {
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(AppTheme.allCases) { option in
-                        Button {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            theme = option
-                        } label: {
-                            VStack(spacing: 12) {
-                                ThemePreview(theme: option)
-                                    .padding(3)
-                                    .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous)
-                                        .strokeBorder(theme == option ? Theme.ink : .clear, lineWidth: 2))
-                                Text(option.title)
-                                    .font(.subheadline.weight(theme == option ? .semibold : .regular))
-                                    .foregroundStyle(Theme.ink)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
+                        ThemeOption(option: option, selected: theme == option) { point in
+                            guard theme != option else { return }
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { theme = option }
+                            ThemeController.shared.apply(from: point)
                         }
-                        .buttonStyle(PressStyle())
-                        .accessibilityAddTraits(theme == option ? [.isSelected] : [])
                     }
                 }
                 .padding(.vertical, 18)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 4)
             }
+
+            if theme == .schedule {
+                SettingsGroup(title: "Kiedy zmieniać", note: scheduleNote) {
+                    TimeRow(icon: "sun.max", title: "Dzień od", minutes: $day)
+                    RowDivider()
+                    TimeRow(icon: "moon", title: "Noc od", minutes: $night)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                .onChange(of: day) { _ in ThemeController.shared.refresh() }
+                .onChange(of: night) { _ in ThemeController.shared.refresh() }
+            }
+        }
+    }
+
+    private var note: LocalizedStringKey {
+        switch theme {
+        case .light, .dark: return "Zawsze taki sam, niezależnie od ustawień iPhone'a."
+        case .system: return "Zmienia się razem z wyglądem ustawionym w iPhonie."
+        case .schedule: return "W dzień jasny, w nocy ciemny. Godziny ustawiasz niżej."
+        }
+    }
+
+    private var scheduleNote: LocalizedStringKey {
+        let schedule = ThemeSchedule(day: day, night: night)
+        guard let next = schedule.nextChange() else { return "Obie godziny są takie same, więc motyw zostaje jasny." }
+        let time = TimeText.short(next)
+        return schedule.isNight() ? "Teraz jest noc. Jasny wróci o \(time)." : "Teraz jest dzień. Ciemny włączy się o \(time)."
+    }
+}
+
+/// Wiersz z godziną (zapisaną jako minuty od północy).
+private struct TimeRow: View {
+    let icon: String
+    let title: String
+    @Binding var minutes: Int
+
+    var body: some View {
+        LookRow(icon: icon, title: title) {
+            DatePicker(title, selection: Binding(get: { ThemeSchedule.date(minutes) },
+                                                 set: { minutes = ThemeSchedule.minutes($0) }),
+                       displayedComponents: .hourAndMinute)
+                .labelsHidden()
+                .environment(\.locale, Locale(identifier: "pl_PL"))
         }
     }
 }
 
-/// Mały rysunek Aktywności w danym motywie („Jak iPhone” = pół na pół).
+private struct ThemeOption: View {
+    let option: AppTheme
+    let selected: Bool
+    /// Środek rysunku na ekranie – stąd rozlewa się nowy motyw.
+    let choose: (CGPoint) -> Void
+    @State private var center = CGPoint.zero
+
+    var body: some View {
+        Button {
+            choose(center)
+        } label: {
+            VStack(spacing: 10) {
+                ThemePreview(theme: option)
+                    .padding(3)
+                    .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .strokeBorder(selected ? Theme.ink : .clear, lineWidth: 2))
+                    .onScreenFrame { center = CGPoint(x: $0.midX, y: $0.midY) }
+                Text(option.title)
+                    .font(.footnote.weight(selected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(Theme.ink)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// Mały rysunek Aktywności w danym motywie („Jak iPhone” = na skos, „Dzień i noc” = góra i dół ze słońcem i księżycem).
 private struct ThemePreview: View {
     let theme: AppTheme
 
@@ -100,11 +164,30 @@ private struct ThemePreview: View {
             if theme == .system {
                 Mini(dark: true).clipShape(Half())
             }
+            if theme == .schedule {
+                Mini(dark: true).clipShape(Lower())
+                VStack(spacing: 14) {
+                    Image(systemName: "sun.max.fill").foregroundStyle(Color(hex: 0xF5A623))
+                    Image(systemName: "moon.fill").foregroundStyle(.white)
+                }
+                .font(.system(size: 17))
+                .padding(.vertical, 10)
+                .padding(.horizontal, 8)
+                .background(Color(hex: 0x6F93B5), in: Capsule())
+            }
         }
         .frame(width: 84, height: 172)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.rim.opacity(0.7), lineWidth: 1))
+        .scaleEffect(68 / 84)
+        .frame(width: 68, height: 139)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.rim.opacity(0.7), lineWidth: 1))
         .accessibilityHidden(true)
+    }
+
+    private struct Lower: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path(CGRect(x: rect.minX, y: rect.midY, width: rect.width, height: rect.height / 2))
+        }
     }
 
     private struct Half: Shape {
@@ -603,10 +686,7 @@ struct AboutPage: View {
             .buttonStyle(WideStyle())
             .disabled(busy)
 
-            Text("Written by Claude for Czarek")
-                .font(.footnote)
-                .foregroundStyle(Theme.inkMuted)
-                .frame(maxWidth: .infinity)
+            CreditLine()
         }
         .task {
             await computer.refresh(store.pairing)

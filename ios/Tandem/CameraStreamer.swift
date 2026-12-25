@@ -357,7 +357,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 self.configureIfNeeded()
                 if !self.session.isRunning {
                     self.session.startRunning()
-                    self.applyDeviceSettings(resetZoom: false) // latarka gaśnie razem z sesją
+                    self.applyDeviceSettings() // latarka gaśnie razem z sesją
                 }
             } else if self.session.isRunning {
                 self.session.stopRunning()
@@ -387,12 +387,12 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         configured = true
         applyFormat()
         applyConnectionSettings()
-        applyDeviceSettings(resetZoom: false)
+        applyDeviceSettings()
     }
 
     /// Podpina obiektyw (w trakcie beginConfiguration/commitConfiguration).
     private func attachInput(for lens: CameraLens) -> Bool {
-        guard let device = lens.device(), let input = try? AVCaptureDeviceInput(device: device) else { return false }
+        guard let device = lens.captureDevice, let input = try? AVCaptureDeviceInput(device: device) else { return false }
         if let current = session.inputs.first { session.removeInput(current) }
         guard session.canAddInput(input) else { return false }
         session.addInput(input)
@@ -416,14 +416,28 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
+    /// Największy zoom w obrębie wybranego obiektywu.
+    private func maxZoom(of device: AVCaptureDevice) -> Double {
+        max(1, min(Double(device.maxAvailableVideoZoomFactor) / activeLens.start, 10))
+    }
+
+    /// Zoom obiektywu przeliczony na wspólny aparat (urządzenie musi być zablokowane do zmian). Bez tego wspólny
+    /// aparat stałby na zoomie 1, czyli na obiektywie ultraszerokim.
+    private func applyZoom(to device: AVCaptureDevice, smoothly: Bool = false) {
+        let factor = CGFloat(activeLens.start * min(max(settings.zoom, 1), maxZoom(of: device)))
+        if smoothly, session.isRunning {
+            device.ramp(toVideoZoomFactor: factor, withRate: 7)
+        } else if abs(device.videoZoomFactor - factor) > 0.001 || device.isRampingVideoZoom {
+            device.videoZoomFactor = factor
+        }
+    }
+
     /// Zoom, ostrość/ekspozycja (blokada), jasność i latarka.
-    private func applyDeviceSettings(resetZoom: Bool) {
+    private func applyDeviceSettings(smoothZoom: Bool = false) {
         guard let device, (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
 
-        if resetZoom { settings.zoom = 1 }
-        let maxZoom = min(device.maxAvailableVideoZoomFactor, 10)
-        device.videoZoomFactor = CGFloat(min(max(settings.zoom, 1), Double(maxZoom)))
+        applyZoom(to: device, smoothly: smoothZoom)
 
         if settings.locked {
             if device.isFocusModeSupported(.locked) { device.focusMode = .locked }
@@ -452,7 +466,7 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private func reportDeviceInfo() {
         guard let device else { return }
         let info = DeviceInfo(lens: activeLens,
-                              maxZoom: Double(min(device.maxAvailableVideoZoomFactor, 10)),
+                              maxZoom: maxZoom(of: device),
                               hasTorch: device.hasTorch,
                               minBias: Double(device.minExposureTargetBias),
                               maxBias: Double(device.maxExposureTargetBias))
@@ -486,14 +500,18 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 return
             }
 
-            if new.lens != old.lens {
+            // Inny obiektyw tego samego (wspólnego) aparatu: obraz leci dalej, zmienia się tylko zoom.
+            let sameCamera = new.lens != old.lens && self.device != nil && new.lens.captureDevice == self.device
+            if sameCamera {
+                self.activeLens = new.lens
+                self.reportDeviceInfo()
+            } else if new.lens != old.lens {
                 self.session.beginConfiguration()
                 if !self.attachInput(for: new.lens) { _ = self.attachInput(for: old.lens) }
                 self.session.commitConfiguration()
                 self.applyFormat()
                 self.applyConnectionSettings()
-                self.applyDeviceSettings(resetZoom: true)
-                self.settings.save()
+                self.applyDeviceSettings()
                 self.publishSettings()
                 self.videoQueue.async { self.forceKeyframe = true }
                 return
@@ -504,7 +522,9 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             if new.mirrored != old.mirrored || new.stabilization != old.stabilization || new.resolution != old.resolution {
                 self.applyConnectionSettings()
             }
-            self.applyDeviceSettings(resetZoom: false)
+            // Wybrany przycisk obiektywu (zoom od początku) – płynny dojazd; przy szczypaniu zoom idzie prosto za palcami.
+            let jump = abs(old.lens.magnification * old.zoom / new.lens.magnification - 1) > 0.1
+            self.applyDeviceSettings(smoothZoom: new.zoom == 1 && jump)
             self.publishSettings()
         }
     }
@@ -610,6 +630,12 @@ final class CameraStreamer: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             } else {
                 actualFps = 30
             }
+        }
+
+        // Zmiana formatu ustawia zoom od nowa.
+        if (try? device.lockForConfiguration()) != nil {
+            applyZoom(to: device)
+            device.unlockForConfiguration()
         }
 
         let quality = settings.quality

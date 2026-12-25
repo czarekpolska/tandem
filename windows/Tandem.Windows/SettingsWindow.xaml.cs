@@ -626,8 +626,7 @@ public partial class SettingsWindow : Window
     private void ResetConfirm_Click(object sender, RoutedEventArgs e)
     {
         ResetCancel_Click(sender, e);
-        App.Current.ResetPairing();
-        Refresh();
+        App.Current.ResetPairing(); // zamyka też to okno
     }
 
     // ---------------------------------------------------------------- pliki

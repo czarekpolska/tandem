@@ -36,6 +36,8 @@ struct SettingsView: View {
                         category("info.circle", "O programie",
                                  value: updates.phoneUpdate == nil ? UpdateChecker.currentVersion : "Nowa wersja") { AboutPage() }
                     }
+                    CreditLine()
+                        .padding(.top, 6)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
@@ -93,6 +95,18 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Podpis na dole Ustawień.
+struct CreditLine: View {
+    var body: some View {
+        Text(verbatim: "Written by: Claude <> For Czarek <> Wersja \(UpdateChecker.currentVersion)")
+            .font(.footnote)
+            .foregroundStyle(Theme.inkMuted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity)
     }
 }
 

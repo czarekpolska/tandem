@@ -4,7 +4,6 @@ struct ContentView: View {
     @EnvironmentObject private var store: PairingStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var showScanner = false
-    @AppStorage(AppTheme.key) private var theme: AppTheme = .system
 
     var body: some View {
         Group {
@@ -35,6 +34,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 BackgroundKeeper.shared.leave()
+                ThemeController.shared.refresh()
                 LinkClient.shared.setBackground(false)
                 Task { await store.connect() }
                 LinkClient.shared.start(store.pairing)
@@ -63,8 +63,8 @@ struct ContentView: View {
             BluetoothBeacon.shared.refresh(store.pairing)
         }
         .task { await store.connect() }
-        .onAppear { AppTheme.applySaved() }
-        .onChange(of: theme) { $0.apply() }
+        .overlay { HintOverlay() }
+        .onAppear { ThemeController.shared.start() }
     }
 }
 

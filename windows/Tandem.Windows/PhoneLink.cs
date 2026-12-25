@@ -139,6 +139,20 @@ public sealed class PhoneLink
         });
     }
 
+    /// <summary>Koniec parowania: telefon dostaje {"event":"unpaired"} (wraca do ekranu parowania) i traci połączenie.</summary>
+    public async Task UnpairAsync()
+    {
+        var session = _current;
+        if (session is null) return;
+        try
+        {
+            await session.SendAsync("{\"event\":\"unpaired\"}").WaitAsync(TimeSpan.FromSeconds(2));
+            await Task.Delay(500); // przerwane połączenie mogłoby zgubić wiadomość, która jeszcze nie dotarła
+        }
+        catch (Exception ex) when (ex is PhoneLinkException or TimeoutException) { /* telefon i tak już się rozłączył */ }
+        session.Abort();
+    }
+
     private sealed class Pending(Action<int, byte[]>? onBinary, Action<int, int>? onProgress)
     {
         public readonly TaskCompletionSource<JsonElement> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);

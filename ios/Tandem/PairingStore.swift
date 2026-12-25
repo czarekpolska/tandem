@@ -124,7 +124,24 @@ final class PairingStore: ObservableObject {
         return true
     }
 
+    /// „Rozłącz komputer” w Ustawieniach. Komputer też się o tym dowiaduje (jeśli jest w zasięgu).
     func unpair() {
+        if let pairing {
+            Task { try? await PCClient.unpair(pairing) }
+        }
+        forgetPC()
+    }
+
+    /// Parowanie skończył komputer: powiedział to sam albo nie przyjmuje już naszego klucza.
+    /// token: klucz, którego to dotyczy – spóźniona odpowiedź nie może skasować nowego parowania.
+    func unpairedByPC(token: String) {
+        guard let current = pairing, current.token == token else { return }
+        let name = current.pcName
+        forgetPC()
+        status = .failed("\(name) zakończył parowanie. Zeskanuj nowy kod QR z komputera.")
+    }
+
+    private func forgetPC() {
         ActivityStore.shared.clearCache()
         pairing = nil
         status = .idle
@@ -140,9 +157,15 @@ final class PairingStore: ObservableObject {
         await ActivityStore.shared.applyPending() // „Stuknij, aby wkleić z PC” – najpierw, bez czekania na połączenie
         do {
             let (ip, response) = try await PCClient.hello(current, deviceName: UIDevice.current.name)
+            guard pairing?.token == current.token else { return } // rozłączono albo sparowano od nowa w trakcie łączenia
             remember(ip: ip, pcName: response.pcName)
             status = .connected(pcName: response.pcName)
+        } catch PCClientError.unauthorized {
+            // Odpowiedział nasz komputer (certyfikat się zgadza), ale klucz jest już nieważny – ponawianie nic nie da.
+            unpairedByPC(token: current.token)
+            return
         } catch {
+            guard pairing?.token == current.token else { return }
             status = .failed(error.localizedDescription)
             return
         }

@@ -17,8 +17,38 @@ enum CameraLens: String, Codable, CaseIterable, Identifiable {
 
     var position: AVCaptureDevice.Position { self == .front ? .front : .back }
 
+    /// Sam obiektyw (do sprawdzenia, czy jest, i do policzenia przybliżenia). Obraz bierzemy z `captureDevice`.
     func device() -> AVCaptureDevice? {
         AVCaptureDevice.default(deviceType, for: .video, position: position)
+    }
+
+    /// Aparat, z którego leci obraz: tylne obiektywy razem jako jeden (`BackCamera`), przedni osobno.
+    var captureDevice: AVCaptureDevice? {
+        BackCamera.starts[self] == nil ? device() : BackCamera.device
+    }
+
+    /// Od jakiego zoomu wspólnego aparatu zaczyna się ten obiektyw (1, gdy pracuje sam).
+    var start: Double { BackCamera.starts[self] ?? 1 }
+
+    /// Przybliżenie jak w Aparacie: 0,5 · 1 · 3.
+    var magnification: Double { Self.magnifications[self] ?? 1 }
+
+    private static let magnifications: [CameraLens: Double] = Dictionary(uniqueKeysWithValues: available.map { lens -> (CameraLens, Double) in
+        if let start = BackCamera.starts[lens], let wide = BackCamera.starts[.wide] { return (lens, start / wide) }
+        switch lens {
+        case .ultraWide: return (lens, 0.5)
+        case .tele: return (lens, lens.teleRatio ?? 2)
+        case .wide, .front: return (lens, 1)
+        }
+    })
+
+    /// Tylne obiektywy od najszerszego.
+    static let back: [CameraLens] = available.filter { $0 != .front }.sorted { $0.magnification < $1.magnification }
+
+    /// Obiektyw i jego zoom dla przybliżenia z ekranu (np. 1,8× = 1× z zoomem 1,8; 3,6× = 3× z zoomem 1,2).
+    static func at(magnification value: Double) -> (lens: CameraLens, zoom: Double) {
+        let lens = back.last { $0.magnification <= value + 0.001 } ?? back.first ?? .wide
+        return (lens, max(value / lens.magnification, 1))
     }
 
     /// Obiektywy, które ma ten iPhone.
@@ -33,15 +63,48 @@ enum CameraLens: String, Codable, CaseIterable, Identifiable {
         case .wide: return "1×"
         case .front: return "Przód"
         case .tele:
-            guard let tele = device(), let wide = CameraLens.wide.device() else { return "Tele" }
-            let ratio = tan(Double(wide.activeFormat.videoFieldOfView) * .pi / 360)
-                / tan(Double(tele.activeFormat.videoFieldOfView) * .pi / 360)
+            guard let ratio = teleRatio else { return "Tele" }
             let rounded = (ratio * 2).rounded() / 2
             return rounded == rounded.rounded()
                 ? "\(Int(rounded))×"
                 : String(format: "%.1f×", rounded).replacingOccurrences(of: ".", with: ",")
         }
     }
+}
+
+private extension CameraLens {
+    /// Ile razy tele przybliża względem głównego (z kątów widzenia).
+    var teleRatio: Double? {
+        guard let tele = CameraLens.tele.device(), let wide = CameraLens.wide.device() else { return nil }
+        return tan(Double(wide.activeFormat.videoFieldOfView) * .pi / 360)
+            / tan(Double(tele.activeFormat.videoFieldOfView) * .pi / 360)
+    }
+}
+
+/// Tylne obiektywy połączone w jeden aparat. Zoom przechodzi przez nie płynnie, a iOS sam zmienia obiektyw
+/// w odpowiedniej chwili – także wtedy, gdy przy słabym świetle albo z bliska lepszy obraz da główny niż tele.
+enum BackCamera {
+    /// nil = iPhone z jednym tylnym obiektywem.
+    static let device: AVCaptureDevice? = {
+        for type in [AVCaptureDevice.DeviceType.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera] {
+            if let device = AVCaptureDevice.default(type, for: .video, position: .back) { return device }
+        }
+        return nil
+    }()
+
+    /// Zoom wspólnego aparatu, od którego zaczyna się każdy obiektyw, np. ultraszeroki 1, główny 2, tele 6.
+    static let starts: [CameraLens: Double] = {
+        guard let device else { return [:] }
+        let lenses: [CameraLens]
+        switch device.deviceType {
+        case .builtInTripleCamera: lenses = [.ultraWide, .wide, .tele]
+        case .builtInDualWideCamera: lenses = [.ultraWide, .wide]
+        default: lenses = [.wide, .tele]
+        }
+        let steps = [1.0] + device.virtualDeviceSwitchOverVideoZoomFactors.map(\.doubleValue)
+        guard steps.count == lenses.count else { return [:] }
+        return Dictionary(uniqueKeysWithValues: zip(lenses, steps))
+    }()
 }
 
 /// Rozdzielczość obrazu wysyłanego na PC.

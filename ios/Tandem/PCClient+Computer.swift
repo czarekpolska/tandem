@@ -32,6 +32,11 @@ extension PCClient {
         return try JSONDecoder().decode(PCInfo.self, from: r.data)
     }
 
+    /// „Rozłącz komputer” na iPhonie: PC zmienia klucz i pokazuje nowy kod QR. Starszy Tandem na PC tego nie zna (404).
+    static func unpair(_ pairing: Pairing) async throws {
+        _ = try await request(pairing, method: "POST", path: "/api/unpair", body: Data("{}".utf8))
+    }
+
     /// Blokada komputera (jak Win+L).
     static func lockPC(_ pairing: Pairing) async throws {
         let r = try await request(pairing, method: "POST", path: "/api/pc/lock", body: Data("{}".utf8))

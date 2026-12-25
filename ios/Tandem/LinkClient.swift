@@ -19,6 +19,7 @@ import UIKit
 ///               {"cmd":"phone.call"|"phone.sms","number":"…"}
 ///               {"cmd":"clipboard.set","text":"…"|"entryId":"…"} · {"id":11,"cmd":"camera.open"}
 ///               {"event":"ping"} – bez odpowiedzi: podtrzymanie połączenia (co 5 s, w tle co minutę)
+///               {"event":"unpaired"} – bez odpowiedzi: na PC rozłączono ten telefon, wracamy do ekranu parowania
 ///               {"event":"history"} – bez odpowiedzi: zmieniła się historia schowka/plików na PC
 /// telefon → PC: {"id":7,"ok":true,"result":{…}} | {"id":7,"ok":false,"code":"photos-denied","error":"…"}
 ///               {"type":"progress","id":9,"done":1,"total":3}
@@ -276,6 +277,9 @@ final class LinkClient: ObservableObject {
         if let event = json["event"] as? String {
             if event == "ping" { pcPings = true }
             if event == "history" { DispatchQueue.main.async { self.historyEvents += 1 } }
+            if event == "unpaired", let token = pairing?.token {
+                Task { @MainActor in ActivityStore.shared.store?.unpairedByPC(token: token) }
+            }
             return
         }
         guard let id = (json["id"] as? NSNumber)?.intValue,

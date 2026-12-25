@@ -75,7 +75,7 @@ struct ComputerSheet: View {
                 }
 
                 HStack(spacing: 10) {
-                    LockPCButton {
+                    LockPCButton(hinted: false) {
                         Label("Zablokuj", systemImage: "lock")
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(Theme.onAccent)
@@ -372,6 +372,18 @@ private struct TabFramesKey: PreferenceKey {
 
 /// Przycisk z własnym wyglądem: pyta o potwierdzenie i blokuje PC.
 struct LockPCButton<Content: View>: View {
+    @ViewBuilder
+    private var button: some View {
+        if hinted {
+            HintButton(hint: ButtonHint(title: "Zablokuj komputer", detail: "Jak Win+L. Tandem najpierw zapyta, a odblokujesz na komputerze."),
+                       action: { confirm = true }) { content }
+        } else {
+            Button { confirm = true } label: { content }.buttonStyle(PressStyle())
+        }
+    }
+
+    /// Podpis po przytrzymaniu – dla przycisku z samą ikoną. W arkuszu jest napis, a podpis i tak byłby pod arkuszem.
+    var hinted = true
     @ViewBuilder var content: Content
     @EnvironmentObject private var store: PairingStore
     @ObservedObject private var computer = ComputerStore.shared
@@ -380,8 +392,7 @@ struct LockPCButton<Content: View>: View {
     @State private var message: String?
 
     var body: some View {
-        Button { confirm = true } label: { content }
-            .buttonStyle(PressStyle())
+        button
             .confirmationDialog("Zablokować komputer?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Zablokuj", role: .destructive) {
                     Task { message = await computer.lock(store.pairing) }

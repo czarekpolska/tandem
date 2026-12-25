@@ -1,46 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Ustawienia → Wygląd: motyw aplikacji.
-enum AppTheme: String, CaseIterable, Identifiable {
-    case light, dark, system
-
-    static let key = "appTheme"
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .light: return "Jasny"
-        case .dark: return "Ciemny"
-        case .system: return "Jak iPhone"
-        }
-    }
-
-    private var style: UIUserInterfaceStyle {
-        switch self {
-        case .light: return .light
-        case .dark: return .dark
-        case .system: return .unspecified
-        }
-    }
-
-    /// Ustawiane na oknie, a nie przez `preferredColorScheme`: obejmuje też arkusze i okienka z pytaniem,
-    /// a powrót do „Jak iPhone” działa od razu.
-    @MainActor
-    func apply() {
-        for scene in UIApplication.shared.connectedScenes {
-            for window in (scene as? UIWindowScene)?.windows ?? [] {
-                window.overrideUserInterfaceStyle = style
-            }
-        }
-    }
-
-    @MainActor
-    static func applySaved() {
-        (AppTheme(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .system).apply()
-    }
-}
-
 /// Kolory systemu projektowego Tandem – te same wartości co w aplikacji na PC
 /// (windows/Shared/Theme/Colors.Light.xaml i Colors.Dark.xaml).
 enum Theme {
