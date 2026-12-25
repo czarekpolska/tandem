@@ -6,6 +6,8 @@ namespace Tandem.PcScreen;
 public sealed record MonitorInfo(int Index, string Device, int Left, int Top, int Width, int Height)
 {
     public bool Primary => Left == 0 && Top == 0;
+    /// <summary>Nazwa pokazywana na iPhonie.</summary>
+    public string Name => Primary ? "Główny" : $"Monitor {Index + 1}";
 }
 
 /// <summary>

@@ -3,7 +3,7 @@ import UIKit
 
 /// Stan Ekranu PC: łączy obraz, gesty i klawiaturę z połączeniem do komputera.
 @MainActor
-final class PCScreenModel: ObservableObject, PCTouchTarget {
+final class PCScreenModel: ObservableObject, PCTouchTarget, PCKeysTarget {
     @Published private(set) var state: PCScreenClient.State = .connecting
     @Published private(set) var screen = PCScreenClient.Screen()
     @Published private(set) var obstacle: PCScreenClient.Obstacle = .none
@@ -14,13 +14,25 @@ final class PCScreenModel: ObservableObject, PCTouchTarget {
     @Published var height: Int {
         didSet {
             UserDefaults.standard.set(height, forKey: PCScreenSettings.height)
-            client.configure(height: height, monitor: screen.monitor)
+            client.configure(height: height, monitor: monitor)
         }
     }
     /// Klawiatura iPhone'a jest na ekranie.
     @Published var typing = false
-    /// Ctrl, Alt i Shift czekają na następny klawisz albo kliknięcie.
+    /// W jej miejscu są klawisze komputera (F1–F12, strzałki…).
+    @Published var keypad = false
+    /// Ctrl, Alt, Shift i Win, które zadziałają z następnym klawiszem: trzymane palcem albo stuknięte wcześniej.
     @Published private(set) var modifiers: Set<String> = []
+    @Published private(set) var monitor = 0
+    /// Przyszła już pierwsza klatka – do tego czasu widać zdjęcie monitora.
+    @Published private(set) var hasPicture = false
+
+    private var running = false
+    private var latched: Set<String> = [] { didSet { updateModifiers() } }
+    private var held: Set<String> = [] { didSet { updateModifiers() } }
+    /// Trzymane, z którymi coś już wciśnięto: komputer dostał je jako naprawdę wciśnięte.
+    private var engaged: Set<String> = []
+    private var reminder: Task<Void, Never>?
 
     private let client: PCScreenClient
     private let store: PairingStore
@@ -38,7 +50,11 @@ final class PCScreenModel: ObservableObject, PCTouchTarget {
 
         client.onState = { [weak self] in self?.state = $0 }
         client.onObstacle = { [weak self] in self?.obstacle = $0 }
-        client.onFrame = { [weak self] in self?.canvas?.show($0) }
+        client.onFrame = { [weak self] sample in
+            guard let self, self.running else { return }
+            self.canvas?.show(sample)
+            if !self.hasPicture { withAnimation(.easeOut(duration: 0.25)) { self.hasPicture = true } }
+        }
         client.onCursor = { [weak self] in self?.canvas?.moveCursor($0, visible: $1, drawn: $2) }
         client.onCursorShape = { [weak self] in
             self?.shape = $0
@@ -54,17 +70,24 @@ final class PCScreenModel: ObservableObject, PCTouchTarget {
         }
     }
 
-    func start() {
+    func start() { start(monitor: monitor) }
+
+    func start(monitor: Int) {
         UIApplication.shared.isIdleTimerDisabled = true
-        client.start(height: height)
+        guard !running else { return } // np. powrót z Centrum sterowania: obraz leci cały czas
+        running = true
+        self.monitor = monitor
+        client.start(height: height, monitor: monitor)
     }
 
     func stop() {
         UIApplication.shared.isIdleTimerDisabled = false
         typing = false
-        modifiers = []
+        releaseModifiers()
         client.stop()
+        running = false
         state = .connecting
+        hasPicture = false
     }
 
     /// Nowy widok obrazu (także po obróceniu telefonu) dostaje to, co już wiemy, i prosi o pełną klatkę.
@@ -89,23 +112,82 @@ final class PCScreenModel: ObservableObject, PCTouchTarget {
     func toggleZoom() { canvas?.toggleZoom() }
 
     func select(monitor: Int) {
-        guard monitor != screen.monitor else { return }
+        guard monitor != self.monitor else { return }
+        self.monitor = monitor
+        hasPicture = false
         client.configure(height: height, monitor: monitor)
     }
 
     // MARK: - Klawisze
 
-    func toggle(_ modifier: String) {
-        if modifiers.remove(modifier) == nil { modifiers.insert(modifier) }
+    private func updateModifiers() {
+        let all = latched.union(held)
+        if all != modifiers { modifiers = all }
     }
 
+    /// Palec na Ctrl/Alt/Shift/Win. Samo stuknięcie zostawia klawisz „wciśnięty” do następnego (można tak ustawić kilka),
+    /// a trzymany działa z każdym klawiszem stukniętym w tym czasie.
+    func modifier(_ id: String, down: Bool) {
+        if down {
+            held.insert(id)
+            return
+        }
+        held.remove(id)
+        if engaged.remove(id) != nil {
+            client.send(["cmd": "mod", "key": id, "down": false])
+        } else if id == "win", latched.isEmpty {
+            press("win") // sam klawisz Windows: menu Start
+        } else if latched.remove(id) == nil {
+            latched.insert(id)
+        }
+        if engaged.isEmpty { reminder?.cancel() }
+    }
+
+    /// Zanim pójdzie klawisz albo klik: trzymane palcem stają się naprawdę wciśnięte, a stuknięte idą razem z nim.
     private func takeModifiers() -> [String] {
-        defer { if !modifiers.isEmpty { modifiers = [] } }
-        return modifiers.sorted()
+        for id in held.subtracting(engaged).sorted() {
+            engaged.insert(id)
+            client.send(["cmd": "mod", "key": id, "down": true])
+        }
+        if !engaged.isEmpty { remind() }
+        defer { if !latched.isEmpty { latched = [] } }
+        return latched.subtracting(engaged).sorted()
+    }
+
+    /// Komputer sam puszcza klawisz, o którym telefon milczy 5 s (np. zniknęło Wi-Fi).
+    private func remind() {
+        reminder?.cancel()
+        reminder = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled, let self, !self.engaged.isEmpty else { return }
+                for id in self.engaged { self.client.send(["cmd": "mod", "key": id, "down": true]) }
+            }
+        }
+    }
+
+    private func releaseModifiers() {
+        for id in engaged { client.send(["cmd": "mod", "key": id, "down": false]) }
+        reminder?.cancel()
+        engaged = []
+        held = []
+        latched = []
     }
 
     func press(_ key: String, with extra: [String] = []) {
         client.send(["cmd": "key", "key": key, "mods": Array(Set(takeModifiers() + extra)).sorted()])
+    }
+
+    func action(_ id: String) {
+        switch id {
+        case "abc": keypad = false
+        case "keys": keypad = true
+        case "hide": typing = false
+        case "show":
+            keypad = false
+            typing = true
+        default: break
+        }
     }
 
     /// Znak z klawiatury iPhone'a: zwykły tekst, a przy wciśniętym Ctrl/Alt/Shift skrót (np. Ctrl+C).
@@ -144,10 +226,10 @@ final class PCScreenModel: ObservableObject, PCTouchTarget {
 
     func pinched(_ factor: CGFloat, at point: CGPoint, in view: UIView) {
         guard let canvas else { return }
-        canvas.magnify(factor, around: view === canvas && direct ? point : canvas.cursorPoint)
+        canvas.magnify(factor, around: view === canvas ? point : canvas.cursorPoint)
     }
 
-    func panned(_ dx: CGFloat, _ dy: CGFloat) -> Bool { direct && canvas?.pan(dx, dy) == true }
+    func panned(_ dx: CGFloat, _ dy: CGFloat) -> Bool { canvas?.pan(dx, dy) == true }
 
     func touched(_ phase: String, at point: CGPoint) {
         guard let canvas else { return }
@@ -169,6 +251,10 @@ struct PCScreenView: View {
     @AppStorage(PCScreenSettings.rotates) private var rotates = true
     /// Pełny ekran włączony przyciskiem, a nie obróceniem telefonu.
     @State private var forcedWide = false
+    private enum Phase { case loading, choosing, control }
+    @State private var phase = Phase.loading
+    @StateObject private var chooser: PCMonitorChooser
+    @Namespace private var screens
     /// „Wróć” w poziomie: nie obracamy z powrotem, dopóki telefon nie stanie pionowo.
     @State private var stayUpright = false
 
@@ -176,6 +262,7 @@ struct PCScreenView: View {
 
     init(pairing: Pairing, store: PairingStore) {
         _model = StateObject(wrappedValue: PCScreenModel(pairing: pairing, store: store))
+        _chooser = StateObject(wrappedValue: PCMonitorChooser(pairing: pairing))
         name = pairing.pcName
     }
 
@@ -184,7 +271,18 @@ struct PCScreenView: View {
     var body: some View {
         ZStack {
             Color(hex: 0x0B0B0C).ignoresSafeArea()
-            if wide { landscape } else { portrait }
+            switch phase {
+            case .loading:
+                ProgressView().tint(PCColors.ink)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) { closeButton.padding(.horizontal, 12).padding(.vertical, 8) }
+            case .choosing:
+                PCMonitorPicker(chooser: chooser, computer: name, namespace: screens, close: close, choose: choose)
+                    .transition(.opacity)
+            case .control:
+                Group { if wide { landscape } else { portrait } }
+                    .transition(.opacity)
+            }
             PCKeyboard(model: model)
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
@@ -196,9 +294,14 @@ struct PCScreenView: View {
         .persistentSystemOverlays(wide ? .hidden : .automatic)
         // Pierwsze pociągnięcie od krawędzi trafia do komputera, dopiero drugie do iPhone'a.
         .defersSystemGestures(on: wide ? .all : .bottom)
-        .onAppear {
-            model.start()
-            allowRotation()
+        .task {
+            await chooser.load()
+            guard phase == .loading else { return }
+            if chooser.monitors.count > 1 {
+                withAnimation(.easeOut(duration: 0.2)) { phase = .choosing }
+            } else {
+                begin(monitor: 0)
+            }
         }
         .onDisappear {
             // Także gdy komputer zakończył parowanie i ekran znika sam.
@@ -206,15 +309,45 @@ struct PCScreenView: View {
             presenter.open = false
             OrientationLock.set(.portrait)
         }
-        .onChange(of: scenePhase) { phase in
-            if phase == .background { model.stop() }
-            if phase == .active { model.start() }
+        .onChange(of: scenePhase) { scene in
+            if scene == .background { model.stop() }
+            if scene == .active, phase == .control { model.start() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             guard stayUpright, UIDevice.current.orientation.isPortrait else { return }
             stayUpright = false
             allowRotation()
         }
+    }
+
+    // MARK: Wybór monitora
+
+    private func begin(monitor: Int) {
+        model.start(monitor: monitor)
+        withAnimation(.easeOut(duration: 0.2)) { phase = .control }
+        allowRotation()
+    }
+
+    /// Zdjęcie monitora rośnie i staje się obrazem na żywo.
+    private func choose(_ monitor: Int) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        model.start(monitor: monitor)
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.9)) { phase = .control }
+        allowRotation()
+    }
+
+    private func leaveControl() {
+        guard chooser.monitors.count > 1 else {
+            close()
+            return
+        }
+        model.stop()
+        OrientationLock.set(.portrait)
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.9)) { phase = .choosing }
+    }
+
+    private var closeButton: some View {
+        PCRoundButton(icon: "xmark", hint: ButtonHint(title: "Zamknij", detail: "Zamyka ekran komputera.")) { close() }
     }
 
     private func allowRotation() {
@@ -244,7 +377,8 @@ struct PCScreenView: View {
     private var portrait: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                PCRoundButton(icon: "chevron.left", hint: ButtonHint(title: "Wróć", detail: "Zamyka ekran komputera.")) { close() }
+                PCRoundButton(icon: "chevron.left",
+                              hint: ButtonHint(title: "Wróć", detail: chooser.monitors.count > 1 ? "Wraca do wyboru monitora." : "Zamyka ekran komputera.")) { leaveControl() }
                 Spacer(minLength: 0)
                 PCScreenTitle(model: model, name: name)
                 Spacer(minLength: 0)
@@ -254,8 +388,19 @@ struct PCScreenView: View {
             .padding(.vertical, 8)
 
             GeometryReader { proxy in
-                PCScreenImage(model: model, fillsWidth: false)
+                PCScreenImage(model: model, fillsWidth: false, hasPoster: chooser.images[model.monitor] != nil)
                     .frame(width: proxy.size.width, height: proxy.size.height)
+                    .overlay {
+                        // Zdjęcie z wyboru monitora przykrywa łączenie i ustępuje pierwszej klatce.
+                        if let poster = chooser.images[model.monitor], !model.hasPicture, model.state.isStarting {
+                            Image(uiImage: poster)
+                                .resizable()
+                                .scaledToFit()
+                                .matchedGeometryEffect(id: model.monitor, in: screens)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                        }
+                    }
             }
             // Monitor ustawiony pionowo nie może zabrać całego ekranu, stąd najmniejsza proporcja.
             .aspectRatio(max(model.screen.pixels.width / max(model.screen.pixels.height, 1), 0.95), contentMode: .fit)
@@ -265,7 +410,11 @@ struct PCScreenView: View {
                 if let warning = model.warning { PCWarning(text: warning) }
                 if !model.typing { PCModePicker(model: model) }
                 if model.direct { touchHelp } else { PCTrackpad(model: model) }
-                if model.typing { PCKeyStrip(model: model) } else { PCKeyRow(model: model) }
+                if model.typing {
+                    PCKeyStrip(model: model)
+                } else {
+                    PCKeyRowView(keys: PCKeyLayout.basic, active: model.modifiers, target: model).frame(height: 44)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.top, 14)
@@ -303,13 +452,13 @@ struct PCScreenView: View {
                               on: !model.direct) { model.direct = false },
                     ])
                 }
-                PCScreenImage(model: model, fillsWidth: model.typing)
+                PCScreenImage(model: model, fillsWidth: model.typing, hasPoster: false)
                     .overlay(alignment: .top) {
                         if let warning = model.warning { PCWarning(text: warning).padding(10) }
                     }
                 if !model.typing {
                     PCSideBar(items: [
-                        .init(icon: "keyboard", hint: ButtonHint(title: "Klawiatura", detail: "Pisanie na komputerze z klawiatury iPhone'a.")) { model.typing = true },
+                        .init(icon: "keyboard", hint: ButtonHint(title: "Klawiatura", detail: "Pisanie na komputerze, skróty i klawisze F1–F12.")) { model.action("show") },
                         .init(icon: model.zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass",
                               hint: ButtonHint(title: "Powiększ", detail: "Przybliża obraz przy kursorze. Drugie stuknięcie wraca do całości."),
                               on: model.zoomed) { model.toggleZoom() },
@@ -407,12 +556,14 @@ private struct PCScreenTitle: View {
 private struct PCScreenImage: View {
     @ObservedObject var model: PCScreenModel
     let fillsWidth: Bool
+    /// Łączenie zasłania zdjęcie monitora, więc napis jest zbędny.
+    let hasPoster: Bool
 
     var body: some View {
         ZStack {
             PCCanvas(model: model, fillsWidth: fillsWidth)
                 .opacity(model.state == .live ? 1 : 0.15)
-            if model.state != .live {
+            if model.state != .live, !(hasPoster && model.state == .connecting) {
                 VStack(spacing: 10) {
                     if model.state == .connecting {
                         ProgressView().tint(PCColors.ink)
@@ -652,69 +803,151 @@ private struct PCKey: View {
     }
 }
 
-/// Najważniejsze klawisze pod gładzikiem. Ctrl i Alt czekają na następny klawisz albo kliknięcie.
-private struct PCKeyRow: View {
-    @ObservedObject var model: PCScreenModel
+enum PCKeyLayout {
+    /// Pod gładzikiem.
+    static let basic: [PCKeySpec] = [
+        .key("esc", "Esc", "Escape"), .key("tab", "Tab"), .modifier("ctrl", "Ctrl"), .modifier("alt", "Alt"), .windows,
+        .symbol("show", "keyboard", "Klawiatura", kind: .action),
+    ]
 
-    var body: some View {
-        HStack(spacing: 6) {
-            PCKey(title: "Esc", label: "Escape") { model.press("esc") }
-            PCKey(title: "Tab", label: "Tab") { model.press("tab") }
-            PCKey(title: "Ctrl", on: model.modifiers.contains("ctrl"), label: "Control") { model.toggle("ctrl") }
-            PCKey(title: "Alt", on: model.modifiers.contains("alt"), label: "Alt") { model.toggle("alt") }
-            PCKey(icon: "square.grid.2x2.fill", label: "Windows") { model.press("win") }
-            PCKey(icon: "keyboard", label: "Klawiatura") { model.typing = true }
-        }
-    }
+    /// Nad klawiaturą iPhone'a: trzymasz albo stukasz Ctrl, a literę wybierasz na niej.
+    static let aboveKeyboard: [PCKeySpec] = [
+        .symbol("hide", "keyboard.chevron.compact.down", "Schowaj klawiaturę", kind: .action),
+        .modifier("ctrl", "Ctrl"), .modifier("shift", "Shift"), .modifier("alt", "Alt"), .windows,
+        PCKeySpec(id: "keys", title: "F1–F12", kind: .action, weight: 1.35, label: "Klawisze komputera"),
+    ]
+
+    /// Gotowe skróty jednym stuknięciem.
+    static let shortcuts: [(title: String, key: String, with: [String], label: String)] = [
+        ("Alt+F4", "f4", ["alt"], "Zamknij okno"), ("Alt+Tab", "tab", ["alt"], "Poprzednie okno"), ("Ctrl+C", "c", ["ctrl"], "Kopiuj"),
+        ("Ctrl+V", "v", ["ctrl"], "Wklej"), ("Ctrl+Z", "z", ["ctrl"], "Cofnij"), ("Ctrl+A", "a", ["ctrl"], "Zaznacz wszystko"),
+        ("Pulpit", "d", ["win"], "Pokaż pulpit"), ("Menedżer zadań", "esc", ["ctrl", "shift"], "Menedżer zadań"),
+        ("Win+E", "e", ["win"], "Eksplorator plików"), ("Zrzut", "s", ["win", "shift"], "Wycinek ekranu"),
+    ]
 }
 
-/// Pasek nad klawiaturą iPhone'a: klawisze, których na niej nie ma. Przesuwa się w bok.
+/// Pasek nad klawiaturą. Przy zwykłej: Ctrl, Shift, Alt i Windows. Przy klawiszach komputera (mają własne): gotowe skróty.
 private struct PCKeyStrip: View {
     @ObservedObject var model: PCScreenModel
 
     var body: some View {
-        HStack(spacing: 6) {
-            PCKey(icon: "keyboard.chevron.compact.down", width: 44, label: "Schowaj klawiaturę") { model.typing = false }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    PCKey(title: "Esc", width: 44, label: "Escape") { model.press("esc") }
-                    PCKey(title: "Tab", width: 44, label: "Tab") { model.press("tab") }
-                    PCKey(title: "Ctrl", on: model.modifiers.contains("ctrl"), width: 44, label: "Control") { model.toggle("ctrl") }
-                    PCKey(title: "Alt", on: model.modifiers.contains("alt"), width: 44, label: "Alt") { model.toggle("alt") }
-                    PCKey(title: "Shift", on: model.modifiers.contains("shift"), width: 48, label: "Shift") { model.toggle("shift") }
-                    PCKey(icon: "square.grid.2x2.fill", width: 44, label: "Windows") { model.press("win") }
-                    Group {
-                        PCKey(icon: "arrow.left", width: 44, label: "Strzałka w lewo") { model.press("left") }
-                        PCKey(icon: "arrow.up", width: 44, label: "Strzałka w górę") { model.press("up") }
-                        PCKey(icon: "arrow.down", width: 44, label: "Strzałka w dół") { model.press("down") }
-                        PCKey(icon: "arrow.right", width: 44, label: "Strzałka w prawo") { model.press("right") }
-                        PCKey(title: "Del", width: 44, label: "Delete") { model.press("delete") }
-                    }
-                    .repeatsWhenHeld()
-                    Group {
-                        PCKey(title: "Home", width: 52, label: "Home") { model.press("home") }
-                        PCKey(title: "End", width: 44, label: "End") { model.press("end") }
-                        PCKey(title: "PgUp", width: 52, label: "Page Up") { model.press("pgup") }
-                        PCKey(title: "PgDn", width: 52, label: "Page Down") { model.press("pgdn") }
-                        PCKey(title: "Alt+Tab", width: 70, label: "Poprzednie okno") { model.press("tab", with: ["alt"]) }
-                        PCKey(title: "Pulpit", width: 60, label: "Pokaż pulpit") { model.press("d", with: ["win"]) }
-                    }
-                    ForEach(1..<13) { number in
-                        PCKey(title: "F\(number)", width: 44, label: "F\(number)") { model.press("f\(number)") }
+        if model.keypad {
+            HStack(spacing: 6) {
+                PCKey(icon: "keyboard.chevron.compact.down", width: 44, label: "Schowaj klawiaturę") { model.action("hide") }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(PCKeyLayout.shortcuts, id: \.title) { item in
+                            PCKey(title: item.title, width: 60, label: item.label) { model.press(item.key, with: item.with) }
+                        }
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                PCKey(title: "ABC", width: 52, label: "Zwykła klawiatura") { model.action("abc") }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            PCKeyRowView(keys: PCKeyLayout.aboveKeyboard, active: model.modifiers, target: model).frame(height: 44)
         }
     }
 }
 
-private extension View {
-    /// Przytrzymana strzałka powtarza się jak na zwykłej klawiaturze (od iOS 17).
-    @ViewBuilder
-    func repeatsWhenHeld() -> some View {
-        if #available(iOS 17.0, *) { buttonRepeatBehavior(.enabled) } else { self }
+// MARK: - Wybór monitora
+
+/// Monitory komputera i ich zdjęcia, odświeżane, dopóki widać wybór.
+@MainActor
+final class PCMonitorChooser: ObservableObject {
+    @Published private(set) var monitors: [PCMonitor] = []
+    @Published private(set) var images: [Int: UIImage] = [:]
+    private let pairing: Pairing
+
+    init(pairing: Pairing) {
+        self.pairing = pairing
     }
+
+    func load() async {
+        monitors = (try? await PCClient.screens(pairing)) ?? []
+        if monitors.count > 1 { await refresh() }
+    }
+
+    func refresh() async {
+        for monitor in monitors {
+            guard !Task.isCancelled else { return }
+            if let image = await PCClient.screenImage(pairing, index: monitor.index) { images[monitor.index] = image }
+        }
+    }
+}
+
+private struct PCMonitorPicker: View {
+    @ObservedObject var chooser: PCMonitorChooser
+    let computer: String
+    let namespace: Namespace.ID
+    let close: () -> Void
+    let choose: (Int) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                HStack {
+                    PCRoundButton(icon: "xmark", hint: ButtonHint(title: "Zamknij", detail: "Zamyka ekran komputera."), action: close)
+                    Spacer()
+                }
+                VStack(spacing: 1) {
+                    Text("Wybierz monitor").font(.headline).foregroundStyle(PCColors.ink)
+                    Text(computer).font(.footnote).foregroundStyle(PCColors.muted).lineLimit(1)
+                }
+                .padding(.horizontal, 60)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    ForEach(chooser.monitors) { monitor in card(monitor) }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+            }
+        }
+        .task {
+            // Zdjęcia żyją, dopóki patrzysz na wybór.
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled else { return }
+                await chooser.refresh()
+            }
+        }
+    }
+
+    private func card(_ monitor: PCMonitor) -> some View {
+        Button { choose(monitor.index) } label: {
+            VStack(spacing: 10) {
+                ZStack {
+                    PCColors.pad
+                    if let image = chooser.images[monitor.index] {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .matchedGeometryEffect(id: monitor.index, in: namespace)
+                    } else {
+                        Image(systemName: "display").font(.system(size: 30)).foregroundStyle(PCColors.muted)
+                    }
+                }
+                .aspectRatio(max(CGFloat(monitor.width) / CGFloat(max(monitor.height, 1)), 0.95), contentMode: .fit)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PCColors.line, lineWidth: 1))
+                HStack(spacing: 8) {
+                    Text(monitor.name).font(.callout.weight(.semibold)).foregroundStyle(PCColors.ink)
+                    Text("\(monitor.width) × \(monitor.height)").font(.footnote).foregroundStyle(PCColors.muted)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("\(monitor.name), \(monitor.width) na \(monitor.height)")
+    }
+}
+
+private extension PCScreenClient.State {
+    /// Jeszcze bez obrazu, ale nic złego się nie dzieje.
+    var isStarting: Bool { self == .connecting || self == .live }
 }
 
 // MARK: - Klawiatura iPhone'a
@@ -731,15 +964,27 @@ private struct PCKeyboard: UIViewRepresentable {
 
     func updateUIView(_ view: KeyView, context: Context) {
         let wanted = model.typing
+        view.pad.keys.active = model.modifiers
         // Poza odświeżaniem SwiftUI – zmiana klawiatury od razu zmienia układ.
         DispatchQueue.main.async {
             if wanted, !view.isFirstResponder { view.becomeFirstResponder() }
-            if !wanted, view.isFirstResponder { view.resignFirstResponder() }
+            if !wanted, view.isFirstResponder { _ = view.resignFirstResponder() }
+            view.showsPad = model.keypad
         }
     }
 
     final class KeyView: UIView, UIKeyInput {
-        weak var model: PCScreenModel?
+        weak var model: PCScreenModel? {
+            didSet { pad.keys.target = model }
+        }
+
+        let pad = PCKeyPad()
+        /// Klawisze komputera zamiast zwykłej klawiatury – iOS podmienia je w tym samym miejscu.
+        var showsPad = false {
+            didSet { if showsPad != oldValue, isFirstResponder { reloadInputViews() } }
+        }
+
+        override var inputView: UIView? { showsPad ? pad : nil }
 
         // Bez poprawiania i zgadywania: na komputer idzie dokładnie to, co wpisujesz.
         var autocorrectionType: UITextAutocorrectionType = .no

@@ -104,7 +104,7 @@ public sealed class PhoneToasts
     }
 
     /// <summary>Znaki sterujące w tekście (trafiają się w powiadomieniach) wywróciłyby XML.</summary>
-    private static string Clean(string s) =>
+    internal static string Clean(string s) =>
         string.Concat(s.Where(c => (!char.IsControl(c) || c is '\n' or '\t') && c is not ('\uFFFE' or '\uFFFF')));
 
     /// <summary>Windows bierze nazwę i ikonę powiadomień z rejestru (Tandem nie jest aplikacją ze Sklepu).</summary>
@@ -118,7 +118,7 @@ public sealed class PhoneToasts
         return ToastNotificationManager.CreateToastNotifier(AppId);
     }
 
-    private static string? SaveIcon()
+    internal static string? SaveIcon()
     {
         try
         {

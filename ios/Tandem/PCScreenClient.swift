@@ -77,9 +77,10 @@ final class PCScreenClient {
 
     // MARK: - Połączenie
 
-    func start(height: Int) {
+    func start(height: Int, monitor: Int) {
         queue.async {
             self.height = height
+            self.monitor = monitor
             guard !self.running else { return }
             self.running = true
             self.ipIndex = 0

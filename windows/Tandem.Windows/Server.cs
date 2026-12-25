@@ -161,6 +161,18 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
             await ScreenHandler(socket, ctx.RequestAborted);
         });
 
+        // Wybór monitora na iPhonie: lista i małe zdjęcia (od 0.13.0).
+        app.MapGet("/api/pc/screens", () => config.PcScreen
+            ? Results.Ok(PcScreen.DesktopCapture.Monitors().Select(m => new { m.Index, m.Name, m.Width, m.Height, m.Left, m.Top }))
+            : Results.StatusCode(StatusCodes.Status403Forbidden));
+
+        app.MapGet("/api/pc/screens/{index:int}/image", (int index) =>
+        {
+            if (!config.PcScreen) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (PcScreen.DesktopCapture.Monitors().FirstOrDefault(m => m.Index == index) is not { } monitor) return Results.NotFound();
+            return PcScreen.MonitorPreview.Take(monitor) is { } jpeg ? Results.Bytes(jpeg, "image/jpeg") : Results.NoContent();
+        });
+
         app.MapPost("/api/hello", (HelloRequest req) =>
         {
             DeviceHello?.Invoke(string.IsNullOrWhiteSpace(req.DeviceName) ? "iPhone" : req.DeviceName);

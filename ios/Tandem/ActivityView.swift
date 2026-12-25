@@ -1,3 +1,4 @@
+import Combine
 import PhotosUI
 import SwiftUI
 
@@ -17,7 +18,8 @@ struct ActivityView: View {
 
     private var page: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            // Zwykły stos, bo wpisów jest najwyżej kilkanaście: strona zna swoją wysokość, więc pasek przewijania nie skacze.
+            VStack(alignment: .leading, spacing: 10) {
                 ComputerHero(offline: offline)
                     .padding(.horizontal, -16)
 
@@ -105,11 +107,13 @@ private struct TimelineRow: View {
 /// „Pokaż więcej”: cała historia na osobnej stronie. Wiersze powstają dopiero, gdy do nich dojedziesz,
 /// więc nawet długa lista otwiera się od razu.
 private struct AllActivityPage: View {
-    @ObservedObject private var activity = ActivityStore.shared
+    /// Tylko odczyt: strona odświeża się przy zmianie historii, a nie przy każdej wczytanej miniaturze (to szarpało przewijaniem).
+    private let activity = ActivityStore.shared
+    @State private var days: [TimelineItem.Day] = []
 
     var body: some View {
-        let days = TimelineItem.days(TimelineItem.build(clips: activity.clips, transfers: activity.transfers, limit: .max))
-        ScrollView {
+        // Bez paska przewijania: wysokość niewidocznych jeszcze wierszy jest tylko szacowana, więc skakałby w miejscu.
+        ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(days) { day in
                     SectionTitle(text: DayHeader.title(for: day.date))
@@ -136,6 +140,9 @@ private struct AllActivityPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .refreshable { await activity.refresh() }
+        .onReceive(activity.$clips.combineLatest(activity.$transfers)) { clips, transfers in
+            days = TimelineItem.days(TimelineItem.build(clips: clips, transfers: transfers, limit: .max))
+        }
     }
 }
 
@@ -166,28 +173,34 @@ private struct ComputerHero: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button {
-                if offline { showComputer = true } else { PCScreenPresenter.shared.open = true }
-            } label: {
-                MonitorView {
-                    if offline {
-                        PCSleeping(text: store.status == .connecting ? "Szukam komputera…" : "Komputer nie odpowiada")
-                    } else {
-                        PCDesktop().overlay(alignment: .bottomTrailing) {
+            // Stuknięcie w monitor = informacje o komputerze; sam przycisk na nim = Ekran PC.
+            MonitorView {
+                if offline {
+                    PCSleeping(text: store.status == .connecting ? "Szukam komputera…" : "Komputer nie odpowiada")
+                } else {
+                    PCDesktop().overlay(alignment: .bottomTrailing) {
+                        Button { PCScreenPresenter.shared.open = true } label: {
                             Label("Ekran PC", systemImage: "viewfinder")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 11)
                                 .frame(height: 30)
                                 .background(Color(hex: 0x171717), in: Capsule())
+                                // Pole dotyku większe od samego napisu.
+                                .padding(.leading, 12)
+                                .padding(.top, 10)
                                 .padding(.trailing, 9)
                                 .padding(.bottom, 21)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel("Otwórz ekran komputera")
                     }
                 }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(offline ? "Komputer, szczegóły" : "Otwórz ekran komputera")
+            .contentShape(Rectangle())
+            .onTapGesture { showComputer = true }
+            .accessibilityAction(named: "Informacje o komputerze") { showComputer = true }
 
             Button { showComputer = true } label: {
                 HStack(spacing: 4) {
@@ -255,11 +268,6 @@ private struct ComputerHero: View {
                     RoundIcon(systemName: "folder")
                 }
                 .disabled(store.transfer != nil)
-
-                HintButton(hint: ButtonHint(title: "Ekran PC", detail: "Pokazuje ekran komputera. Sterujesz nim gładzikiem, dotykiem i klawiaturą."),
-                           action: { PCScreenPresenter.shared.open = true }) {
-                    RoundIcon(systemName: "display")
-                }
 
                 LockPCButton { RoundIcon(systemName: "lock") }
             }

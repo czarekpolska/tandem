@@ -87,8 +87,8 @@ final class ThemeController {
         planNextChange()
     }
 
-    /// Wybór w Ustawieniach: nowy motyw rozlewa się falą od dotkniętego miejsca.
-    /// Bez miejsca (pora dnia przy otwartej aplikacji) fala schodzi z góry ekranu.
+    /// Wybór w Ustawieniach: nowy motyw rozchodzi się kołem od dotkniętego miejsca.
+    /// Bez miejsca (pora dnia przy otwartej aplikacji) koło rozchodzi się z góry ekranu.
     func apply(from point: CGPoint?) {
         let top = CGPoint(x: UIScreen.main.bounds.midX, y: UIScreen.main.bounds.height * 0.06)
         change(from: point ?? top)
@@ -150,7 +150,7 @@ final class ThemeController {
         // Chwila, żeby SwiftUI zdążyło przerysować aplikację w nowych kolorach.
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 50_000_000)
-            ThemeTransition(old: old, window: window, from: point, toDark: then == .dark).run()
+            ThemeTransition.run(over: old, from: point)
         }
     }
 }

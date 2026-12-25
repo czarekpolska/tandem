@@ -56,6 +56,16 @@ internal static class PcScreenTest
         var server = new Server(config, null!, app.Outbox, app.Dispatcher, app.ClipboardHistory, app.TransferHistory);
         app.WireForTest(server);
         await server.StartAsync();
+        using (var handler = new System.Net.Http.HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true })
+        using (var http = new System.Net.Http.HttpClient(handler))
+        {
+            http.DefaultRequestHeaders.Add(Server.TokenHeader, config.Token);
+            log.Add("lista: " + await http.GetStringAsync($"https://127.0.0.1:{config.Port}/api/pc/screens"));
+            var watch = Stopwatch.StartNew();
+            var jpeg = await http.GetByteArrayAsync($"https://127.0.0.1:{config.Port}/api/pc/screens/0/image");
+            using var picture = new System.Drawing.Bitmap(new MemoryStream(jpeg));
+            log.Add($"zdjęcie monitora: {picture.Width}×{picture.Height}, {jpeg.Length / 1024} KB, {watch.ElapsedMilliseconds} ms");
+        }
         using var socket = new ClientWebSocket();
         socket.Options.RemoteCertificateValidationCallback = (_, _, _, _) => true;
         socket.Options.SetRequestHeader(Server.TokenHeader, config.Token);
@@ -204,6 +214,19 @@ internal static class PcScreenTest
             await send(new { cmd = "key", key = "delete", mods = Array.Empty<string>() });
             await Task.Delay(150);
             log.Add("Home i Delete: " + box.Text);
+            // Shift trzymany palcem przy trzech osobnych strzałkach, potem puszczony; na końcu „zapomniany” klawisz.
+            await send(new { cmd = "key", key = "home", mods = Array.Empty<string>() });
+            await send(new { cmd = "mod", key = "shift", down = true });
+            for (int i = 0; i < 3; i++) await send(new { cmd = "key", key = "right", mods = Array.Empty<string>() });
+            await Task.Delay(150);
+            int selected = box.SelectionLength;
+            bool during = GetAsyncKeyState(0x10) < 0;
+            await send(new { cmd = "mod", key = "shift", down = false });
+            await Task.Delay(100);
+            log.Add($"trzymany Shift i 3 strzałki: zaznaczone {selected}, wciśnięty {during}, po puszczeniu {GetAsyncKeyState(0x10) < 0}");
+            await send(new { cmd = "mod", key = "shift", down = true });
+            await Task.Delay(7000);
+            log.Add($"Shift bez przypomnienia, po 7 s nadal wciśnięty: {GetAsyncKeyState(0x10) < 0}");
             await send(new { cmd = "wheel", x = 0, y = -120 });
             await send(new { cmd = "click", b = "right", mods = Array.Empty<string>() });
             await Task.Delay(250);
@@ -249,6 +272,7 @@ internal static class PcScreenTest
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] private static extern nint GetMessageExtraInfo();
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(PcInput.POINT point);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);

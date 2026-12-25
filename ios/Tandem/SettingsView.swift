@@ -105,7 +105,7 @@ struct SettingsView: View {
 /// Podpis na dole Ustawień.
 struct CreditLine: View {
     var body: some View {
-        Text(verbatim: "Written by: Claude • For Czarek • Wersja \(UpdateChecker.currentVersion)")
+        Text(verbatim: "Written by: Claude for Czarek • Wersja \(UpdateChecker.currentVersion)")
             .font(.footnote)
             .foregroundStyle(Theme.inkMuted)
             .lineLimit(1)

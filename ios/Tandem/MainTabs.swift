@@ -140,24 +140,31 @@ enum TimeText {
 struct ClipImage: View {
     let entry: ClipEntry
     var height: CGFloat = 120
-    @ObservedObject private var activity = ActivityStore.shared
+    /// Zmniejszona poza głównym wątkiem – cały zrzut ekranu rysowany w liście przycinał przewijanie.
+    @State private var small: UIImage?
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.control)
-            if let image = activity.image(for: entry) {
-                Image(uiImage: image)
+        ZStack(alignment: .leading) {
+            if let small {
+                Image(uiImage: small)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .transition(.opacity)
             } else {
-                Image(systemName: "photo")
-                    .font(.title2)
-                    .foregroundStyle(Theme.inkMuted)
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.control)
+                    .overlay(Image(systemName: "photo").font(.title2).foregroundStyle(Theme.inkMuted))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: height, alignment: .leading)
-        .frame(height: activity.image(for: entry) == nil ? 80 : nil)
-        .task { await activity.loadImage(entry) }
+        // Stała wysokość: wiersz nie zmienia rozmiaru, gdy obraz się wczyta.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: height)
+        .task(id: entry.id) {
+            guard small == nil, let image = await ActivityStore.shared.waitForImage(entry), image.size.width > 0, image.size.height > 0 else { return }
+            let scale = min(1, height * 3 / image.size.height, 1100 / image.size.width)
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let ready = await image.byPreparingThumbnail(ofSize: size) ?? image
+            withAnimation(.easeOut(duration: 0.2)) { small = ready }
+        }
     }
 }

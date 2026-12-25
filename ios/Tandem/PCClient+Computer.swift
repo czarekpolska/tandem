@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Informacje o komputerze (GET /api/pc/info) – arkusz „Komputer”, Ustawienia, sekcja „Ekran”.
 struct PCInfo: Decodable {
@@ -26,6 +27,14 @@ struct PCInfo: Decodable {
     let askBeforeReceive: Bool?
 }
 
+struct PCMonitor: Decodable, Identifiable, Equatable {
+    let index: Int
+    let name: String
+    let width: Int
+    let height: Int
+    var id: Int { index }
+}
+
 extension PCClient {
     /// Starsza wersja Tandem na PC nie zna /api/pc/info (404) – wtedy nil.
     static func info(_ pairing: Pairing) async throws -> PCInfo? {
@@ -33,6 +42,19 @@ extension PCClient {
         if r.status == 404 { return nil }
         guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
         return try JSONDecoder().decode(PCInfo.self, from: r.data)
+    }
+
+    /// Monitory do wyboru przed sterowaniem. Pusta lista = starszy Tandem na PC.
+    static func screens(_ pairing: Pairing) async throws -> [PCMonitor] {
+        let r = try await request(pairing, method: "GET", path: "/api/pc/screens")
+        guard r.status == 200 else { return [] }
+        return try JSONDecoder().decode([PCMonitor].self, from: r.data)
+    }
+
+    /// Małe zdjęcie monitora; nil, gdy komputer jest zablokowany.
+    static func screenImage(_ pairing: Pairing, index: Int) async -> UIImage? {
+        guard let data = try? await getData(pairing, path: "/api/pc/screens/\(index)/image") else { return nil }
+        return UIImage(data: data)
     }
 
     static func setAskBeforeReceive(_ pairing: Pairing, _ on: Bool) async throws {

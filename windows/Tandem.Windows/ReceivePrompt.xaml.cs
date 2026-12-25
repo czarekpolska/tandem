@@ -1,8 +1,12 @@
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace Tandem;
 
-/// <summary>Pytanie w rogu ekranu: „iPhone chce wysłać 3 pliki”. Nie zabiera fokusu, więc nie przerwie pisania ani gry.</summary>
+/// <summary>
+/// Pytanie „iPhone chce wysłać 3 pliki” w rogu ekranu, gdy powiadomienia Windowsa są wyłączone (zwykle robi to <see cref="ReceiveToast"/>). Nie zabiera fokusu, więc nie przerwie pisania ani gry.
+/// </summary>
 public partial class ReceivePrompt : Window
 {
     private readonly TaskCompletionSource<bool?> _answer = new();
@@ -21,6 +25,9 @@ public partial class ReceivePrompt : Window
             var area = SystemParameters.WorkArea;
             Left = area.Right - ActualWidth - 4;
             Top = area.Bottom - ActualHeight - 4;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            Card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            Slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(48, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
         };
         Closed += (_, _) => _answer.TrySetResult(null);
     }
@@ -42,12 +49,16 @@ public partial class ReceivePrompt : Window
         _ => $"{Math.Max(1, bytes / 1024)} KB",
     };
 
+    internal bool Answered => _answer.Task.IsCompleted;
+
     private void Accept_Click(object sender, RoutedEventArgs e) => Answer(true);
     private void Reject_Click(object sender, RoutedEventArgs e) => Answer(false);
 
     private void Answer(bool value)
     {
         _answer.TrySetResult(value);
-        Close();
+        var leave = new DoubleAnimation(0, TimeSpan.FromMilliseconds(140));
+        leave.Completed += (_, _) => Close();
+        Card.BeginAnimation(OpacityProperty, leave);
     }
 }

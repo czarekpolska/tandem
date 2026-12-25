@@ -23,6 +23,7 @@ namespace Tandem.PcScreen;
 /// telefon → PC (tekst): {"cmd":"ack","n"} – klatka dotarła · {"cmd":"config","height":0|720|1080,"monitor":0} · {"cmd":"keyframe"}
 ///                       {"cmd":"move","x","y"} · {"cmd":"button","b","down"} · {"cmd":"click","b","mods"} · {"cmd":"wheel","x","y"}
 ///                       {"cmd":"touch","p":"down"|"move"|"up"|"cancel","x","y"} · {"cmd":"key","key","mods"} · {"cmd":"text","text"}
+///                       {"cmd":"mod","key":"ctrl"|"alt"|"shift"|"win","down"} – klawisz trzymany palcem, powtarzane co 2 s, dopóki leży
 /// (musi zgadzać się z PCScreenClient.swift na iPhonie)
 /// </summary>
 public sealed class PcScreenLink
@@ -178,6 +179,10 @@ public sealed class PcScreenLink
                 case "button": input?.Button(ButtonName(Text("b")), json.TryGetProperty("down", out var down) && down.ValueKind == JsonValueKind.True); break;
                 case "click": input?.Click(ButtonName(Text("b")), Modifiers()); break;
                 case "touch": input?.Touch(Text("p"), Number("x"), Number("y")); if (Text("p") == "move") return; break;
+                case "mod":
+                    if (Text("key") is "ctrl" or "alt" or "shift" or "win")
+                        input?.Modifier(Text("key"), json.TryGetProperty("down", out var held) && held.ValueKind == JsonValueKind.True);
+                    return;
                 case "key": input?.Key(Text("key"), Modifiers()); break;
                 case "text": input?.Text(Text("text")); break;
                 default: return;
@@ -301,7 +306,7 @@ public sealed class PcScreenLink
                         {
                             type = "screen", width = capture.Width, height = capture.Height, pixels = new[] { capture.Monitor.Width, capture.Monitor.Height },
                             monitor = monitor.Index,
-                            monitors = monitors.Select(m => new { name = m.Primary ? "Główny" : $"Monitor {m.Index + 1}", width = m.Width, height = m.Height }),
+                            monitors = monitors.Select(m => new { name = m.Name, width = m.Width, height = m.Height }),
                         });
                         lock (_flying) _state = "";
                         ReportState(_input, live: true);

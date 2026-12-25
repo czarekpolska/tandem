@@ -44,6 +44,20 @@ internal static class LookShots
                 await UnpairAsync(app, folder);
                 continue;
             }
+            else if (step == "toast")
+            {
+                // Prawdziwe powiadomienie na chwilę na ekranie; samo znika, gdy pytanie wygasa.
+                using var limit = new CancellationTokenSource(3000);
+                var asking = ReceiveToast.AskAsync("iPhone", new ReceiveRequest(["IMG_2041.HEIC", "wakacje nad morzem.mov"], 5, 48_300_000), limit.Token);
+                await Task.Delay(1500);
+                bool shown = ReceiveToast.IsShown();
+                string result;
+                try { result = (await asking)?.ToString() ?? "brak odpowiedzi"; }
+                catch (NotSupportedException ex) { result = "BŁĄD: " + ex.Message + " / " + ex.InnerException; }
+                await Task.Delay(500);
+                File.WriteAllText(Path.Combine(folder, "toast.txt"), $"w Centrum powiadomień: {shown}; wynik: {result}; po wszystkim zostało: {ReceiveToast.IsShown()}");
+                continue;
+            }
             else if (step is "ask" or "pcscreen")
             {
                 await (step == "ask" ? AskReceiveAsync(app, folder) : PcScreen.PcScreenTest.RunAsync(app, folder));
@@ -202,7 +216,7 @@ internal static class LookShots
         {
             for (int i = 0; i < 40; i++)
             {
-                if (app.Windows.OfType<ReceivePrompt>().FirstOrDefault() is { IsLoaded: true } shown) return shown;
+                if (app.Windows.OfType<ReceivePrompt>().FirstOrDefault(w => !w.Answered) is { IsLoaded: true } shown) return shown;
                 await Task.Delay(50);
             }
             return null;

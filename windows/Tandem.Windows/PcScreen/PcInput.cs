@@ -19,6 +19,8 @@ internal sealed class PcInput : IDisposable
 
     private readonly object _lock = new();
     private readonly HashSet<string> _buttons = [];
+    private readonly Dictionary<ushort, long> _heldKeys = [];
+    private Timer? _heldTimer;
     private MonitorInfo _monitor;
     private double _restX, _restY, _wheelX, _wheelY;
     private bool _touching, _touchReady, _touchFailed;
@@ -199,6 +201,38 @@ internal sealed class PcInput : IDisposable
         };
     }
 
+    /// <summary>
+    /// Ctrl, Alt, Shift albo Win trzymany palcem na telefonie, żeby np. Alt+Tab, Tab, Tab działało jak na zwykłej klawiaturze.
+    /// Telefon przypomina o nim co 2 s; gdy zamilknie (zerwane Wi-Fi), klawisz puszczamy sami.
+    /// </summary>
+    public void Modifier(string name, bool down)
+    {
+        lock (_lock)
+        {
+            if (KeyCode(name) is not { } code) return;
+            if (!down)
+            {
+                if (_heldKeys.Remove(code)) Send(KeyInput(code, false));
+                return;
+            }
+            if (Guard is not null) return;
+            if (!_heldKeys.ContainsKey(code)) Send(KeyInput(code, true));
+            _heldKeys[code] = Environment.TickCount64;
+            _heldTimer ??= new Timer(_ => ReleaseForgotten());
+            _heldTimer.Change(1000, 1000);
+        }
+    }
+
+    private void ReleaseForgotten()
+    {
+        lock (_lock)
+        {
+            foreach (var (code, seen) in _heldKeys.ToArray())
+                if (Environment.TickCount64 - seen > 5000 && _heldKeys.Remove(code)) Send(KeyInput(code, false));
+            if (_heldKeys.Count == 0) _heldTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+    }
+
     private static void Tap(ushort code) => Send(KeyInput(code, true), KeyInput(code, false));
 
     private static INPUT KeyInput(ushort code, bool down)
@@ -212,9 +246,10 @@ internal sealed class PcInput : IDisposable
     }
 
     /// <summary>Trzyma Ctrl/Alt/Shift/Win tylko na czas jednej czynności, więc zerwane połączenie nie zostawi wciśniętego klawisza.</summary>
-    private static Held Hold(IReadOnlyList<string> modifiers)
+    private Held Hold(IReadOnlyList<string> modifiers)
     {
-        var codes = modifiers.Select(KeyCode).OfType<ushort>().ToArray();
+        // Trzymanego palcem nie wciskamy drugi raz – puściłby się razem z tą jedną czynnością.
+        var codes = modifiers.Select(KeyCode).OfType<ushort>().Where(c => !_heldKeys.ContainsKey(c)).ToArray();
         foreach (var code in codes) Send(KeyInput(code, true));
         return new Held(codes);
     }
@@ -332,6 +367,8 @@ internal sealed class PcInput : IDisposable
             UseRealPixels();
             if (_touching) EndTouch(cancel: true);
             foreach (var button in _buttons.ToArray()) Button(button, false);
+            foreach (var code in _heldKeys.Keys.ToArray()) Send(KeyInput(code, false));
+            _heldKeys.Clear();
             _restX = _restY = _wheelX = _wheelY = 0;
         }
     }
@@ -339,7 +376,7 @@ internal sealed class PcInput : IDisposable
     public void Dispose()
     {
         ReleaseAll();
-        lock (_lock) { _touchTimer?.Dispose(); _touchTimer = null; }
+        lock (_lock) { _touchTimer?.Dispose(); _touchTimer = null; _heldTimer?.Dispose(); _heldTimer = null; }
     }
 
     private static void UseRealPixels() => DesktopCapture.SetThreadDpiAwarenessContext(-4);

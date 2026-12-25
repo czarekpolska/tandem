@@ -81,8 +81,18 @@ public partial class App : Application
     {
         server.ScreenHandler = PcScreen.HandleAsync;
         server.SettingsChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.Refresh());
-        server.Gate.Ask = (request, cancel) => Dispatcher.InvokeAsync(() =>
-            ReceivePrompt.AskAsync(Config.PairedDeviceName ?? "iPhone", request, cancel, HideInTests)).Task.Unwrap();
+        server.Gate.Ask = (request, cancel) => Dispatcher.InvokeAsync(() => AskReceiveAsync(request, cancel)).Task.Unwrap();
+    }
+
+    private async Task<bool?> AskReceiveAsync(ReceiveRequest request, CancellationToken cancel)
+    {
+        var device = Config.PairedDeviceName ?? "iPhone";
+        if (!LookOnly)
+        {
+            try { return await ReceiveToast.AskAsync(device, request, cancel); }
+            catch (NotSupportedException) { /* powiadomienia wyłączone w Windowsie – pytamy własnym okienkiem */ }
+        }
+        return await ReceivePrompt.AskAsync(device, request, cancel, HideInTests);
     }
 
     /// <summary>Ktoś patrzy na ten ekran przez iPhone'a – mówimy o tym (najwyżej raz na 10 minut, żeby nie przeszkadzać).</summary>

@@ -15,7 +15,8 @@
         FontFamily="{StaticResource TextFont}"
         FontSize="14"
         UseLayoutRounding="True">
-    <Border Margin="12" CornerRadius="16" Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="18,16">
+    <Border x:Name="Card" Margin="12" CornerRadius="16" Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="18,16">
+        <Border.RenderTransform><TranslateTransform x:Name="Slide" /></Border.RenderTransform>
         <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.28" /></Border.Effect>
         <StackPanel>
             <DockPanel>

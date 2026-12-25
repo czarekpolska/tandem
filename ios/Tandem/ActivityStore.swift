@@ -285,7 +285,9 @@ final class ActivityStore: ObservableObject {
     @discardableResult
     func loadImage(_ entry: ClipEntry) async -> UIImage? {
         if let cached = images[entry.id] { return cached }
-        if let disk = readImage(key: entry.id) {
+        let file = imageURL(key: entry.id)
+        // Duży obraz czytamy poza głównym wątkiem.
+        if let disk = await Task.detached(priority: .userInitiated, operation: { (try? Data(contentsOf: file)).flatMap(UIImage.init(data:)) }).value {
             images[entry.id] = disk
             return disk
         }

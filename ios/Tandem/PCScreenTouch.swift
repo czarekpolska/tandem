@@ -13,7 +13,7 @@ protocol PCTouchTarget: AnyObject {
     func scrolled(_ dx: CGFloat, _ dy: CGFloat)
     /// Powiększanie obrazu na telefonie; punkt w układzie widoku `view`.
     func pinched(_ factor: CGFloat, at point: CGPoint, in view: UIView)
-    /// Dwa palce w trybie dotyku, gdy obraz jest powiększony.
+    /// Przesuwanie powiększonego obrazu; false = nie ma czego przesuwać.
     func panned(_ dx: CGFloat, _ dy: CGFloat) -> Bool
     func touched(_ phase: String, at point: CGPoint)
 }
@@ -238,7 +238,7 @@ class PCTouchView: UIView {
         let dx = now.center.x - pairLast.center.x, dy = now.center.y - pairLast.center.y
         if kind == .zoom {
             target?.pinched(now.distance / pairLast.distance, at: now.center, in: self)
-            _ = target?.panned(dx, dy)
+            _ = target?.panned(dx, dy) // obraz idzie za palcami także w bok
         } else if !(direct && target?.panned(dx, dy) == true) {
             target?.scrolled(dx, dy)
             let elapsed = CGFloat(max(time - lastScroll, 0.004))

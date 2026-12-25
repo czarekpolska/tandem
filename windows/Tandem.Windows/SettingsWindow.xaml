@@ -1077,7 +1077,7 @@
                                       Checked="AskReceive_Changed" Unchecked="AskReceive_Changed" AutomationProperties.Name="Pytaj, zanim przyjmiesz plik" />
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Pytaj, zanim przyjmiesz plik" Style="{StaticResource RowTitle}" />
-                                <TextBlock Text="Gdy iPhone wysyła zdjęcia albo pliki, w rogu ekranu wybierasz „Przyjmij” albo „Odrzuć”." Style="{StaticResource RowDesc}" />
+                                <TextBlock Text="Gdy iPhone wysyła zdjęcia albo pliki, Windows pokaże powiadomienie z „Przyjmij” i „Odrzuć”." Style="{StaticResource RowDesc}" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
