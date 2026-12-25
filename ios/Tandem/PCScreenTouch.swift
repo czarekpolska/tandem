@@ -302,6 +302,8 @@ final class PCCanvasView: PCTouchView {
     private var pixels = CGSize(width: 1920, height: 1080)
     private var cursor = CGPoint(x: 960, y: 540)
     private var cursorVisible = false
+    /// Wiemy, gdzie jest kursor, nawet jeśli rysuje go sam komputer.
+    private var cursorKnown = false
     private var shape: PCScreenClient.Cursor?
     /// Lewy górny róg obrazu względem widoku.
     private var origin = CGPoint.zero
@@ -358,18 +360,23 @@ final class PCCanvasView: PCTouchView {
         setNeedsLayout()
     }
 
-    func moveCursor(_ point: CGPoint, visible: Bool) {
+    func moveCursor(_ point: CGPoint, visible: Bool, drawn: Bool) {
         cursorVisible = visible
-        // Komputer podaje róg obrazka; dalej liczy się czubek kursora.
-        if visible { cursor = CGPoint(x: point.x + (shape?.hot.x ?? 0), y: point.y + (shape?.hot.y ?? 0)) }
-        if visible, !direct { follow() }
+        cursorKnown = visible || drawn
+        if drawn {
+            cursor = point
+        } else if visible {
+            // Komputer podaje róg obrazka; dalej liczy się czubek kursora.
+            cursor = CGPoint(x: point.x + (shape?.hot.x ?? 0), y: point.y + (shape?.hot.y ?? 0))
+        }
+        if cursorKnown, !direct { follow() }
         updateCursor()
     }
 
     func setShape(_ shape: PCScreenClient.Cursor) {
         let old = self.shape?.hot ?? .zero
         self.shape = shape
-        cursor = CGPoint(x: cursor.x - old.x + shape.hot.x, y: cursor.y - old.y + shape.hot.y)
+        if cursorVisible { cursor = CGPoint(x: cursor.x - old.x + shape.hot.x, y: cursor.y - old.y + shape.hot.y) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         cursorLayer.contents = shape.image
@@ -445,7 +452,7 @@ final class PCCanvasView: PCTouchView {
     /// Przycisk „Powiększ”: 2,5× przy kursorze albo z powrotem cały obraz.
     func toggleZoom() {
         let spot = CGPoint(x: origin.x + cursor.x * scale, y: origin.y + cursor.y * scale)
-        let point = cursorVisible && !direct && bounds.contains(spot) ? spot : CGPoint(x: bounds.midX, y: bounds.midY)
+        let point = cursorKnown && !direct && bounds.contains(spot) ? spot : CGPoint(x: bounds.midX, y: bounds.midY)
         UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut]) {
             self.magnify(self.zoom > 1.05 ? 1 / self.zoom : 2.5, around: point)
         }

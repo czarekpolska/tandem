@@ -17,6 +17,7 @@ namespace Tandem.PcScreen;
 /// PC → telefon (binarnie): [1 B typ=1][1 B flagi: 1=kluczowa][4 B numer LE][H.264 Annex-B]
 /// PC → telefon (tekst): {"type":"screen","width","height","pixels":[w,h],"monitor":0,"monitors":[{"name","width","height"}]}
 ///                       {"type":"cursor","x","y","visible"} – lewy górny róg kursora, w pikselach monitora
+///                       {"type":"cursor","x","y","visible":false,"drawn":true} – czubek kursora, który jest już w samym obrazie
 ///                       {"type":"shape","width","height","hotX","hotY","png"} – nowy wygląd kursora
 ///                       {"type":"state","image":"live"|"locked","input":"ok"|"admin"|"guard","guard":"FACEIT…"}
 /// telefon → PC (tekst): {"cmd":"ack","n"} – klatka dotarła · {"cmd":"config","height":0|720|1080,"monitor":0} · {"cmd":"keyframe"}
@@ -279,6 +280,7 @@ public sealed class PcScreenLink
             bool gotImage = false;
             int refine = 0;
             string shape = "";
+            (int X, int Y) drawnAt = (int.MinValue, 0);
             try
             {
                 while (!stop.IsCancellationRequested && _monitorIndex == wantedMonitor)
@@ -314,14 +316,15 @@ public sealed class PcScreenLink
                     if (dirty && gotImage && !congested && now >= nextFrame) wait = 0;
 
                     var change = capture.Acquire(wait);
-                    if (change.HasFlag(DesktopCapture.Change.CursorShape) && capture.Shape is { } cursor)
-                    {
-                        var png = Png(cursor);
-                        if (png != shape) Send(new { type = "shape", width = cursor.Width, height = cursor.Height, hotX = cursor.HotX, hotY = cursor.HotY, png });
-                        shape = png;
-                    }
+                    if (change.HasFlag(DesktopCapture.Change.CursorShape) && capture.Shape is { } cursor) SendShape(cursor, ref shape);
                     if (change.HasFlag(DesktopCapture.Change.Cursor))
                         Send(new { type = "cursor", x = capture.CursorX, y = capture.CursorY, visible = capture.CursorVisible });
+                    if (!capture.CursorVisible && PcInput.CursorOn(capture.Monitor) is { } tip && tip != drawnAt)
+                    {
+                        // Kursor jest już w obrazie; telefon potrzebuje samego położenia, żeby powiększony obraz jechał za nim.
+                        drawnAt = tip;
+                        Send(new { type = "cursor", x = tip.X, y = tip.Y, visible = false, drawn = true });
+                    }
                     if (change.HasFlag(DesktopCapture.Change.Image))
                     {
                         dirty = gotImage = true;
@@ -387,6 +390,13 @@ public sealed class PcScreenLink
             frame.Data.CopyTo(packet, 6);
             lock (_flying) _flying.Enqueue((number, Stopwatch.GetTimestamp()));
             _outgoing.Writer.TryWrite((packet, false));
+        }
+
+        private void SendShape(CursorShape shape, ref string last)
+        {
+            var png = Png(shape);
+            if (png != last) Send(new { type = "shape", width = shape.Width, height = shape.Height, hotX = shape.HotX, hotY = shape.HotY, png });
+            last = png;
         }
 
         private static string Png(CursorShape shape)

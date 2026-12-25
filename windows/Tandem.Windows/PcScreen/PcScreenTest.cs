@@ -18,6 +18,8 @@ namespace Tandem.PcScreen;
 /// </summary>
 internal static class PcScreenTest
 {
+    private static int _frames;
+
     public static async Task RunAsync(App app, string folder)
     {
         var log = new List<string>();
@@ -89,7 +91,12 @@ internal static class PcScreenTest
                 {
                     var text = Encoding.UTF8.GetString(buffer, 0, length);
                     if (text.Contains("\"cursor\"")) cursors++;
-                    else if (text.Contains("\"shape\"")) shapes++;
+                    else if (text.Contains("\"shape\""))
+                    {
+                        shapes++;
+                        using var doc = JsonDocument.Parse(text);
+                        await File.WriteAllBytesAsync(Path.Combine(folder, $"kursor{shapes}.png"), Convert.FromBase64String(doc.RootElement.GetProperty("png").GetString()!));
+                    }
                     else lock (texts) texts.Add(text);
                     continue;
                 }
@@ -97,6 +104,7 @@ internal static class PcScreenTest
                 if (lastFrame != 0) longest = Math.Max(longest, (long)Stopwatch.GetElapsedTime(lastFrame, now).TotalMilliseconds);
                 lastFrame = now;
                 frames++;
+                _frames = frames;
                 bytes += length;
                 if (buffer[1] == 1) keys++;
                 if (acks) await file.WriteAsync(buffer.AsMemory(6, length - 6));
@@ -104,6 +112,11 @@ internal static class PcScreenTest
             }
         });
 
+        // Zaczynamy od monitora, na którym stoi kursor – inaczej nie wiadomo, czy jego brak to błąd.
+        PcInput.GetCursorPos(out var pointer);
+        var under = DesktopCapture.Monitors().FirstOrDefault(m => pointer.X >= m.Left && pointer.X < m.Left + m.Width && pointer.Y >= m.Top && pointer.Y < m.Top + m.Height);
+        await Send(new { cmd = "config", height = 0, monitor = under?.Index ?? 0 });
+        log.Add($"kursor {pointer.X},{pointer.Y} na monitorze {under?.Index}");
         var cpu = Process.GetCurrentProcess().TotalProcessorTime;
         await Task.Delay(4000);
         cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu;
@@ -111,6 +124,8 @@ internal static class PcScreenTest
 
         if (IdleSeconds() >= 5) await InputAsync(window, box, button, Send, log);
         else log.Add($"sterowanie pominięte: ktoś używa komputera ({IdleSeconds():0} s temu)");
+
+        log.Add($"wiadomości o kursorze razem: {cursors}, kształty: {shapes}");
 
         // Zmiana jakości, potem telefon, który przestał odpowiadać.
         await Send(new { cmd = "config", height = 720, monitor = 0 });
@@ -169,7 +184,7 @@ internal static class PcScreenTest
                 await send(new { cmd = "move", x = goal.X - from.X, y = goal.Y - from.Y });
                 await Task.Delay(120);
                 PcInput.GetCursorPos(out var now);
-                log.Add($"gładzik: cel {goal.X:0},{goal.Y:0} → kursor {now.X},{now.Y}");
+                log.Add($"klatka {_frames}; gładzik: cel {goal.X:0},{goal.Y:0} → kursor {now.X},{now.Y}");
                 return now;
             }
             bool Ours(PcInput.POINT at) => GetAncestor(WindowFromPoint(at), 2) == handle;
@@ -202,12 +217,12 @@ internal static class PcScreenTest
             if (Ours(new PcInput.POINT { X = (int)spot.X, Y = (int)spot.Y }))
             {
                 bool byTouch = false;
-                button.TouchDown += (_, _) => byTouch = true;
+                button.PreviewMouseLeftButtonDown += (_, _) => byTouch = (GetMessageExtraInfo() & 0xFFFFFF00) == 0xFF515700; // tak Windows oznacza klik z dotyku
                 await send(new { cmd = "touch", p = "down", x, y });
                 await Task.Delay(200); // dłużej niż jedno „przypomnienie” o palcu
                 await send(new { cmd = "touch", p = "up", x, y });
                 await Task.Delay(300);
-                log.Add($"dotyk: kliknięć {touched}, prawdziwy dotyk: {byTouch}");
+                log.Add($"dotyk: kliknięć {touched}, prawdziwy dotyk: {byTouch}, błąd {PcInput.TouchError}");
             }
             await send(new { cmd = "move", x = 100000, y = 100000 });
             await Task.Delay(120);
@@ -233,6 +248,7 @@ internal static class PcScreenTest
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUT info);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32.dll")] private static extern nint GetMessageExtraInfo();
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(PcInput.POINT point);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);

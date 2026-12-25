@@ -50,7 +50,8 @@ final class PCScreenClient {
     var onState: ((State) -> Void)?
     var onScreen: ((Screen) -> Void)?
     var onFrame: ((CMSampleBuffer) -> Void)?
-    var onCursor: ((CGPoint, Bool) -> Void)?
+    /// Położenie, czy narysować kursor, czy jest już w obrazie (wtedy położenie to jego czubek).
+    var onCursor: ((CGPoint, Bool, Bool) -> Void)?
     var onCursorShape: ((Cursor) -> Void)?
     var onObstacle: ((Obstacle) -> Void)?
     /// Komputer nie przyjmuje już naszego klucza.
@@ -226,7 +227,8 @@ final class PCScreenClient {
         case "cursor":
             let point = CGPoint(x: number("x"), y: number("y"))
             let visible = json["visible"] as? Bool ?? false
-            DispatchQueue.main.async { self.onCursor?(point, visible) }
+            let drawn = json["drawn"] as? Bool ?? false
+            DispatchQueue.main.async { self.onCursor?(point, visible, drawn) }
         case "shape":
             guard let base64 = json["png"] as? String, let png = Data(base64Encoded: base64), let image = UIImage(data: png)?.cgImage else { return }
             let cursor = Cursor(image: image, size: CGSize(width: number("width"), height: number("height")),

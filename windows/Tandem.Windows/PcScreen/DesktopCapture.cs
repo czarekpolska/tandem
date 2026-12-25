@@ -29,7 +29,10 @@ internal unsafe sealed class DesktopCapture : IDisposable
     public int Width { get; private set; }
     public int Height { get; private set; }
 
-    /// <summary>Kursor względem lewego górnego rogu monitora.</summary>
+    /// <summary>
+    /// Kursor względem lewego górnego rogu monitora. Niewidoczny także wtedy, gdy Windows rysuje go sam w obrazie pulpitu
+    /// (zależy to od karty graficznej i ustawień) – wtedy nie wolno rysować go drugi raz.
+    /// </summary>
     public int CursorX { get; private set; }
     public int CursorY { get; private set; }
     public bool CursorVisible { get; private set; }

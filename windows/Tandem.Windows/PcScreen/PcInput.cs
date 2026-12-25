@@ -24,6 +24,8 @@ internal sealed class PcInput : IDisposable
     private bool _touching, _touchReady, _touchFailed;
     private POINT _touchAt;
     private Timer? _touchTimer;
+    /// <summary>Ostatni błąd dotyku (do testów): 0 = Windows przyjął.</summary>
+    internal static int TouchError;
     private long _guardUntil;
     private string? _guard;
 
@@ -76,6 +78,15 @@ internal sealed class PcInput : IDisposable
             _restY -= stepY;
             MoveTo(at.X + stepX, at.Y + stepY);
         }
+    }
+
+    /// <summary>Czubek kursora względem monitora; null, gdy stoi na innym.</summary>
+    public static (int X, int Y)? CursorOn(MonitorInfo monitor)
+    {
+        UseRealPixels();
+        if (!GetCursorPos(out var at)) return null;
+        int x = at.X - monitor.Left, y = at.Y - monitor.Top;
+        return x >= 0 && y >= 0 && x < monitor.Width && y < monitor.Height ? (x, y) : null;
     }
 
     private void MoveTo(int x, int y)
@@ -242,6 +253,7 @@ internal sealed class PcInput : IDisposable
                     {
                         _touchReady = InitializeTouchInjection(1, 3); // 3 = bez kółek rysowanych przez Windowsa, telefon ma własne
                         _touchFailed = !_touchReady;
+                        if (_touchFailed) TouchError = Marshal.GetLastWin32Error();
                     }
                     if (_touchReady && Inject(0x10000 | 0x2 | 0x4)) // DOWN | INRANGE | INCONTACT
                     {
@@ -286,7 +298,9 @@ internal sealed class PcInput : IDisposable
             TouchMask = 0x1 | 0x2 | 0x4, Orientation = 90, Pressure = 1024,
             Contact = new RECT { Left = _touchAt.X - 2, Top = _touchAt.Y - 2, Right = _touchAt.X + 2, Bottom = _touchAt.Y + 2 },
         };
-        return InjectTouchInput(1, ref info);
+        bool done = InjectTouchInput(1, ref info);
+        if (!done) TouchError = Marshal.GetLastWin32Error();
+        return done;
     }
 
     // ---------------------------------------------------------------- pomocnicze
@@ -359,6 +373,7 @@ internal sealed class PcInput : IDisposable
         public uint KeyStates;
         public ulong Performance;
         public uint ButtonChange;
+        private readonly uint _padding; // w Windowsie pierwsza część to osobna struktura, dopełniona do 8 bajtów
         public uint TouchFlags, TouchMask;
         public RECT Contact, ContactRaw;
         public uint Orientation, Pressure;

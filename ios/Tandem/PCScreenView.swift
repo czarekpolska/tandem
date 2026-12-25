@@ -39,7 +39,7 @@ final class PCScreenModel: ObservableObject, PCTouchTarget {
         client.onState = { [weak self] in self?.state = $0 }
         client.onObstacle = { [weak self] in self?.obstacle = $0 }
         client.onFrame = { [weak self] in self?.canvas?.show($0) }
-        client.onCursor = { [weak self] in self?.canvas?.moveCursor($0, visible: $1) }
+        client.onCursor = { [weak self] in self?.canvas?.moveCursor($0, visible: $1, drawn: $2) }
         client.onCursorShape = { [weak self] in
             self?.shape = $0
             self?.canvas?.setShape($0)
