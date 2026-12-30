@@ -38,6 +38,7 @@ public partial class SettingsWindow
         var notes = App.Current.PhoneNotifications;
         notes.BatteryChanged += OnPhoneBattery;
         notes.MediaChanged += OnMediaChanged;
+        App.Current.PhoneLink.BatteryChanged += OnPhoneBattery;
         _pcMedia = new PcMedia();
         _pcMedia.Changed += OnMediaChanged;
         _ = _pcMedia.StartAsync();
@@ -46,14 +47,24 @@ public partial class SettingsWindow
         {
             notes.BatteryChanged -= OnPhoneBattery;
             notes.MediaChanged -= OnMediaChanged;
+            App.Current.PhoneLink.BatteryChanged -= OnPhoneBattery;
             _musicQuiet.Stop();
             if (_pcMedia is not null) _pcMedia.Changed -= OnMediaChanged;
         };
-        Phone.SetBattery(notes.Battery);
+        UpdateBattery();
         UpdateMusic();
     }
 
-    private void OnPhoneBattery() => Dispatcher.BeginInvoke(() => Phone.SetBattery(App.Current.PhoneNotifications.Battery));
+    private void OnPhoneBattery() => Dispatcher.BeginInvoke(UpdateBattery);
+
+    /// <summary>Poziom najdokładniej podaje Bluetooth, ładowanie – aplikacja na iPhonie.</summary>
+    private void UpdateBattery()
+    {
+        var notes = App.Current.PhoneNotifications;
+        var app = App.Current.PhoneLink.Battery;
+        Phone.SetBattery(notes.Battery ?? app?.Level, app?.Charging ?? notes.BatteryRising);
+    }
+
     private void OnMediaChanged() => Dispatcher.BeginInvoke(UpdateMusic);
 
     // ---------------------------------------------------------------- muzyka
@@ -67,9 +78,10 @@ public partial class SettingsWindow
     private MusicState PhoneMusic()
     {
         if (App.Current.PhoneNotifications.Media is not { } m) return new MusicState("iphone", "", "", false, null);
+        var (title, artist, elsewhere) = m.Song;
         ImageSource? cover = null;
-        if (_config.PhoneCovers && m.Title.Length > 0 && m.Artist.Length > 0 && !CoverFinder.TryGet(m.Title, m.Artist, out cover)) _ = FindCoverAsync(m);
-        return new MusicState("iphone", m.Title, m.Artist, m.Playing, cover, m.Position, m.Duration, m.At);
+        if (_config.PhoneCovers && title.Length > 0 && artist.Length > 0 && !CoverFinder.TryGet(title, artist, out cover)) _ = FindCoverAsync(m);
+        return new MusicState("iphone", title, artist, m.Playing, cover, m.Position, m.Duration, m.At) { Elsewhere = elsewhere };
     }
 
     private MusicState PcMusic() => _pcMedia is { HasMedia: true } pc
@@ -80,8 +92,8 @@ public partial class SettingsWindow
     {
         // Tytuł, wykonawca i długość przychodzą osobno; chwila na komplet i na szybkie przeskakiwanie utworów.
         await Task.Delay(700);
-        if (App.Current.PhoneNotifications.Media is not { Playing: true } now || now.Title != media.Title || now.Artist != media.Artist) return;
-        if (await CoverFinder.FindAsync(now.Title, now.Artist, now.Duration) is not null) UpdateMusic();
+        if (App.Current.PhoneNotifications.Media is not { Playing: true } now || now.Song != media.Song) return;
+        if (await CoverFinder.FindAsync(now.Song.Title, now.Song.Artist, now.Duration) is not null) UpdateMusic();
     }
 
     /// <summary>
@@ -94,7 +106,13 @@ public partial class SettingsWindow
         {
             bool playing = s.Playing && s.Has;
             if (playing) _lastPlayed[s.Source] = DateTime.UtcNow;
-            if (playing && _playingNow.Add(s.Source) && s.Source != _config.PhoneMusicSource && !_playingNow.Contains(_config.PhoneMusicSource)) _config.PhoneMusicSource = s.Source;
+            if (playing && _playingNow.Add(s.Source) && s.Source != _config.PhoneMusicSource)
+            {
+                // iPhone jest tylko pilotem do Spotify na innym urządzeniu: gdy gra też komputer, to on jest źródłem.
+                bool remote = states[0].Elsewhere;
+                bool busy = _playingNow.Contains(_config.PhoneMusicSource) && !(remote && s.Source == "pc");
+                if (!busy && !(remote && s.Source == "iphone" && states[1].Playing)) _config.PhoneMusicSource = s.Source;
+            }
             if (!playing) _playingNow.Remove(s.Source);
         }
         bool Fresh(MusicState s) => s.Has && (s.Playing || _lastPlayed.TryGetValue(s.Source, out var at) && DateTime.UtcNow - at < PauseStays);

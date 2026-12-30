@@ -18,6 +18,8 @@ enum Theme {
     static let ink = dynamic(light: 0x171717, dark: 0xF3F3F2)
     static let inkMuted = dynamic(light: 0x5F5F5C, dark: 0xA6A6A3)
     static let success = dynamic(light: 0x15803D, dark: 0x4ADE80)
+    /// Bluetooth zawsze na niebiesko (w obu aplikacjach).
+    static let bluetooth = dynamic(light: 0x0A6CFF, dark: 0x4AA3FF)
     static let warning = dynamic(light: 0xA15C07, dark: 0xF0B45A)
     static let danger = dynamic(light: 0xC42B1C, dark: 0xFF7A6B)
     static let toggleOn = Color(hex: 0x15803D)

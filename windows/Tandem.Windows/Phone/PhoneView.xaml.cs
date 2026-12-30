@@ -179,14 +179,21 @@ public partial class PhoneView : UserControl
         if (_mode == Mode.Gallery) foreach (var card in Track.Children.OfType<Border>()) (card.Child as LockFace)?.InvalidateVisual();
     }
 
-    /// <summary>Bateria iPhone'a (null = nieznana, wtedy sama ikonka).</summary>
-    public void SetBattery(int? level)
+    /// <summary>
+    /// Bateria iPhone'a (null = nieznana, wtedy sama ikonka). Jak w iOS: biała z ciemnymi cyframi, przy ładowaniu zielona z białymi,
+    /// poniżej 20% czerwona z białymi.
+    /// </summary>
+    public void SetBattery(int? level, bool charging = false)
     {
-        double full = 19;
-        BatteryFill.Width = full * (level ?? 75) / 100;
-        BatteryFill.Background = level is <= 20 ? new SolidColorBrush(Color.FromRgb(0xFF, 0x45, 0x3A)) : Brushes.White;
+        bool low = level is <= 20 && !charging;
+        var color = charging ? Color.FromRgb(0x2F, 0xB3, 0x50) : low ? Color.FromRgb(0xF0, 0x3E, 0x34) : Colors.White;
+        BatteryFill.Width = 24.0 * (level ?? 75) / 100;
+        BatteryFill.Background = new SolidColorBrush(color);
+        // Pusta część w tym samym odcieniu – cyfry stoją na obu i muszą być czytelne wszędzie.
+        BatteryBack.Background = new SolidColorBrush(Color.FromArgb(0xA6, color.R, color.G, color.B));
         BatteryText.Text = level?.ToString() ?? "";
-        BatteryText.Foreground = level is <= 45 ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11));
+        BatteryText.Foreground = charging || low ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11));
+        Battery.ToolTip = level is null ? null : charging ? $"Bateria iPhone'a: {level}%, ładuje się" : $"Bateria iPhone'a: {level}%";
     }
 
     public void SetTorch(bool on) => TorchButton.Lit = on;

@@ -13,6 +13,9 @@ public sealed record MusicState(string Source, string Title, string Artist, bool
 {
     public bool Has => Title.Length > 0 || Artist.Length > 0;
 
+    /// <summary>iPhone tylko steruje muzyką, która gra gdzie indziej (Spotify na innym urządzeniu).</summary>
+    public bool Elsewhere { get; init; }
+
     /// <summary>Miejsce w utworze w tej chwili: między wiadomościami od odtwarzacza liczymy sami.</summary>
     public TimeSpan? Now
     {

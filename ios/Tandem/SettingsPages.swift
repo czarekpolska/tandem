@@ -248,7 +248,7 @@ struct ConnectionPage: View {
                     Image(systemName: "wifi")
                 }
                 RowDivider()
-                ConnectionRow(on: beacon.status == .connected, title: "Bluetooth", detail: bluetoothText) {
+                ConnectionRow(on: beacon.shown == .connected, title: "Bluetooth", detail: bluetoothText, color: Theme.bluetooth) {
                     BluetoothShape()
                         .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                         .frame(width: 24, height: 24)
@@ -312,8 +312,8 @@ struct ConnectionPage: View {
     }
 
     private var bluetoothText: String {
-        guard phoneNotifications else { return "Włączysz w Powiadomieniach" }
-        return BluetoothText.of(beacon.status)
+        guard phoneNotifications || beacon.pcReceives else { return "Włączysz w Powiadomieniach" }
+        return BluetoothText.of(beacon.shown)
     }
 }
 
@@ -321,13 +321,14 @@ private struct ConnectionRow<Icon: View>: View {
     let on: Bool
     let title: String
     let detail: String
+    var color = Theme.success
     @ViewBuilder var icon: Icon
 
     var body: some View {
         HStack(spacing: 14) {
             icon
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(on ? Theme.success : Theme.connectionOff)
+                .foregroundStyle(on ? color : Theme.connectionOff)
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.callout).foregroundStyle(Theme.ink)
@@ -513,9 +514,9 @@ struct NotificationsPage: View {
         if beacon.status == .denied {
             SystemSettingsRow(icon: "hand.raised", title: "Zezwól Tandem na Bluetooth", subtitle: "Włączysz w Ustawieniach iOS")
         } else {
-            let color = beacon.status == .connected ? Theme.success
+            let color = beacon.shown == .connected ? Theme.bluetooth
                 : beacon.status == .bluetoothOff || beacon.status == .failed ? Theme.warning : Theme.inkMuted
-            Text(BluetoothText.of(beacon.status))
+            Text(BluetoothText.of(beacon.shown))
                 .font(.subheadline)
                 .foregroundStyle(color)
                 .padding(.leading, 62)

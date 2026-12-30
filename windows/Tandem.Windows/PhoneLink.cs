@@ -62,9 +62,20 @@ public sealed class PhoneLink
     /// <summary>Telefon podłączył się albo rozłączył (wątek sieci).</summary>
     public event Action? ConnectionChanged;
 
+    /// <summary>Bateria i ładowanie prosto z aplikacji na iPhonie (od 0.15.2); null = telefon niepołączony albo starsza wersja.</summary>
+    public (int? Level, bool Charging)? Battery { get; private set; }
+    public event Action? BatteryChanged;
+
+    private void SetBattery((int?, bool)? battery)
+    {
+        if (Battery == battery) return;
+        Battery = battery;
+        BatteryChanged?.Invoke();
+    }
+
     public async Task HandleAsync(WebSocket socket, CancellationToken cancel)
     {
-        var session = new Session(socket);
+        var session = new Session(socket) { OnBattery = b => SetBattery(b) };
         Session? previous;
         lock (_lock)
         {
@@ -79,10 +90,13 @@ public sealed class PhoneLink
         }
         finally
         {
+            bool last;
             lock (_lock)
             {
-                if (_current == session) _current = null;
+                last = _current == session;
+                if (last) _current = null;
             }
+            if (last) SetBattery(null);
             session.FailAll();
             ConnectionChanged?.Invoke();
         }
@@ -165,6 +179,7 @@ public sealed class PhoneLink
         public readonly ConcurrentDictionary<int, Pending> Pending = new();
         private readonly SemaphoreSlim _sendLock = new(1, 1);
         private readonly CancellationTokenSource _abort = new();
+        public Action<(int?, bool)>? OnBattery { get; init; }
 
         public async Task RunAsync(CancellationToken cancel)
         {
@@ -233,6 +248,8 @@ public sealed class PhoneLink
                 if (root.TryGetProperty("type", out var kind) && kind.GetString() == "state")
                 {
                     _background = root.TryGetProperty("background", out var bg) && bg.GetBoolean();
+                    if (root.TryGetProperty("charging", out var charging))
+                        OnBattery?.Invoke((root.TryGetProperty("battery", out var level) && level.TryGetInt32(out int percent) && percent is >= 0 and <= 100 ? percent : null, charging.GetBoolean()));
                     return;
                 }
                 if (!root.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out int id)) return;

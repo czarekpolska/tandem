@@ -20,11 +20,12 @@ import UIKit
 ///               {"cmd":"phone.call"|"phone.sms","number":"…"} · {"cmd":"phone.torch","on":true} (latarka na ekranie blokady w oknie na PC)
 ///               {"cmd":"clipboard.set","text":"…"|"entryId":"…"} · {"id":11,"cmd":"camera.open"}
 ///               {"event":"ping"} – bez odpowiedzi: podtrzymanie połączenia (co 5 s, w tle co minutę)
+///               {"event":"bluetooth","on":true} – bez odpowiedzi: PC odbiera przez Bluetooth (ikonka w aplikacji)
 ///               {"event":"unpaired"} – bez odpowiedzi: na PC rozłączono ten telefon, wracamy do ekranu parowania
 ///               {"event":"history"} – bez odpowiedzi: zmieniła się historia schowka/plików na PC
 /// telefon → PC: {"id":7,"ok":true,"result":{…}} | {"id":7,"ok":false,"code":"photos-denied","error":"…"}
 ///               {"type":"progress","id":9,"done":1,"total":3}
-///               {"type":"state","background":true} – aplikacja w tle, PC ma rzadziej wysyłać "ping" (bateria)
+///               {"type":"state","background":true,"battery":41,"charging":false} – w tle PC ma rzadziej wysyłać "ping"; bateria do telefonu w oknie na PC
 ///               binarnie: [1 B typ=2][4 B id LE][4 B indeks LE][JPEG] – miniatury
 /// (musi zgadzać się z PhoneLink.cs na PC)
 final class LinkClient: ObservableObject {
@@ -51,6 +52,8 @@ final class LinkClient: ObservableObject {
     /// Działanie w tle: aparatu nie włączymy, a PC szukamy rzadziej (bateria).
     private var inBackground = false
     private var cameraMissed = false
+    private var battery: Int?
+    private var charging = false
     /// Ostatnia wiadomość z PC i to, czy ten PC wysyła "ping" (od 0.10.1) – wtedy długa cisza = martwe połączenie.
     private var lastHeard = Date()
     private var pcPings = false
@@ -79,6 +82,27 @@ final class LinkClient: ObservableObject {
             self.connect()
         }
         network.start(queue: queue)
+        DispatchQueue.main.async {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            for name in [UIDevice.batteryLevelDidChangeNotification, UIDevice.batteryStateDidChangeNotification] {
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.readBattery() }
+            }
+            self.readBattery()
+        }
+    }
+
+    /// Wątek główny. W tle wysyłamy tylko podłączenie i odłączenie ładowarki – sam poziom PC zna z Bluetooth.
+    private func readBattery() {
+        let level = UIDevice.current.batteryLevel
+        let percent = level >= 0 ? Int((level * 100).rounded()) : nil
+        let plugged = [.charging, .full].contains(UIDevice.current.batteryState)
+        queue.async {
+            let plugChanged = plugged != self.charging
+            guard plugChanged || percent != self.battery else { return }
+            self.battery = percent
+            self.charging = plugged
+            if plugChanged || !self.inBackground { self.sendState() }
+        }
     }
 
     // MARK: - Połączenie
@@ -156,7 +180,9 @@ final class LinkClient: ObservableObject {
 
     private func sendState() {
         guard isConnected, let socket else { return }
-        send(["type": "state", "background": inBackground], on: socket)
+        var state: [String: Any] = ["type": "state", "background": inBackground, "charging": charging]
+        if let battery { state["battery"] = battery }
+        send(state, on: socket)
     }
 
     /// Co minutę w tle: PC zniknął bez pożegnania (uśpiony, restart), więc sami zamykamy martwe połączenie i szukamy go od nowa.
@@ -171,8 +197,11 @@ final class LinkClient: ObservableObject {
     private func setConnected(_ value: Bool) {
         guard value != isConnected else { return }
         isConnected = value
-        if value, inBackground { sendState() }
-        DispatchQueue.main.async { self.connected = value }
+        if value { sendState() }
+        DispatchQueue.main.async {
+            self.connected = value
+            if !value { BluetoothBeacon.shared.pcReported(false) } // nie wiadomo; po połączeniu PC powie od nowa
+        }
     }
 
     private func connect() {
@@ -278,6 +307,10 @@ final class LinkClient: ObservableObject {
         if let event = json["event"] as? String {
             if event == "ping" { pcPings = true }
             if event == "history" { DispatchQueue.main.async { self.historyEvents += 1 } }
+            if event == "bluetooth" {
+                let on = (json["on"] as? NSNumber)?.boolValue ?? false
+                DispatchQueue.main.async { BluetoothBeacon.shared.pcReported(on) }
+            }
             if event == "unpaired", let token = pairing?.token {
                 Task { @MainActor in ActivityStore.shared.store?.unpairedByPC(token: token) }
             }

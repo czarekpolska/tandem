@@ -16,6 +16,16 @@ final class BluetoothBeacon: NSObject, ObservableObject {
     }
 
     @Published private(set) var status: Status = .off
+    /// Komputer powiedział przez Wi-Fi albo kabel, że odbiera z tego iPhone'a przez Bluetooth (od 0.15.2).
+    /// Sam iPhone tego nie wie: powiadomienia i muzykę oddaje iOS, a nie Tandem.
+    @Published private(set) var pcReceives = false
+
+    /// Stan do pokazania.
+    var shown: Status { pcReceives ? .connected : status }
+
+    func pcReported(_ receives: Bool) {
+        if pcReceives != receives { pcReceives = receives }
+    }
 
     /// Wszystko poniżej tylko na wątku głównym (tam też CoreBluetooth oddaje wywołania).
     private var manager: CBPeripheralManager?

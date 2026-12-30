@@ -126,14 +126,14 @@
                             <local:LockFace x:Name="Wall" ShowsClock="False" ShowsButtons="False" />
                             <local:LockFace x:Name="Clock" ShowsWallpaper="False" ShowsButtons="False" IsHitTestVisible="False" />
 
-                            <DockPanel x:Name="StatusBar" LastChildFill="False" Margin="21,11,17,0" Height="16" VerticalAlignment="Top" IsHitTestVisible="False">
+                            <DockPanel x:Name="StatusBar" LastChildFill="False" Margin="21,11,13,0" Height="16" VerticalAlignment="Top" IsHitTestVisible="False">
                                 <TextBlock Text="Tandem" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="9.4" Foreground="White" VerticalAlignment="Center" />
-                                <Grid x:Name="Battery" DockPanel.Dock="Right" Width="21" Height="10" VerticalAlignment="Center" Margin="4,0,0,0">
-                                    <Border Width="19" HorizontalAlignment="Left" CornerRadius="3" Background="#66FFFFFF" ClipToBounds="True">
-                                        <Border x:Name="BatteryFill" Background="White" CornerRadius="3" HorizontalAlignment="Left" Width="19" />
+                                <Grid x:Name="Battery" DockPanel.Dock="Right" Width="26" Height="12.6" VerticalAlignment="Center" Margin="4,0,0,0">
+                                    <Border x:Name="BatteryBack" Width="24" HorizontalAlignment="Left" CornerRadius="4" Background="#A6FFFFFF" ClipToBounds="True">
+                                        <Border x:Name="BatteryFill" Background="White" CornerRadius="4" HorizontalAlignment="Left" Width="24" />
                                     </Border>
                                     <Border Width="1.4" Height="4" CornerRadius="0.7" Background="#66FFFFFF" HorizontalAlignment="Right" />
-                                    <TextBlock x:Name="BatteryText" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="7.6" Foreground="#111111" Width="19" TextAlignment="Center"
+                                    <TextBlock x:Name="BatteryText" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="10" Foreground="#111111" Width="24" TextAlignment="Center"
                                                HorizontalAlignment="Left" VerticalAlignment="Center" />
                                 </Grid>
                                 <Canvas x:Name="SignalIcons" DockPanel.Dock="Right" Width="25" Height="10" VerticalAlignment="Center">

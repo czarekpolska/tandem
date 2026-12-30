@@ -26,8 +26,16 @@ internal static class PhoneShots
         // Poza ekranem Windows nic nie składa. Okno staje więc na monitorze, ale pod wszystkimi innymi i bez aktywowania.
         SetWindowPos(new WindowInteropHelper(window).Handle, 1, 60, 60, 0, 0, 0x0001 | 0x0010);
         phone.SetOffline(false);
+        foreach (var (level, charging) in new[] { (82, false), (39, false), (39, true), (96, true), (12, false) })
+        {
+            phone.SetBattery(level, charging);
+            await Shot($"bateria-{level}{(charging ? "-ladowanie" : "")}", 500);
+        }
         phone.SetBattery(82);
-        await Shot("1-zwykly", 1500);
+        var remote = new Bluetooth.PhoneMedia("Spotify", "martin shkreli freestyle • schafter", "Słuchasz na urządzeniu KOMPUTER", true).Song;
+        var normal = new Bluetooth.PhoneMedia("Spotify", "Blinding Lights", "The Weeknd", true).Song;
+        log.Add($"Spotify na innym urządzeniu: „{remote.Title}” / „{remote.Artist}” (zdalnie: {remote.Elsewhere}); zwykły utwór: „{normal.Title}” / „{normal.Artist}” (zdalnie: {normal.Elsewhere})");
+        await Shot("1-zwykly", 1000);
 
         phone.Tilt!.Pose(0.9, 0.35);
         await Shot("2-prawo", 200);

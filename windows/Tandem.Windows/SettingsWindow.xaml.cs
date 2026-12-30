@@ -316,7 +316,7 @@ public partial class SettingsWindow : Window
     /// <summary>Ikonka połączenia pod telefonem: pełny kolor = połączone, wyblakła = nie.</summary>
     private void SetConn(TextBlock icon, bool on, string onText, string offText)
     {
-        icon.Foreground = (Brush)FindResource(on ? "SuccessBrush" : "ConnOffBrush");
+        icon.Foreground = (Brush)FindResource(!on ? "ConnOffBrush" : icon == ConnBt ? "BluetoothBrush" : "SuccessBrush");
         icon.Opacity = on ? 1 : 0.55;
         icon.ToolTip = on ? onText : offText;
         AutomationProperties.SetName(icon, icon.ToolTip as string);

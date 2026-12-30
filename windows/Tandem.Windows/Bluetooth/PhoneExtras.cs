@@ -7,7 +7,21 @@ namespace Tandem.Bluetooth;
 
 /// <summary>Muzyka grająca na iPhonie (Apple Media Service).</summary>
 /// <param name="Position">Miejsce w utworze w chwili At (UTC); null, gdy odtwarzacz go nie podaje.</param>
-public sealed record PhoneMedia(string Player, string Title, string Artist, bool Playing, string Album = "", TimeSpan? Position = null, TimeSpan? Duration = null, DateTime At = default);
+public sealed record PhoneMedia(string Player, string Title, string Artist, bool Playing, string Album = "", TimeSpan? Position = null, TimeSpan? Duration = null, DateTime At = default)
+{
+    /// <summary>
+    /// Prawdziwy tytuł i wykonawca. Gdy Spotify gra na innym urządzeniu, iPhone podaje w tytule „utwór • wykonawca”,
+    /// a w polu wykonawcy napis w rodzaju „Słuchasz na urządzeniu …”.
+    /// </summary>
+    public (string Title, string Artist, bool Elsewhere) Song
+    {
+        get
+        {
+            int dot = Title.LastIndexOf(" • ", StringComparison.Ordinal);
+            return dot > 0 && dot + 3 < Title.Length ? (Title[..dot].Trim(), Title[(dot + 3)..].Trim(), true) : (Title, Artist, false);
+        }
+    }
+}
 
 /// <summary>
 /// Dodatki z tego samego połączenia Bluetooth co powiadomienia (widżety telefonu po lewej):

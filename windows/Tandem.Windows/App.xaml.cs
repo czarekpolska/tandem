@@ -171,6 +171,7 @@ public partial class App : Application
         PhoneLink.ConnectionChanged += () =>
         {
             Dispatcher.BeginInvoke(() => _settingsWindow?.Refresh());
+            TellPhoneBluetooth();
             if (Camera.InUse || CameraLink.PreviewActive) WakePhoneCamera();
         };
         Camera.InUseChanged += inUse => { if (inUse) WakePhoneCamera(); };
@@ -205,7 +206,11 @@ public partial class App : Application
             if (Config.ScreenOpenWindow) ShowScreenWindow();
         };
         Screen.Start();
-        PhoneNotifications.StateChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPhoneNotifications());
+        PhoneNotifications.StateChanged += () =>
+        {
+            TellPhoneBluetooth();
+            Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPhoneNotifications());
+        };
         PhoneNotifications.Recovered += id => Dispatcher.BeginInvoke(() =>
         {
             if (Config.PairedDeviceName is null) return; // w międzyczasie rozłączono
@@ -479,6 +484,10 @@ public partial class App : Application
     }
 
     // --- Powiadomienia iPhone'a (Bluetooth) ---
+
+    /// <summary>iPhone sam nie wie, czy komputer odbiera przez Bluetooth – ikonka w aplikacji bierze się stąd.</summary>
+    private void TellPhoneBluetooth() => PhoneLink.Notify("bluetooth",
+        new System.Text.Json.Nodes.JsonObject { ["on"] = PhoneNotifications.State == Tandem.Bluetooth.PhoneNotifications.LinkState.Connected });
 
     public void ApplyPhoneNotifications()
     {

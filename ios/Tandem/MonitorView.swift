@@ -151,7 +151,7 @@ struct BluetoothShape: Shape {
     }
 }
 
-/// „Połączono” i trzy ikonki: Wi-Fi, Bluetooth, kabel (zielona = działa).
+/// „Połączono” i trzy ikonki: Wi-Fi, Bluetooth, kabel (kolorowa = działa; Bluetooth na niebiesko).
 struct ConnectionLine: View {
     let status: PairingStore.Status
     @ObservedObject private var cable = CableMonitor.shared
@@ -162,7 +162,7 @@ struct ConnectionLine: View {
         return false
     }
 
-    private var bluetooth: Bool { beacon.status == .connected }
+    private var bluetooth: Bool { beacon.shown == .connected }
 
     var body: some View {
         HStack(spacing: 11) {
@@ -170,7 +170,7 @@ struct ConnectionLine: View {
             Image(systemName: "wifi")
                 .foregroundStyle(color(connected && !cable.overCable))
             BluetoothShape()
-                .stroke(color(bluetooth), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                .stroke(bluetooth ? Theme.bluetooth : Theme.connectionOff, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                 .frame(width: 18, height: 18)
             Image(systemName: "cable.connector")
                 .foregroundStyle(color(connected && cable.overCable))

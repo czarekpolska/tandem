@@ -40,6 +40,8 @@ public sealed class PhoneNotifications
 
     /// <summary>Bateria iPhone'a w % (null = nieznana / brak połączenia). Widżet na telefonie po lewej.</summary>
     public int? Battery { get; private set; }
+    /// <summary>Ostatnia zmiana poziomu była w górę, czyli iPhone się ładuje.</summary>
+    public bool BatteryRising { get; private set; }
     /// <summary>Muzyka grająca na iPhonie (null = nic albo brak połączenia).</summary>
     public PhoneMedia? Media { get; private set; }
     public event Action? BatteryChanged;
@@ -48,6 +50,8 @@ public sealed class PhoneNotifications
     private void SetBattery(int? level)
     {
         if (Battery == level) return;
+        // Samo Bluetooth nie mówi o ładowaniu, ale poziom rośnie tylko wtedy.
+        BatteryRising = level is not null && Battery is not null && level > Battery;
         Battery = level;
         BatteryChanged?.Invoke();
     }

@@ -28,6 +28,8 @@
     <SolidColorBrush x:Key="AccentTextBrush" Color="#F3F3F2" />
     <Color x:Key="FocusRingColor">#F3F3F2</Color>
     <SolidColorBrush x:Key="FocusRingBrush" Color="#F3F3F2" />
+    <Color x:Key="BluetoothColor">#4AA3FF</Color>
+    <SolidColorBrush x:Key="BluetoothBrush" Color="#4AA3FF" />
     <Color x:Key="SuccessColor">#4ADE80</Color>
     <SolidColorBrush x:Key="SuccessBrush" Color="#4ADE80" />
     <Color x:Key="WarningColor">#F0B45A</Color>

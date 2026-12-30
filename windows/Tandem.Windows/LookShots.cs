@@ -82,6 +82,11 @@ internal static class LookShots
             }
             else if (step == "gallery") phone.OpenGallery();
             else if (step == "edit") phone.Customize();
+            else if (step == "link")
+            {
+                await LinkAsync(app, folder);
+                continue;
+            }
             else if (step == "ble")
             {
                 await FindPhoneAsync(folder);
@@ -99,6 +104,36 @@ internal static class LookShots
             menu?.Close();
         }
         app.Shutdown();
+    }
+
+    /// <summary>Udawany iPhone na prawdziwym serwerze: bateria i ładowanie z telefonu, wiadomość o Bluetooth do telefonu.</summary>
+    private static async Task LinkAsync(App app, string folder)
+    {
+        var log = new List<string>();
+        app.Config.Port = 48995;
+        var server = new Server(app.Config, null!, app.Outbox, app.Dispatcher, app.ClipboardHistory, app.TransferHistory) { LinkHandler = app.PhoneLink.HandleAsync };
+        app.WireForTest(server);
+        await server.StartAsync();
+        using var socket = new System.Net.WebSockets.ClientWebSocket();
+        socket.Options.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+        socket.Options.SetRequestHeader(Server.TokenHeader, app.Config.Token);
+        await socket.ConnectAsync(new Uri($"wss://127.0.0.1:{app.Config.Port}/api/link"), CancellationToken.None);
+        foreach (var json in new[] { "{\"type\":\"state\",\"background\":false}", "{\"type\":\"state\",\"background\":false,\"battery\":41,\"charging\":true}", "{\"type\":\"state\",\"background\":true,\"charging\":false}" })
+        {
+            await socket.SendAsync(System.Text.Encoding.UTF8.GetBytes(json), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None);
+            await Task.Delay(200);
+            log.Add($"{json} → {app.PhoneLink.Battery?.ToString() ?? "brak"}");
+        }
+        app.PhoneLink.Notify("bluetooth", new System.Text.Json.Nodes.JsonObject { ["on"] = true });
+        var buffer = new byte[4096];
+        using var limit = new CancellationTokenSource(3000);
+        var got = await socket.ReceiveAsync(buffer, limit.Token);
+        log.Add("iPhone dostał: " + System.Text.Encoding.UTF8.GetString(buffer, 0, got.Count));
+        socket.Abort();
+        await Task.Delay(500);
+        log.Add($"po rozłączeniu: {app.PhoneLink.Battery?.ToString() ?? "brak"}");
+        File.WriteAllLines(Path.Combine(folder, "link.txt"), log);
+        await server.StopAsync();
     }
 
     /// <summary>Prawdziwy iPhone sparowany w Windowsie: czy Tandem odnajdzie go bez zapamiętanego identyfikatora i co od niego dostanie. Bez treści.</summary>
