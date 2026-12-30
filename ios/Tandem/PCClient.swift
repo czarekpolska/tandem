@@ -7,6 +7,12 @@ enum PCClientError: LocalizedError {
     case badResponse(Int)
     case needsRepair
 
+    /// Komputera po prostu nie widać (a nie: odmówił).
+    static func isOffline(_ error: Error) -> Bool {
+        if case PCClientError.unreachable = error { return true }
+        return error is URLError
+    }
+
     var errorDescription: String? {
         switch self {
         case .notPaired:

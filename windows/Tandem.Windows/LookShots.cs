@@ -58,6 +58,16 @@ internal static class LookShots
                 File.WriteAllText(Path.Combine(folder, "toast.txt"), $"w Centrum powiadomień: {shown}; wynik: {result}; po wszystkim zostało: {ReceiveToast.IsShown()}");
                 continue;
             }
+            else if (step == "clip")
+            {
+                await ClipOrderAsync(app, folder);
+                continue;
+            }
+            else if (step == "touch")
+            {
+                await PcScreen.PcScreenTest.TapsAsync(folder);
+                continue;
+            }
             else if (step is "ask" or "pcscreen")
             {
                 await (step == "ask" ? AskReceiveAsync(app, folder) : PcScreen.PcScreenTest.RunAsync(app, folder));
@@ -163,6 +173,52 @@ internal static class LookShots
         }
         if (app.Windows.OfType<PairWindow>().FirstOrDefault() is { } pair) Save(pair, Path.Combine(folder, "unpair.png"));
         File.WriteAllLines(Path.Combine(folder, "unpair.txt"), log);
+        await server.StopAsync();
+    }
+
+    /// <summary>
+    /// Schowek z iPhone'a, który czekał na połączenie: kolejność według godziny i kto jest najnowszy.
+    /// Nie rusza prawdziwego schowka Windowsa (automatyczne wklejanie wyłączone).
+    /// </summary>
+    private static async Task ClipOrderAsync(App app, string folder)
+    {
+        var log = new List<string>();
+        var config = app.Config;
+        config.Port = 48996;
+        config.AutoApplyPhoneClipboard = false;
+        var history = app.ClipboardHistory;
+        history.ClearUnpinned();
+        ClipboardItem Pc(string text, int minutesAgo) => new(Guid.NewGuid().ToString("N"), text, "pc", DateTimeOffset.Now.AddMinutes(-minutesAgo));
+        history.Add(Pc("PC 60 min", 60));
+        history.Add(Pc("PC 20 min", 20));
+        using var clipboard = new ClipboardService();
+        clipboard.ReceivedFromPhone += (item, _) => history.Add(item);
+        clipboard.CopiedOnPc += history.Add;
+        clipboard.Restore(history.Snapshot().MaxBy(e => e.At));
+        log.Add($"po starcie najnowsze na PC: {clipboard.Current?.Text}");
+        var server = new Server(config, clipboard, app.Outbox, app.Dispatcher, history, app.TransferHistory);
+        app.WireForTest(server);
+        await server.StartAsync();
+        using var handler = new System.Net.Http.HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        using var http = new System.Net.Http.HttpClient(handler);
+        http.DefaultRequestHeaders.Add(Server.TokenHeader, config.Token);
+        string address = $"https://127.0.0.1:{config.Port}/api/clipboard";
+        async Task Push(string text, double? age) => log.Add($"{text}: " + await (await System.Net.Http.Json.HttpClientJsonExtensions
+            .PostAsJsonAsync(http, address, new { text, force = false, historyOnly = false, ageSeconds = age })).Content.ReadAsStringAsync());
+        await Push("iPhone 40 min", 2400);
+        await Push("iPhone 5 min", 300);
+        await Push("PC 20 min", 7200); // to samo, ale na PC skopiowane później
+        await Push("starszy iPhone, bez wieku", null);
+        var png = new MemoryStream();
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Bgr32, null, new byte[16], 8)));
+        encoder.Save(png);
+        log.Add("obraz 30 min: " + await (await http.PostAsync(address + "/image?age=1800", new System.Net.Http.ByteArrayContent(png.ToArray()))).Content.ReadAsStringAsync());
+        log.Add("historia: " + string.Join(" | ", history.Snapshot().Select(e => $"{(e.IsImage ? "obraz" : e.Text)} ({(DateTimeOffset.Now - e.At).TotalMinutes:0})")));
+        clipboard.Offer(history.Snapshot().First(e => e.Text == "PC 60 min"));
+        log.Add($"wysłane na iPhone'a bez połączenia: {clipboard.Current?.Text}, na górze historii: {history.Snapshot()[0].Text}, razem {history.Snapshot().Count}");
+        log.Add("iPhone pobiera: " + await http.GetStringAsync(address));
+        File.WriteAllLines(Path.Combine(folder, "clip.txt"), log);
         await server.StopAsync();
     }
 

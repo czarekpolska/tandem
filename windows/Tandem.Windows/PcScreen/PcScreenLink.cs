@@ -15,7 +15,8 @@ namespace Tandem.PcScreen;
 /// Nagrywanie i koder pracują tylko, gdy telefon jest połączony, i tylko gdy na ekranie coś się zmienia.
 ///
 /// PC → telefon (binarnie): [1 B typ=1][1 B flagi: 1=kluczowa][4 B numer LE][H.264 Annex-B]
-/// PC → telefon (tekst): {"type":"screen","width","height","pixels":[w,h],"monitor":0,"monitors":[{"name","width","height"}]}
+/// PC → telefon (tekst): {"type":"screen","width","height","pixels":[w,h],"monitor":0,"monitors":[{"name","width","height","left","top"}]}
+///                       (przychodzi też samo, gdy kursor przeszedł na sąsiedni monitor i obraz poszedł za nim)
 ///                       {"type":"cursor","x","y","visible"} – lewy górny róg kursora, w pikselach monitora
 ///                       {"type":"cursor","x","y","visible":false,"drawn":true} – czubek kursora, który jest już w samym obrazie
 ///                       {"type":"shape","width","height","hotX","hotY","png"} – nowy wygląd kursora
@@ -271,8 +272,18 @@ public sealed class PcScreenLink
             var monitor = monitors[Math.Min(wantedMonitor, monitors.Count - 1)];
 
             using var capture = new DesktopCapture(monitor);
-            if (_input is null) _input = new PcInput(capture.Monitor);
-            else _input.Monitor = capture.Monitor;
+            if (_input is null)
+            {
+                var input = new PcInput(capture.Monitor with { Index = monitor.Index });
+                input.Crossed += index =>
+                {
+                    _monitorIndex = index;
+                    _keyframe = true;
+                    _wake.Set();
+                };
+                _input = input;
+            }
+            else _input.Monitor = capture.Monitor with { Index = monitor.Index };
 
             H264Encoder? encoder = null;
             byte[] nv12 = [];
@@ -306,7 +317,7 @@ public sealed class PcScreenLink
                         {
                             type = "screen", width = capture.Width, height = capture.Height, pixels = new[] { capture.Monitor.Width, capture.Monitor.Height },
                             monitor = monitor.Index,
-                            monitors = monitors.Select(m => new { name = m.Name, width = m.Width, height = m.Height }),
+                            monitors = monitors.Select(m => new { name = m.Name, width = m.Width, height = m.Height, left = m.Left, top = m.Top }),
                         });
                         lock (_flying) _state = "";
                         ReportState(_input, live: true);

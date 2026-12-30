@@ -34,7 +34,7 @@ struct MainTabs: View {
             .onChange(of: link.connected) { connected in
                 guard connected else { return }
                 Task {
-                    if !store.isConnected { await store.connect() }
+                    if !store.isConnected || activity.newestWaiting != nil { await store.connect() }
                     await ComputerStore.shared.refresh(store.pairing)
                 }
             }
@@ -71,15 +71,9 @@ struct MainTabs: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !barVisibility.hidden {
                 GlassTabBar(tab: $tab)
-                    // Pod szklanym paskiem treść przygasa, żeby napisy z listy nie mieszały się z ikonami.
-                    .background(alignment: .bottom) {
-                        if tab != .camera {
-                            LinearGradient(colors: [Theme.window.opacity(0), Theme.window.opacity(0.92)], startPoint: .top, endPoint: .center)
-                                .frame(height: 96)
-                                .ignoresSafeArea(edges: .bottom)
-                                .allowsHitTesting(false)
-                        }
-                    }
+                    // Najpierw cała szerokość ekranu: pasek jest węższy i przyciemnienie kończyło się razem z nim, widocznym pudełkiem.
+                    .frame(maxWidth: .infinity)
+                    .background { TabBarShade().opacity(tab == .camera ? 0 : 1) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -90,6 +84,22 @@ struct MainTabs: View {
         NavigationStack {
             CameraView(pairing: pairing)
         }
+    }
+}
+
+/// Pod szklanym paskiem treść łagodnie znika, żeby napisy z listy nie mieszały się z ikonami. Od brzegu do brzegu i do samego dołu ekranu.
+private struct TabBarShade: View {
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: Theme.window.opacity(0), location: 0),
+            .init(color: Theme.window.opacity(0.35), location: 0.2),
+            .init(color: Theme.window.opacity(0.8), location: 0.45),
+            .init(color: Theme.window.opacity(0.96), location: 0.75),
+            .init(color: Theme.window, location: 1),
+        ], startPoint: .top, endPoint: .bottom)
+            .padding(.top, -34)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
     }
 }
 

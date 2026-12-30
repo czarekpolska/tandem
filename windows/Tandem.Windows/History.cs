@@ -106,16 +106,24 @@ public sealed class ClipboardHistory() : JsonHistory<ClipboardEntry>("clipboard-
             var same = item.Kind == "image"
                 ? items.FirstOrDefault(e => e.IsImage && e.Hash is not null && e.Hash == item.Hash)
                 : items.FirstOrDefault(e => !e.IsImage && e.Text == item.Text);
+            if (same is not null && same.At > item.UpdatedAt)
+            {
+                // Zaległy wpis z iPhone'a, a to samo skopiowano już później – zostaje nowszy.
+                if (item.ImagePath is { } spare && spare != same.ImagePath) removedImages.Add(spare);
+                return;
+            }
             bool pinned = same?.Pinned ?? false;
             if (same is not null)
             {
                 items.Remove(same);
                 if (same.ImagePath is { } old && old != item.ImagePath) removedImages.Add(old);
             }
-            items.Insert(0, new ClipboardEntry
+            // Według godziny: wpis, który czekał na iPhonie na połączenie, trafia między starsze.
+            int index = items.FindIndex(e => e.At <= item.UpdatedAt);
+            items.Insert(index < 0 ? items.Count : index, new ClipboardEntry
             {
                 Id = item.Id, Text = item.Text, Source = item.Source, Pinned = pinned,
-                Kind = item.Kind, ImagePath = item.ImagePath, Hash = item.Hash,
+                Kind = item.Kind, ImagePath = item.ImagePath, Hash = item.Hash, At = item.UpdatedAt,
             });
             var unpinned = items.Where(e => !e.Pinned).Skip(MaxUnpinned).ToList();
             foreach (var e in unpinned)

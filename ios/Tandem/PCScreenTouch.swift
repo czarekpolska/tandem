@@ -15,6 +15,8 @@ protocol PCTouchTarget: AnyObject {
     func pinched(_ factor: CGFloat, at point: CGPoint, in view: UIView)
     /// Przesuwanie powiększonego obrazu; false = nie ma czego przesuwać.
     func panned(_ dx: CGFloat, _ dy: CGFloat) -> Bool
+    /// Palce puściły powiększany albo przesuwany obraz; prędkość w punktach na sekundę.
+    func viewReleased(_ velocity: CGVector)
     func touched(_ phase: String, at point: CGPoint)
 }
 
@@ -45,6 +47,8 @@ class PCTouchView: UIView {
     private var kind = Kind.undecided
     private var pairStart = (center: CGPoint.zero, distance: CGFloat(1))
     private var pairLast = (center: CGPoint.zero, distance: CGFloat(1))
+    /// Ten gest rusza obrazem na telefonie (a nie przewija na komputerze) – po puszczeniu obraz ma się ułożyć.
+    private var movesView = false
 
     /// Dotyk: czy Windows wie już o palcu. Czekamy chwilę, bo to może być początek szczypania.
     private var pressed = false
@@ -142,8 +146,13 @@ class PCTouchView: UIView {
         let time = touches.first?.timestamp ?? 0
         let point = active.first.map { $0.location(in: self) } ?? startPoint
         active.removeAll { touches.contains($0) }
+        if active.count < 2, movesView {
+            movesView = false
+            let coasting = time - lastScroll < 0.08 && !cancelled
+            target?.viewReleased(coasting ? velocity : .zero)
+        }
         guard active.isEmpty else {
-            if active.count == 1, kind == .scroll, !cancelled { startMomentum(at: time) }
+            if active.count == 1, kind == .scroll, !panned, !cancelled { startMomentum(at: time) }
             return
         }
         hold?.cancel()
@@ -151,7 +160,7 @@ class PCTouchView: UIView {
             reset(cancelled: true)
             return
         }
-        if maxFingers == 2, kind == .scroll, momentum == nil { startMomentum(at: time) } // oba palce puszczone naraz
+        if maxFingers == 2, kind == .scroll, !panned, momentum == nil { startMomentum(at: time) } // oba palce puszczone naraz
         let quick = time - startedAt < 0.3
         if direct {
             guard maxFingers == 1 else { return }
@@ -185,6 +194,10 @@ class PCTouchView: UIView {
 
     private func reset(cancelled: Bool) {
         hold?.cancel()
+        if movesView {
+            movesView = false
+            target?.viewReleased(.zero)
+        }
         if isDragging { target?.dragging(false) }
         if pressed { target?.touched("cancel", at: startPoint) }
         isDragging = false
@@ -229,24 +242,37 @@ class PCTouchView: UIView {
         if kind == .undecided {
             let pan = Self.distance(now.center, pairStart.center), stretch = abs(now.distance - pairStart.distance)
             guard max(pan, stretch) > 8 else { return }
-            kind = stretch > pan ? .zoom : .scroll
+            kind = stretch > pan * 0.7 ? .zoom : .scroll
+            panned = false
             pairLast = now
             lastScroll = time
             velocity = .zero
             return
         }
+        // Zaczęte jak przewijanie, ale palce wyraźnie się rozchodzą albo schodzą: to jednak szczypanie.
+        // Wcześniej pierwszy ruch rozstrzygał o całym geście, więc szczypanie „z ruchem w bok” czasem w ogóle nie działało.
+        if kind == .scroll, abs(now.distance - pairStart.distance) > max(28, Self.distance(now.center, pairStart.center) * 0.45) {
+            kind = .zoom
+        }
         let dx = now.center.x - pairLast.center.x, dy = now.center.y - pairLast.center.y
         if kind == .zoom {
+            movesView = true
             target?.pinched(now.distance / pairLast.distance, at: now.center, in: self)
             _ = target?.panned(dx, dy) // obraz idzie za palcami także w bok
-        } else if !(direct && target?.panned(dx, dy) == true) {
+        } else if direct, target?.panned(dx, dy) == true {
+            movesView = true
+            panned = true
+        } else {
             target?.scrolled(dx, dy)
-            let elapsed = CGFloat(max(time - lastScroll, 0.004))
-            velocity = CGVector(dx: velocity.dx * 0.6 + dx / elapsed * 0.4, dy: velocity.dy * 0.6 + dy / elapsed * 0.4)
         }
+        let elapsed = CGFloat(max(time - lastScroll, 0.004))
+        velocity = CGVector(dx: velocity.dx * 0.6 + dx / elapsed * 0.4, dy: velocity.dy * 0.6 + dy / elapsed * 0.4)
         lastScroll = time
         pairLast = now
     }
+
+    /// W tym geście przesuwaliśmy obraz, więc po puszczeniu nic nie przewija się na komputerze.
+    private var panned = false
 
     /// Po puszczeniu strona jedzie jeszcze chwilę sama, jak na iPhonie.
     private func startMomentum(at time: TimeInterval) {
@@ -295,9 +321,32 @@ final class PCCanvasView: PCTouchView {
     private(set) var zoom: CGFloat = 1
     var onZoom: ((CGFloat) -> Void)?
 
-    private let content = UIView()
-    private let video = AVSampleBufferDisplayLayer()
-    private let cursorLayer = CALayer()
+    /// Jeden monitor na ekranie. Przy zmianie monitora przez chwilę są dwa: stary wyjeżdża, nowy wjeżdża.
+    private final class Stage: UIView {
+        /// Obraz w wielkości „cały monitor mieści się w widoku”; powiększa go sama transformacja, więc ruch jest tani i płynny.
+        let content = UIView()
+        let video = AVSampleBufferDisplayLayer()
+        let cursor = CALayer()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            clipsToBounds = true
+            addSubview(content)
+            video.videoGravity = .resize
+            content.layer.addSublayer(video)
+            cursor.isHidden = true
+            cursor.contentsGravity = .resize
+            content.layer.addSublayer(cursor)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) nieużywane") }
+    }
+
+    private var stage = Stage()
+    /// Nowy monitor czeka na pierwszą klatkę: skąd ma wjechać.
+    private var arriving: CGVector?
     private let finger = UIView()
     private var pixels = CGSize(width: 1920, height: 1080)
     private var cursor = CGPoint(x: 960, y: 540)
@@ -305,8 +354,12 @@ final class PCCanvasView: PCTouchView {
     /// Wiemy, gdzie jest kursor, nawet jeśli rysuje go sam komputer.
     private var cursorKnown = false
     private var shape: PCScreenClient.Cursor?
-    /// Lewy górny róg obrazu względem widoku.
+    /// Lewy górny róg obrazu względem widoku. W trakcie gestu może wyjść poza granice – `place` pokazuje to z oporem.
     private var origin = CGPoint.zero
+    /// Palce trzymają obraz: nic go nie przyciąga.
+    private var holding = false
+    /// Obraz odsunięto ręcznie od kursora. Zostaje tam, dopóki kursor się nie ruszy.
+    private var lookingAround = false
 
     var needsKeyframe: (() -> Void)?
 
@@ -314,13 +367,7 @@ final class PCCanvasView: PCTouchView {
         super.init(frame: frame)
         clipsToBounds = true
         backgroundColor = .black
-        content.isUserInteractionEnabled = false
-        addSubview(content)
-        video.videoGravity = .resize
-        content.layer.addSublayer(video)
-        cursorLayer.isHidden = true
-        cursorLayer.contentsGravity = .resize
-        content.layer.addSublayer(cursorLayer)
+        addSubview(stage)
 
         finger.isUserInteractionEnabled = false
         finger.frame.size = CGSize(width: 46, height: 46)
@@ -338,17 +385,13 @@ final class PCCanvasView: PCTouchView {
     // MARK: - Obraz
 
     func show(_ sample: CMSampleBuffer) {
+        let video = stage.video
         if video.status == .failed || video.requiresFlushToResumeDecoding {
             video.flush()
             needsKeyframe?()
         }
         video.enqueue(sample)
-    }
-
-    func clear() {
-        video.flushAndRemoveImage()
-        cursorVisible = false
-        updateCursor()
+        if arriving != nil { slideIn() }
     }
 
     func resize(_ pixels: CGSize) {
@@ -360,7 +403,50 @@ final class PCCanvasView: PCTouchView {
         setNeedsLayout()
     }
 
+    // MARK: - Zmiana monitora
+
+    private var leaving: Stage?
+
+    /// Inny monitor: jego obraz wjeżdża z tej strony, po której stoi na biurku, a stary wyjeżdża w drugą.
+    func change(to pixels: CGSize, from side: CGVector) {
+        leaving?.removeFromSuperview()
+        leaving = stage
+        let fresh = Stage(frame: bounds)
+        fresh.isHidden = true // do pierwszej klatki widać jeszcze stary obraz
+        insertSubview(fresh, belowSubview: finger)
+        stage = fresh
+        arriving = side
+        // Kursor wchodzi krawędzią, przez którą przeszedł.
+        let old = self.pixels
+        self.pixels = pixels.width > 0 && pixels.height > 0 ? pixels : old
+        cursor = CGPoint(x: side.dx > 0 ? 0 : side.dx < 0 ? self.pixels.width : cursor.x / old.width * self.pixels.width,
+                         y: side.dy > 0 ? 0 : side.dy < 0 ? self.pixels.height : cursor.y / old.height * self.pixels.height)
+        lookingAround = false
+        if let shape { setShape(shape) }
+        follow()
+    }
+
+    private func slideIn() {
+        guard let side = arriving else { return }
+        arriving = nil
+        let old = leaving
+        leaving = nil
+        let shift = CGAffineTransform(translationX: side.dx * bounds.width, y: side.dy * bounds.height)
+        stage.isHidden = false
+        stage.transform = shift
+        let fresh = stage
+        UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
+            fresh.transform = .identity
+            old?.transform = shift.inverted()
+        } completion: { _ in
+            old?.removeFromSuperview()
+        }
+    }
+
+    // MARK: - Kursor
+
     func moveCursor(_ point: CGPoint, visible: Bool, drawn: Bool) {
+        let before = cursor
         cursorVisible = visible
         cursorKnown = visible || drawn
         if drawn {
@@ -369,7 +455,15 @@ final class PCCanvasView: PCTouchView {
             // Komputer podaje róg obrazka; dalej liczy się czubek kursora.
             cursor = CGPoint(x: point.x + (shape?.hot.x ?? 0), y: point.y + (shape?.hot.y ?? 0))
         }
-        if cursorKnown, !direct { follow() }
+        if cursorKnown, !direct, !holding {
+            if !lookingAround {
+                follow()
+            } else if hypot(cursor.x - before.x, cursor.y - before.y) > 2 {
+                // Kursor ruszył po oglądaniu innego miejsca: obraz wraca do niego płynnie, a nie skokiem.
+                lookingAround = false
+                UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.follow() }
+            }
+        }
         updateCursor()
     }
 
@@ -379,7 +473,7 @@ final class PCCanvasView: PCTouchView {
         if cursorVisible { cursor = CGPoint(x: cursor.x - old.x + shape.hot.x, y: cursor.y - old.y + shape.hot.y) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        cursorLayer.contents = shape.image
+        stage.cursor.contents = shape.image
         CATransaction.commit()
         updateCursor()
     }
@@ -388,29 +482,56 @@ final class PCCanvasView: PCTouchView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if direct { place() } else { follow() }
+        for one in [self.stage, leaving].compactMap({ $0 }) {
+            one.bounds = CGRect(origin: .zero, size: bounds.size)
+            one.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        }
+        if direct || lookingAround { place() } else { follow() }
     }
 
     private var baseScale: CGFloat {
         let across = bounds.width / pixels.width
-        return fillsWidth ? across : min(across, bounds.height / pixels.height)
+        return max(fillsWidth ? across : min(across, bounds.height / pixels.height), 0.0001)
     }
 
-    private var scale: CGFloat { max(baseScale * zoom, 0.0001) }
+    private var scale: CGFloat { baseScale * zoom }
 
-    /// Obraz nie odsłania pustego miejsca: mniejszy od widoku stoi na środku, większy dochodzi najdalej do krawędzi.
+    /// Dokąd wolno dojść: mniejszy od widoku obraz stoi na środku, większy dochodzi najdalej do krawędzi.
+    private func limits(_ length: CGFloat, _ room: CGFloat) -> ClosedRange<CGFloat> {
+        length <= room ? (room - length) / 2...(room - length) / 2 : room - length...0
+    }
+
+    private func settled(_ point: CGPoint) -> CGPoint {
+        let x = limits(pixels.width * scale, bounds.width), y = limits(pixels.height * scale, bounds.height)
+        return CGPoint(x: min(max(point.x, x.lowerBound), x.upperBound), y: min(max(point.y, y.lowerBound), y.upperBound))
+    }
+
     private func place() {
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let size = CGSize(width: pixels.width * scale, height: pixels.height * scale)
-        func clamp(_ value: CGFloat, _ length: CGFloat, _ room: CGFloat) -> CGFloat {
-            length <= room ? (room - length) / 2 : min(0, max(room - length, value))
+        var spot = settled(origin)
+        if holding {
+            // Za krawędzią obraz idzie dalej, tylko coraz ciężej – jak na iPhonie.
+            func resist(_ value: CGFloat, _ limit: CGFloat, _ room: CGFloat) -> CGFloat {
+                let over = value - limit
+                guard over != 0 else { return value }
+                let give = (1 - 1 / (abs(over) * 0.55 / room + 1)) * room
+                return limit + (over < 0 ? -give : give)
+            }
+            spot = CGPoint(x: resist(origin.x, spot.x, bounds.width), y: resist(origin.y, spot.y, bounds.height))
+        } else {
+            origin = spot
         }
-        origin = CGPoint(x: clamp(origin.x, size.width, bounds.width), y: clamp(origin.y, size.height, bounds.height))
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        content.frame = CGRect(origin: origin, size: size)
-        video.frame = content.bounds
-        CATransaction.commit()
+        let size = CGSize(width: pixels.width * baseScale, height: pixels.height * baseScale)
+        let content = stage.content
+        content.bounds = CGRect(origin: .zero, size: size)
+        content.center = CGPoint(x: spot.x + size.width * zoom / 2, y: spot.y + size.height * zoom / 2)
+        content.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+        if stage.video.frame.size != size {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            stage.video.frame = content.bounds
+            CATransaction.commit()
+        }
         updateCursor()
     }
 
@@ -424,26 +545,35 @@ final class PCCanvasView: PCTouchView {
     }
 
     private func updateCursor() {
+        let layer = stage.cursor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         guard cursorVisible, let shape, shape.size.height > 0 else {
-            cursorLayer.isHidden = true
+            layer.isHidden = true
             return
         }
-        // Zmniejszony razem z obrazem byłby kropką – nie schodzi poniżej 20 pt.
-        let factor = max(scale, 20 / shape.size.height)
-        cursorLayer.isHidden = false
-        cursorLayer.frame = CGRect(x: cursor.x * scale - shape.hot.x * factor, y: cursor.y * scale - shape.hot.y * factor,
-                                   width: shape.size.width * factor, height: shape.size.height * factor)
+        // Zmniejszony razem z obrazem byłby kropką – nie schodzi poniżej 20 pt. Powiększenie dokłada już transformacja obrazu.
+        let factor = max(scale, 20 / shape.size.height) / zoom
+        layer.isHidden = false
+        layer.frame = CGRect(x: cursor.x * baseScale - shape.hot.x * factor, y: cursor.y * baseScale - shape.hot.y * factor,
+                             width: shape.size.width * factor, height: shape.size.height * factor)
     }
 
     // MARK: - Powiększanie
 
+    private static let zoomRange: ClosedRange<CGFloat> = 1...6
+
     func magnify(_ factor: CGFloat, around point: CGPoint) {
-        let before = scale
-        zoom = min(max(zoom * factor, 1), 6)
-        let ratio = scale / before
+        holding = true
+        // Poza zakresem powiększanie stawia opór, a po puszczeniu wraca.
+        let outside = (zoom <= Self.zoomRange.lowerBound && factor < 1) || (zoom >= Self.zoomRange.upperBound && factor > 1)
+        setZoom(min(max(zoom * (outside ? 1 + (factor - 1) * 0.35 : factor), 0.8), 7), around: point)
+    }
+
+    private func setZoom(_ value: CGFloat, around point: CGPoint) {
+        let ratio = value / zoom
+        zoom = value
         origin = CGPoint(x: point.x - (point.x - origin.x) * ratio, y: point.y - (point.y - origin.y) * ratio)
         place()
         onZoom?(zoom)
@@ -451,10 +581,11 @@ final class PCCanvasView: PCTouchView {
 
     /// Przycisk „Powiększ”: 2,5× przy kursorze albo z powrotem cały obraz.
     func toggleZoom() {
-        let spot = CGPoint(x: origin.x + cursor.x * scale, y: origin.y + cursor.y * scale)
+        let spot = cursorPoint
         let point = cursorKnown && !direct && bounds.contains(spot) ? spot : CGPoint(x: bounds.midX, y: bounds.midY)
-        UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut]) {
-            self.magnify(self.zoom > 1.05 ? 1 / self.zoom : 2.5, around: point)
+        lookingAround = false
+        UIView.animate(withDuration: 0.36, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
+            self.setZoom(self.zoom > 1.05 ? 1 : 2.5, around: point)
         }
     }
 
@@ -462,11 +593,28 @@ final class PCCanvasView: PCTouchView {
 
     /// false = obraz mieści się cały, nie ma czego przesuwać.
     func pan(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
-        guard zoom > 1.01 || (fillsWidth && content.frame.height > bounds.height) else { return false }
+        guard holding || zoom > 1.01 || (fillsWidth && pixels.height * scale > bounds.height) else { return false }
+        holding = true
+        lookingAround = true
         origin.x += dx
         origin.y += dy
         place()
         return true
+    }
+
+    /// Koniec gestu: obraz jedzie jeszcze kawałek z rozpędu i miękko wraca w granice.
+    func letGo(_ velocity: CGVector) {
+        guard holding else { return }
+        holding = false
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        let target = min(max(zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+        UIView.animate(withDuration: 0.5, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            if self.zoom != target { self.setZoom(target, around: middle) }
+            self.origin.x += velocity.dx * 0.16
+            self.origin.y += velocity.dy * 0.16
+            self.place()
+        }
+        if zoom <= 1.01 { lookingAround = false }
     }
 
     // MARK: - Dotyk wprost na obrazie

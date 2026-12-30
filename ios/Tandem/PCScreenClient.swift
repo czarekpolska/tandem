@@ -31,7 +31,13 @@ final class PCScreenClient {
         case failed(String)
     }
 
-    struct Monitor: Equatable { let name: String; let width: Int; let height: Int }
+    struct Monitor: Equatable {
+        let name: String
+        let width: Int
+        let height: Int
+        /// Gdzie stoi na pulpicie – stąd wiadomo, z której strony ma wjechać jego obraz (od 0.14.0).
+        var left = 0, top = 0
+    }
 
     struct Screen: Equatable {
         var width = 1920, height = 1080
@@ -245,8 +251,10 @@ final class PCScreenClient {
             screen.monitor = Int(number("monitor"))
             screen.monitors = (json["monitors"] as? [[String: Any]] ?? []).map {
                 Monitor(name: $0["name"] as? String ?? "Monitor", width: ($0["width"] as? NSNumber)?.intValue ?? 0,
-                        height: ($0["height"] as? NSNumber)?.intValue ?? 0)
+                        height: ($0["height"] as? NSNumber)?.intValue ?? 0,
+                        left: ($0["left"] as? NSNumber)?.intValue ?? 0, top: ($0["top"] as? NSNumber)?.intValue ?? 0)
             }
+            monitor = screen.monitor // kursor mógł sam przejść na inny – następne ustawienia mają dotyczyć tego, który widać
             DispatchQueue.main.async { self.onScreen?(screen) }
         case "state":
             report(json["image"] as? String == "live" ? .live : .locked)

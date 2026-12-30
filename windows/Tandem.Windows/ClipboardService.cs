@@ -41,6 +41,9 @@ public sealed class ClipboardService : IDisposable
     /// <summary>Do kiedy ignorować zmianę obrazu w schowku – sami go wstawiliśmy (Windows koduje go po swojemu, hash się nie zgodzi).</summary>
     private long _ignoreImageUntil;
 
+    /// <summary>Ostatnia zmiana schowka, której nie udostępniamy (hasło, pliki) – ją też trzeba uszanować.</summary>
+    private DateTimeOffset _privateAt = DateTimeOffset.MinValue;
+
     /// <summary>Najnowsza rzecz skopiowana na PC lub przysłana z telefonu (to pobiera iPhone).</summary>
     public ClipboardItem? Current => _current;
 
@@ -79,11 +82,19 @@ public sealed class ClipboardService : IDisposable
         {
             try
             {
-                if (PrivateFormats.Any(Clipboard.ContainsData)) return; // hasło - nie udostępniamy
+                if (PrivateFormats.Any(Clipboard.ContainsData)) // hasło - nie udostępniamy
+                {
+                    _privateAt = DateTimeOffset.Now;
+                    return;
+                }
                 if (Clipboard.ContainsText()) text = Clipboard.GetText();
                 // Skopiowany plik w Eksploratorze też ma obraz (ikonę) – bierzemy obraz tylko bez listy plików.
                 else if (Clipboard.ContainsImage() && !Clipboard.ContainsFileDropList()) image = Clipboard.GetImage();
-                else return;
+                else
+                {
+                    if (Clipboard.ContainsFileDropList()) _privateAt = DateTimeOffset.Now;
+                    return;
+                }
                 break;
             }
             catch (COMException)
@@ -133,10 +144,31 @@ public sealed class ClipboardService : IDisposable
         return true;
     }
 
-    /// <summary>Tekst z telefonu: do historii zawsze, do schowka Windowsa, gdy apply.</summary>
-    public void SetFromPhone(string text, bool apply)
+    /// <summary>
+    /// Czy rzecz skopiowana na iPhonie o tej godzinie jest nowsza niż wszystko, co skopiowano na PC.
+    /// Telefon mógł ją zapamiętać dużo wcześniej, gdy nie było połączenia.
+    /// </summary>
+    public bool IsNewest(DateTimeOffset at) => at >= _privateAt && (_current is null || at >= _current.UpdatedAt);
+
+    /// <summary>Po uruchomieniu Tandem: ostatnia rzecz z historii, żeby iPhone dostał ją także po restarcie komputera.</summary>
+    public void Restore(ClipboardEntry? entry)
     {
-        var item = new ClipboardItem(NewId(), text, "phone", DateTimeOffset.Now);
+        if (entry is null || _current is not null) return;
+        _current = new ClipboardItem(entry.Id, entry.Text, entry.Source, entry.At, entry.Kind) { ImagePath = entry.ImagePath, Hash = entry.Hash };
+    }
+
+    /// <summary>„Wyślij do schowka iPhone'a” bez połączenia: wpis staje się najnowszy i iPhone weźmie go, gdy się połączy.</summary>
+    public void Offer(ClipboardEntry entry)
+    {
+        var item = new ClipboardItem(NewId(), entry.Text, "pc", DateTimeOffset.Now, entry.Kind) { ImagePath = entry.ImagePath, Hash = entry.Hash };
+        _current = item;
+        CopiedOnPc?.Invoke(item);
+    }
+
+    /// <summary>Tekst z telefonu: do historii zawsze, do schowka Windowsa, gdy apply. at = kiedy skopiowano go na iPhonie.</summary>
+    public void SetFromPhone(string text, bool apply, DateTimeOffset at)
+    {
+        var item = new ClipboardItem(NewId(), text, "phone", at);
         if (apply)
         {
             // Najpierw zapamiętujemy, żeby nasłuch nie uznał tego za nową kopię z PC.
@@ -147,7 +179,7 @@ public sealed class ClipboardService : IDisposable
     }
 
     /// <summary>Obraz z telefonu (PNG/JPEG/HEIC): zapis jako PNG, do schowka Windowsa, gdy apply.</summary>
-    public bool SetImageFromPhone(byte[] data, bool apply)
+    public bool SetImageFromPhone(byte[] data, bool apply, DateTimeOffset at)
     {
         BitmapSource? image;
         try
@@ -165,7 +197,7 @@ public sealed class ClipboardService : IDisposable
         var path = SaveImage(id, png);
         if (path is null) return false;
         var hash = Convert.ToHexString(SHA256.HashData(png));
-        var item = new ClipboardItem(id, "", "phone", DateTimeOffset.Now, "image") { ImagePath = path, Hash = hash };
+        var item = new ClipboardItem(id, "", "phone", at, "image") { ImagePath = path, Hash = hash };
         if (apply)
         {
             _current = item;

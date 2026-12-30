@@ -31,11 +31,54 @@ internal sealed class PcInput : IDisposable
     private long _guardUntil;
     private string? _guard;
 
-    public PcInput(MonitorInfo monitor) => _monitor = monitor;
+    /// <summary>Kursor ma przejść na sąsiedni monitor dopiero, gdy palec wyraźnie pcha go za krawędź – inaczej uciekałby przy paskach przewijania.</summary>
+    private const double EdgePush = 70;
+    private double _pushed;
+    private long _pushedAt;
+
+    /// <summary>Gładzik przeprowadził kursor na inny monitor (numer). Obraz na telefonie ma pójść za nim.</summary>
+    public event Action<int>? Crossed;
+
+    public PcInput(MonitorInfo monitor)
+    {
+        _monitor = monitor;
+        PrepareTouch();
+    }
+
+    /// <summary>
+    /// Windows zakłada „ekran dotykowy” dopiero przy pierwszym dotknięciu i tego pierwszego nie doręcza nikomu.
+    /// Dlatego zaraz po połączeniu idzie jedno puste: palec nad ekranem, bez dotykania, i od razu odwołany.
+    /// </summary>
+    private void PrepareTouch()
+    {
+        lock (_lock)
+        {
+            if (_touchReady || _touchFailed || Guard is not null) return;
+            _touchReady = InitializeTouchInjection(1, 3); // 3 = bez kółek rysowanych przez Windowsa, telefon ma własne
+            _touchFailed = !_touchReady;
+            if (_touchFailed)
+            {
+                TouchError = Marshal.GetLastWin32Error();
+                return;
+            }
+            UseRealPixels();
+            // Dokładnie tam, gdzie stoi kursor: Windows przestawia go w miejsce dotyku.
+            if (!GetCursorPos(out _touchAt)) return;
+            if (Inject(0x20000 | 0x2)) Inject(0x20000 | 0x8000); // UPDATE + INRANGE, potem CANCELED
+        }
+    }
 
     public MonitorInfo Monitor
     {
-        set { lock (_lock) { ReleaseAll(); _monitor = value; } }
+        set
+        {
+            lock (_lock)
+            {
+                if (value == _monitor) return; // po przejściu za kursorem: trzymany przycisk zostaje, więc da się przeciągnąć okno na drugi monitor
+                ReleaseAll();
+                _monitor = value;
+            }
+        }
     }
 
     /// <summary>Program przeciw oszustwom, przez który sterowanie jest wyłączone (null = można sterować). Sprawdzane co 2 s.</summary>
@@ -65,7 +108,7 @@ internal sealed class PcInput : IDisposable
 
     // ---------------------------------------------------------------- mysz
 
-    /// <summary>Gładzik: przesunięcie w pikselach. Kursor nie wychodzi poza monitor, który widać na telefonie.</summary>
+    /// <summary>Gładzik: przesunięcie w pikselach. Pchnięty za krawędź przechodzi na sąsiedni monitor, a z nim obraz na telefonie.</summary>
     public void Move(double dx, double dy)
     {
         lock (_lock)
@@ -78,8 +121,56 @@ internal sealed class PcInput : IDisposable
             int stepX = (int)_restX, stepY = (int)_restY; // ułamki czekają na następny ruch, żeby wolny ruch nie stał w miejscu
             _restX -= stepX;
             _restY -= stepY;
-            MoveTo(at.X + stepX, at.Y + stepY);
+            int x = at.X + stepX, y = at.Y + stepY;
+            if (Contains(_monitor, at.X, at.Y) && !Contains(_monitor, x, y))
+            {
+                long now = Environment.TickCount64;
+                if (now - _pushedAt > 400) _pushed = 0;
+                _pushedAt = now;
+                _pushed += Outside(_monitor, x, y);
+                if (_pushed >= EdgePush && Neighbour(AllMonitors(), _monitor, x, y) is { } next)
+                {
+                    _pushed = 0;
+                    _monitor = next;
+                    MoveTo(x, y);
+                    Crossed?.Invoke(next.Index);
+                    return;
+                }
+            }
+            else _pushed = 0;
+            MoveTo(x, y);
         }
+    }
+
+    private static List<MonitorInfo> AllMonitors()
+    {
+        try { return DesktopCapture.Monitors(); }
+        catch (COMException) { return []; } // np. akurat zmienia się rozdzielczość – kursor po prostu zostaje
+    }
+
+    private static bool Contains(MonitorInfo m, int x, int y) => x >= m.Left && y >= m.Top && x < m.Left + m.Width && y < m.Top + m.Height;
+
+    /// <summary>Jak daleko punkt leży poza monitorem.</summary>
+    private static double Outside(MonitorInfo m, int x, int y)
+    {
+        double dx = Math.Max(Math.Max(m.Left - x, x - (m.Left + m.Width - 1)), 0), dy = Math.Max(Math.Max(m.Top - y, y - (m.Top + m.Height - 1)), 0);
+        return Math.Max(dx, dy);
+    }
+
+    /// <summary>
+    /// Monitor za tą krawędzią, przez którą wychodzi kursor (jak w Windowsie: tylko tam, gdzie monitory się stykają).
+    /// Null, gdy za krawędzią nic nie ma.
+    /// </summary>
+    internal static MonitorInfo? Neighbour(IEnumerable<MonitorInfo> monitors, MonitorInfo from, int x, int y)
+    {
+        // Punkt tuż za krawędzią, w miejscu, w którym kursor ją przecina.
+        int right = from.Left + from.Width, bottom = from.Top + from.Height;
+        int insideX = Math.Clamp(x, from.Left, right - 1), insideY = Math.Clamp(y, from.Top, bottom - 1);
+        int overX = x < from.Left ? from.Left - x : x - (right - 1), overY = y < from.Top ? from.Top - y : y - (bottom - 1);
+        var others = monitors.Where(m => m.Left != from.Left || m.Top != from.Top).ToList();
+        var sideways = x == insideX ? null : others.FirstOrDefault(m => Contains(m, x < from.Left ? from.Left - 1 : right, insideY));
+        var upDown = y == insideY ? null : others.FirstOrDefault(m => Contains(m, insideX, y < from.Top ? from.Top - 1 : bottom));
+        return overX >= overY ? sideways ?? upDown : upDown ?? sideways;
     }
 
     /// <summary>Czubek kursora względem monitora; null, gdy stoi na innym.</summary>
@@ -283,13 +374,8 @@ internal sealed class PcInput : IDisposable
             {
                 case "down":
                     EndTouch(cancel: true);
+                    PrepareTouch(); // zwykle już gotowe; ustawia swój punkt, dlatego nasz wraca zaraz potem
                     _touchAt = at;
-                    if (!_touchReady && !_touchFailed)
-                    {
-                        _touchReady = InitializeTouchInjection(1, 3); // 3 = bez kółek rysowanych przez Windowsa, telefon ma własne
-                        _touchFailed = !_touchReady;
-                        if (_touchFailed) TouchError = Marshal.GetLastWin32Error();
-                    }
                     if (_touchReady && Inject(0x10000 | 0x2 | 0x4)) // DOWN | INRANGE | INCONTACT
                     {
                         _touching = true;

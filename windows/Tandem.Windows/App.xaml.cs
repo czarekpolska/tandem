@@ -142,6 +142,7 @@ public partial class App : Application
 #endif
 
         _clipboard = new ClipboardService();
+        _clipboard.Restore(ClipboardHistory.Snapshot().MaxBy(e => e.At));
         _clipboard.ReceivedFromPhone += OnClipboardFromPhone;
         _clipboard.CopiedOnPc += item =>
         {

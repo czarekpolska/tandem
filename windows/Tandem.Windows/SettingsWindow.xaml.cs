@@ -752,14 +752,20 @@ public partial class SettingsWindow : Window
         ShowToast("Skopiowano do schowka");
     }
 
-    /// <summary>Wymusza wpis w schowku iPhone'a (gdy Tandem jest otwarty na telefonie).</summary>
+    /// <summary>Wymusza wpis w schowku iPhone'a – od razu albo, bez połączenia, zaraz po nim.</summary>
     private async void SendClip_Click(object sender, RoutedEventArgs e)
     {
         var entry = EntryOf(sender);
         var link = App.Current.PhoneLink;
         if (!link.Connected)
         {
-            ShowToast("Otwórz Tandem na iPhonie");
+            if (!_config.ShareClipboard)
+            {
+                ShowToast("Otwórz Tandem na iPhonie");
+                return;
+            }
+            App.Current.Clipboard?.Offer(entry);
+            ShowToast("Trafi do schowka iPhone'a, gdy się połączy");
             return;
         }
         try

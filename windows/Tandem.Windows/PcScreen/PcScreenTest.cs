@@ -34,6 +34,7 @@ internal static class PcScreenTest
         if (int.TryParse(Environment.GetEnvironmentVariable("TANDEM_WAIT_IDLE"), out int minutes))
             for (long end = Environment.TickCount64 + minutes * 60_000; IdleSeconds() < 15 && Environment.TickCount64 < end;) await Task.Delay(1000);
         foreach (var m in DesktopCapture.Monitors()) log.Add($"monitor {m.Index}: {m.Width}×{m.Height} ({m.Left},{m.Top})");
+        Neighbours(log);
         using (var probe = H264Encoder.Create(1920, 1080, 60, 8_000_000)) log.Add($"koder: {probe.Name}, sprzętowy: {probe.Hardware}");
 
         var box = new TextBox { Height = 34, FontSize = 16 };
@@ -132,6 +133,7 @@ internal static class PcScreenTest
         cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu;
         log.Add($"4 s: {frames} klatek ({frames / 4.0:0}/s), kluczowe {keys}, {bytes * 8 / 4.0 / 1e6:0.0} Mb/s, najdłuższa przerwa {longest} ms, procesor {cpu.TotalMilliseconds / 40 / Environment.ProcessorCount:0.0}%, kursor {cursors}, kształty {shapes}");
 
+        for (long end = Environment.TickCount64 + 60_000 * minutes; IdleSeconds() < 5 && Environment.TickCount64 < end;) await Task.Delay(300);
         if (IdleSeconds() >= 5) await InputAsync(window, box, button, Send, log);
         else log.Add($"sterowanie pominięte: ktoś używa komputera ({IdleSeconds():0} s temu)");
 
@@ -247,16 +249,108 @@ internal static class PcScreenTest
                 await Task.Delay(300);
                 log.Add($"dotyk: kliknięć {touched}, prawdziwy dotyk: {byTouch}, błąd {PcInput.TouchError}");
             }
-            await send(new { cmd = "move", x = 100000, y = 100000 });
-            await Task.Delay(120);
-            PcInput.GetCursorPos(out var edge);
-            log.Add($"kursor zatrzymany na krawędzi monitora: {edge.X},{edge.Y}");
+            // Lekko za krawędź: kursor zostaje. Mocno: przechodzi na sąsiedni monitor (jeśli jest) i obraz idzie za nim.
+            foreach (var other in DesktopCapture.Monitors().Skip(1).Take(1))
+            {
+                PcInput.GetCursorPos(out var from);
+                int side = other.Left >= monitor.Left + monitor.Width ? 1 : other.Left + other.Width <= monitor.Left ? -1 : 0;
+                if (side == 0) { log.Add("drugi monitor nie stoi obok głównego – przejścia nie sprawdzam"); break; }
+                int edgeX = side > 0 ? monitor.Left + monitor.Width - 1 : monitor.Left, middleY = Math.Max(monitor.Top, other.Top) + 200;
+                await send(new { cmd = "move", x = edgeX - from.X, y = middleY - from.Y });
+                await Task.Delay(500);
+                await send(new { cmd = "move", x = side * 30, y = 0 });
+                await Task.Delay(120);
+                PcInput.GetCursorPos(out var edge);
+                log.Add($"lekko za krawędź: {edge.X},{edge.Y} (krawędź {edgeX})");
+                await send(new { cmd = "mod", key = "shift", down = true });
+                await send(new { cmd = "move", x = side * 60, y = 0 });
+                await Task.Delay(900);
+                log.Add($"trzymany klawisz przetrwał przejście: {GetAsyncKeyState(0x10) < 0}");
+                await send(new { cmd = "mod", key = "shift", down = false });
+                PcInput.GetCursorPos(out var crossed);
+                log.Add($"mocno za krawędź: {crossed.X},{crossed.Y}, na monitorze {other.Index}: {PcInput.CursorOn(other) is not null}");
+                await send(new { cmd = "move", x = -side * 200, y = 0 });
+                await Task.Delay(900);
+                PcInput.GetCursorPos(out var back);
+                log.Add($"z powrotem: {back.X},{back.Y}, na głównym: {PcInput.CursorOn(monitor) is not null}");
+            }
         }
         finally
         {
             SetCursorPos(original.X, original.Y);
             SetForegroundWindow(previous);
         }
+    }
+
+    /// <summary>Krok „touch”: ile stuknięć różnej długości naprawdę kliknie (bez serwera, sam PcInput).</summary>
+    public static async Task TapsAsync(string folder)
+    {
+        var log = new List<string>();
+        if (int.TryParse(Environment.GetEnvironmentVariable("TANDEM_WAIT_IDLE"), out int minutes))
+            for (long end = Environment.TickCount64 + minutes * 60_000; IdleSeconds() < 8 && Environment.TickCount64 < end;) await Task.Delay(500);
+        if (IdleSeconds() < 5) log.Add("pominięte: ktoś używa komputera");
+        else
+        {
+            var button = new Button { Content = "Dotyk", Height = 90 };
+            var box = new TextBox { Height = 34 };
+            var window = new Window
+            {
+                Title = "Tandem – test dotyku", Width = 380, Height = 230, WindowStyle = WindowStyle.ToolWindow, Topmost = true, ShowActivated = false, ShowInTaskbar = false,
+                Left = SystemParameters.WorkArea.Right - 400, Top = SystemParameters.WorkArea.Bottom - 250, Content = new StackPanel { Margin = new Thickness(12), Children = { button, box } },
+            };
+            int clicks = 0, downs = 0;
+            button.Click += (_, _) => clicks++;
+            button.PreviewTouchDown += (_, _) => downs++;
+            window.Show();
+            await Task.Delay(500);
+            PcInput.GetCursorPos(out var original);
+            var previous = GetForegroundWindow();
+            var monitor = DesktopCapture.Monitors()[0];
+            PcInput.TouchError = 0;
+            using var input = new PcInput(monitor);
+            await Task.Delay(300);
+            PcInput.GetCursorPos(out var after);
+            log.Add($"przygotowanie: błąd {PcInput.TouchError}, kliknięć {clicks}, kursor {original.X},{original.Y} → {after.X},{after.Y}, aktywne okno bez zmian: {previous == GetForegroundWindow()}");
+            async Task Taps(string name, int count, int hold, int pause)
+            {
+                int before = clicks, touches = downs, errors = 0;
+                var spot = button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2));
+                double x = (spot.X - monitor.Left) / monitor.Width, y = (spot.Y - monitor.Top) / monitor.Height;
+                for (int i = 0; i < count; i++)
+                {
+                    PcInput.TouchError = 0;
+                    await Task.Run(() => input.Touch("down", x, y));
+                    await Task.Delay(hold);
+                    await Task.Run(() => input.Touch("up", x, y));
+                    if (PcInput.TouchError != 0) errors++;
+                    await Task.Delay(pause);
+                }
+                await Task.Delay(300);
+                log.Add($"{name}: {clicks - before}/{count} kliknięć, dotknięć {downs - touches}, błędów {errors} ({PcInput.TouchError})");
+            }
+            await Taps("pierwsze stuknięcie", 1, 40, 350);
+            await Taps("po 40 ms", 6, 40, 350);
+            await Taps("po 15 ms", 6, 15, 350);
+            await Taps("po 200 ms", 4, 200, 350);
+            await Taps("szybko jedno po drugim", 6, 40, 60);
+            box.ContextMenu = null;
+            box.Focus();
+            await Taps("na nieaktywnym oknie", 3, 40, 350);
+            SetCursorPos(original.X, original.Y);
+            SetForegroundWindow(previous);
+            window.Close();
+        }
+        File.WriteAllLines(Path.Combine(folder, "touch.txt"), log);
+    }
+
+    /// <summary>Który monitor leży za krawędzią – na wymyślonych układach, bez ruszania myszy.</summary>
+    private static void Neighbours(List<string> log)
+    {
+        MonitorInfo main = new(0, "a", 0, 0, 1920, 1080), left = new(1, "b", -1280, 200, 1280, 720), above = new(2, "c", 300, -1080, 1920, 1080);
+        MonitorInfo[] all = [main, left, above];
+        string At(MonitorInfo from, int x, int y) => PcInput.Neighbour(all, from, x, y)?.Index.ToString() ?? "brak";
+        log.Add($"sąsiedzi: w lewo {At(main, -5, 500)} (1), w lewo nad niższym monitorem {At(main, -5, 100)} (brak), w górę {At(main, 900, -9)} (2), " +
+                $"w górę obok {At(main, 100, -9)} (brak), w prawo {At(main, 1925, 500)} (brak), z powrotem {At(left, 3, 500)} (0), daleki skok {At(main, -9000, 500)} (1)");
     }
 
     private static double IdleSeconds()

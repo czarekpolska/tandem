@@ -47,12 +47,17 @@ final class ActivityStore: ObservableObject {
     weak var store: PairingStore?
 
     private let changeCountKey = "lastPasteboardChangeCount"
+    /// Historia z komputera; `clips` ma też to, co dopiero na niego czeka.
+    private var history: [ClipEntry] = []
+    private var waiting = WaitingClipFile()
+    private var delivering = false
     private var refreshing = false
     private var refreshAgain = false
     private var loadingImages: Set<String> = []
 
     private init() {
         loadCache()
+        rebuild()
     }
 
     private var pairing: Pairing? { store?.pairing }
@@ -70,9 +75,10 @@ final class ActivityStore: ObservableObject {
         repeat {
             refreshAgain = false
             do {
-                let (ip, history) = try await PCClient.clipboardHistory(pairing)
+                let (ip, fresh) = try await PCClient.clipboardHistory(pairing)
                 store?.remember(ip: ip)
-                clips = history
+                history = fresh
+                rebuild()
                 transfers = (try? await PCClient.transfers(pairing)) ?? transfers
                 loaded = true
                 saveCache()
@@ -84,45 +90,89 @@ final class ActivityStore: ObservableObject {
 
     // MARK: - Schowek iPhone'a → historia
 
-    /// Zmiana w schowku iPhone'a od ostatniego razu: wysyłamy ją do historii (PC wkleja wg swojego ustawienia).
+    /// Aplikacja właśnie się otworzyła: nowa rzecz ze schowka iPhone'a od razu trafia na listę, także bez połączenia.
+    /// Na komputer wysyła ją `deliver`, gdy tylko komputer się znajdzie.
     /// changeCount nie wywołuje pytania o zgodę – pytanie (albo nic, gdy w Ustawieniach jest „Zezwalaj”) pojawia się
     /// dopiero przy odczycie, czyli tylko wtedy, gdy naprawdę jest coś nowego.
-    ///
-    /// historyOnly: na PC też jest coś nowego – dopisujemy tylko do historii. pcText: ten nowy tekst z PC.
-    /// Zwraca false, gdy na iPhonie jest dokładnie to samo co na PC (nie ma o czym mówić).
-    @discardableResult
-    func captureOnActivate(historyOnly: Bool = false, pcText: String? = nil) async -> Bool {
-        guard hasNewPhoneClipboard, let pairing else { return true }
+    func stashPhoneClipboard() {
+        guard hasNewPhoneClipboard, pairing != nil else { return }
         let pasteboard = UIPasteboard.general
-        UserDefaults.standard.set(pasteboard.changeCount, forKey: changeCountKey)
-
+        notePasteboardWritten()
         if pasteboard.hasStrings {
-            guard let text = pasteboard.string, !text.isEmpty else { return true }
-            if text == pcText { return false }
-            if clips.first(where: { !$0.isImage })?.text == text { return true } // już jest na górze historii
+            guard let text = pasteboard.string, !text.isEmpty else { return }
+            if clips.first(where: { !$0.isImage })?.text == text { return } // już jest na górze historii
+            if waiting.add(text: text, force: false) { rebuild() }
+        } else if let image = pasteboard.image, let data = Self.encode(image), let id = waiting.add(image: data, force: false) {
+            images[id] = image
+            rebuild()
+        }
+    }
+
+    /// Najnowsza rzecz, która czeka na komputer.
+    var newestWaiting: WaitingClip? { waiting.clips.first }
+
+    enum Delivery {
+        case nothing
+        /// Brak połączenia – reszta czeka dalej.
+        case failed
+        /// applied: komputer wstawił najnowszą do swojego schowka. pcNewer: na komputerze skopiowano coś później.
+        case done(applied: Bool, pcNewer: Bool, image: Bool)
+    }
+
+    /// Wysyła na komputer wszystko, co czekało: od najstarszego, z prawdziwą godziną. O schowek komputera walczy tylko
+    /// najnowsza rzecz, a komputer przyjmuje ją, jeśli sam nie ma czegoś nowszego.
+    func deliver(historyOnly: Bool = false) async -> Delivery {
+        guard let pairing, !delivering, !waiting.clips.isEmpty else { return .nothing }
+        delivering = true
+        defer { delivering = false }
+        var result = Delivery.nothing
+        while let clip = waiting.clips.last {
+            let quiet = historyOnly || waiting.clips.count > 1
+            let age = max(0, Date().timeIntervalSince(clip.at))
             do {
-                let (ip, applied) = try await PCClient.sendClipboard(pairing, text: text, force: false, historyOnly: historyOnly)
-                store?.remember(ip: ip)
-                if !historyOnly {
-                    store?.show(applied ? "arrow.up.doc.on.clipboard" : "clock.arrow.circlepath",
-                                applied ? "Schowek iPhone'a jest już na PC" : "Schowek iPhone'a dodany do historii")
+                let answer: PCClient.ApplyResult
+                if let text = clip.text {
+                    let sent = try await PCClient.sendClipboard(pairing, text: text, force: clip.force, historyOnly: quiet, age: age)
+                    store?.remember(ip: sent.ip)
+                    answer = sent.result
+                } else if let data = try? Data(contentsOf: WaitingClipFile.imageURL(clip.id)) {
+                    answer = try await PCClient.sendClipboardImage(pairing, data: data, force: clip.force, historyOnly: quiet, age: age)
+                } else {
+                    waiting.remove(clip.id)
+                    continue
                 }
+                result = .done(applied: answer.applied ?? true, pcNewer: answer.newest == false, image: clip.text == nil)
+            } catch PCClientError.badResponse(let status) where (400..<500).contains(status) {
+                // Komputer nie umie tego odczytać i drugi raz też nie będzie umiał.
             } catch {
-                return true
+                rebuild()
+                return .failed
             }
-        } else {
-            guard let image = pasteboard.image, let data = Self.encode(image) else { return true }
-            do {
-                let applied = try await PCClient.sendClipboardImage(pairing, data: data, force: false, historyOnly: historyOnly)
-                if !historyOnly {
-                    store?.show("photo.on.rectangle", applied ? "Obraz ze schowka jest już na PC" : "Obraz ze schowka dodany do historii")
-                }
-            } catch {
-                return true
-            }
+            waiting.remove(clip.id)
+            images[clip.id] = nil
         }
         await refresh()
-        return true
+        rebuild()
+        return result
+    }
+
+    /// Ten sam tekst jest już na komputerze – nie ma czego wysyłać.
+    func dropNewestWaiting() {
+        guard let clip = waiting.clips.first else { return }
+        waiting.remove(clip.id)
+        rebuild()
+    }
+
+    /// „Wklej na PC” bez połączenia.
+    func keepForLater(text: String) {
+        waiting.add(text: text, force: true)
+        rebuild()
+    }
+
+    /// Lista na ekranie = historia z komputera i to, co dopiero na niego czeka, według godziny.
+    private func rebuild() {
+        let merged = waiting.clips.isEmpty ? history : (waiting.clips.map(\.entry) + history).sorted { $0.at > $1.at }
+        if merged != clips { clips = merged }
     }
 
     /// Na iPhonie skopiowano tekst albo obraz, którego Tandem jeszcze nie wysłał (samo sprawdzenie, bez czytania treści).
@@ -141,10 +191,13 @@ final class ActivityStore: ObservableObject {
         do {
             let (ip, _) = try await PCClient.sendClipboard(pairing, text: text, force: true)
             store?.remember(ip: ip)
-            UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: changeCountKey)
+            notePasteboardWritten()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             store?.show("arrow.up.doc.on.clipboard", "Wklejono na PC: \(Self.preview(text))")
             await refresh()
+        } catch where PCClientError.isOffline(error) {
+            keepForLater(text: text)
+            keptForLater()
         } catch {
             store?.showError(error)
         }
@@ -156,13 +209,27 @@ final class ActivityStore: ObservableObject {
         defer { busy = false }
         do {
             try await PCClient.sendClipboardImage(pairing, data: data, force: true)
-            UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: changeCountKey)
+            notePasteboardWritten()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             store?.show("photo.on.rectangle", "Obraz jest w schowku PC")
             await refresh()
+        } catch where PCClientError.isOffline(error) {
+            guard let id = waiting.add(image: data, force: true) else {
+                store?.showError(error)
+                return
+            }
+            images[id] = image
+            rebuild()
+            keptForLater()
         } catch {
             store?.showError(error)
         }
+    }
+
+    private func keptForLater() {
+        notePasteboardWritten()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        store?.show("clock", "Zapisane. Trafi na PC, gdy się połączy")
     }
 
     /// Zapis schowka przez Tandem (np. tekst z PC) – żeby nie odesłać go z powrotem jako „nowej kopii”.
@@ -191,6 +258,10 @@ final class ActivityStore: ObservableObject {
     /// Wpis z historii prosto do schowka PC.
     func applyOnPC(_ entry: ClipEntry) async {
         guard let pairing else { return }
+        if entry.isWaiting {
+            store?.show("clock", "Trafi na PC, gdy się połączy")
+            return
+        }
         do {
             try await PCClient.applyClipOnPC(pairing, id: entry.id)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -202,6 +273,10 @@ final class ActivityStore: ObservableObject {
 
     func togglePin(_ entry: ClipEntry) async {
         guard let pairing else { return }
+        if entry.isWaiting {
+            store?.show("pin", "Przypniesz to, gdy PC się połączy")
+            return
+        }
         if let index = clips.firstIndex(of: entry) { clips[index].pinned.toggle() }
         try? await PCClient.toggleClipPin(pairing, id: entry.id)
         await refresh()
@@ -210,6 +285,10 @@ final class ActivityStore: ObservableObject {
     func delete(_ entry: ClipEntry) async {
         guard let pairing else { return }
         clips.removeAll { $0.id == entry.id }
+        if entry.isWaiting {
+            waiting.remove(entry.id)
+            return
+        }
         try? await PCClient.deleteClip(pairing, id: entry.id)
         await refresh()
     }
@@ -285,13 +364,13 @@ final class ActivityStore: ObservableObject {
     @discardableResult
     func loadImage(_ entry: ClipEntry) async -> UIImage? {
         if let cached = images[entry.id] { return cached }
-        let file = imageURL(key: entry.id)
+        let file = entry.isWaiting ? WaitingClipFile.imageURL(entry.id) : imageURL(key: entry.id)
         // Duży obraz czytamy poza głównym wątkiem.
         if let disk = await Task.detached(priority: .userInitiated, operation: { (try? Data(contentsOf: file)).flatMap(UIImage.init(data:)) }).value {
             images[entry.id] = disk
             return disk
         }
-        guard let pairing, !loadingImages.contains(entry.id) else { return nil }
+        guard let pairing, !entry.isWaiting, !loadingImages.contains(entry.id) else { return nil }
         loadingImages.insert(entry.id)
         defer { loadingImages.remove(entry.id) }
         guard let data = try? await PCClient.clipboardImage(pairing, id: entry.id),
@@ -344,17 +423,19 @@ final class ActivityStore: ObservableObject {
         let url = Self.cacheFolder.appendingPathComponent("history.json")
         guard let data = try? Data(contentsOf: url),
               let file = try? PCDate.decoder.decode(CacheFile.self, from: data) else { return }
-        clips = file.clips
+        history = file.clips
         transfers = file.transfers
     }
 
     private func saveCache() {
         try? FileManager.default.createDirectory(at: Self.cacheFolder, withIntermediateDirectories: true)
-        guard let data = try? PCDate.encoder.encode(CacheFile(clips: clips, transfers: transfers)) else { return }
+        guard let data = try? PCDate.encoder.encode(CacheFile(clips: history, transfers: transfers)) else { return }
         try? data.write(to: Self.cacheFolder.appendingPathComponent("history.json"), options: .atomic)
     }
 
     func clearCache() {
+        history = []
+        waiting.clear()
         clips = []
         transfers = []
         images = [:]

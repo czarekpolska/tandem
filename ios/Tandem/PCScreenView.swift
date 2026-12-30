@@ -60,14 +60,29 @@ final class PCScreenModel: ObservableObject, PCTouchTarget, PCKeysTarget {
             self?.shape = $0
             self?.canvas?.setShape($0)
         }
-        client.onScreen = { [weak self] in
-            self?.screen = $0
-            self?.canvas?.resize($0.pixels)
-        }
+        client.onScreen = { [weak self] in self?.show($0) }
         client.onUnauthorized = { [weak self] in
             guard let self else { return }
             self.store.unpairedByPC(token: self.token)
         }
+    }
+
+    /// Ten sam monitor (np. inna jakość) albo następny: wybrany z menu lub ten, na który przeszedł kursor.
+    private func show(_ next: PCScreenClient.Screen) {
+        let before = screen, first = !hasPicture
+        if next.monitor != monitor { monitor = next.monitor }
+        guard !first, before.monitor != next.monitor,
+              before.monitors.indices.contains(before.monitor), next.monitors.indices.contains(next.monitor) else {
+            screen = next
+            canvas?.resize(next.pixels)
+            return
+        }
+        let from = before.monitors[before.monitor], to = next.monitors[next.monitor]
+        let dx = (to.left + to.width / 2) - (from.left + from.width / 2), dy = (to.top + to.height / 2) - (from.top + from.height / 2)
+        let side = abs(dx) >= abs(dy) ? CGVector(dx: dx < 0 ? -1 : 1, dy: 0) : CGVector(dx: 0, dy: dy < 0 ? -1 : 1)
+        UISelectionFeedbackGenerator().selectionChanged()
+        canvas?.change(to: next.pixels, from: side)
+        withAnimation(.easeInOut(duration: 0.3)) { screen = next }
     }
 
     func start() { start(monitor: monitor) }
@@ -113,9 +128,7 @@ final class PCScreenModel: ObservableObject, PCTouchTarget, PCKeysTarget {
 
     func select(monitor: Int) {
         guard monitor != self.monitor else { return }
-        self.monitor = monitor
-        hasPicture = false
-        client.configure(height: height, monitor: monitor)
+        client.configure(height: height, monitor: monitor) // obraz przyjdzie razem z wiadomością o nowym monitorze (`show`)
     }
 
     // MARK: - Klawisze
@@ -230,6 +243,8 @@ final class PCScreenModel: ObservableObject, PCTouchTarget, PCKeysTarget {
     }
 
     func panned(_ dx: CGFloat, _ dy: CGFloat) -> Bool { canvas?.pan(dx, dy) == true }
+
+    func viewReleased(_ velocity: CGVector) { canvas?.letGo(velocity) }
 
     func touched(_ phase: String, at point: CGPoint) {
         guard let canvas else { return }
@@ -669,7 +684,8 @@ private struct PCMouseButton: View {
             .font(.subheadline)
             .foregroundStyle(PCColors.ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(pressed ? PCColors.key : Color.clear)
+            .background(PCColors.key.opacity(pressed ? 1 : 0))
+            .animation(.easeOut(duration: pressed ? 0.05 : 0.2), value: pressed)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true })
             .onChange(of: pressed) { down in
@@ -684,6 +700,7 @@ private struct PCMouseButton: View {
 
 private struct PCModePicker: View {
     @ObservedObject var model: PCScreenModel
+    @Namespace private var picked
 
     var body: some View {
         HStack(spacing: 0) {
@@ -698,14 +715,16 @@ private struct PCModePicker: View {
         let selected = model.direct == direct
         return Button {
             UISelectionFeedbackGenerator().selectionChanged()
-            model.direct = direct
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { model.direct = direct }
         } label: {
             Label(title, systemImage: icon)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(selected ? Color(hex: 0x171717) : PCColors.ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
-                .background(selected ? PCColors.ink : Color.clear, in: Capsule())
+                .background {
+                    if selected { Capsule().fill(PCColors.ink).matchedGeometryEffect(id: "mode", in: picked) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -882,6 +901,7 @@ private struct PCMonitorPicker: View {
     let namespace: Namespace.ID
     let close: () -> Void
     let choose: (Int) -> Void
+    @State private var shown = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -901,12 +921,18 @@ private struct PCMonitorPicker: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 22) {
-                    ForEach(chooser.monitors) { monitor in card(monitor) }
+                    ForEach(Array(chooser.monitors.enumerated()), id: \.element.id) { index, monitor in
+                        card(monitor)
+                            .opacity(shown ? 1 : 0)
+                            .offset(y: shown ? 0 : 18)
+                            .animation(.spring(response: 0.45, dampingFraction: 0.86).delay(Double(index) * 0.06), value: shown)
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
             }
         }
+        .onAppear { shown = true }
         .task {
             // Zdjęcia żyją, dopóki patrzysz na wybór.
             while !Task.isCancelled {

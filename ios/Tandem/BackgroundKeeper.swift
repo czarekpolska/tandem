@@ -220,6 +220,13 @@ final class BackgroundKeeper: ObservableObject {
         LinkClient.shared.$historyEvents.dropFirst().sink { [weak self] _ in
             Task { @MainActor in await self?.historyChanged() }
         }.store(in: &observers)
+        // Komputer wrócił, a na iPhonie czeka coś skopiowanego bez połączenia.
+        LinkClient.shared.$connected.removeDuplicates().filter { $0 }.sink { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.running else { return }
+                await self.store?.deliverInBackground()
+            }
+        }.store(in: &observers)
     }
 
     private func resume() {

@@ -81,27 +81,34 @@ extension PCClient {
         let force: Bool
         /// PC też ma coś nowego: tylko do historii, bez nadpisywania jego schowka (od 0.9.15).
         let historyOnly: Bool
+        /// Ile sekund temu to skopiowano (rzecz czekała na połączenie). nil = przed chwilą. Od 0.14.0.
+        var ageSeconds: Double?
     }
 
-    struct ApplyResult: Decodable { let applied: Bool? }
+    /// newest = false: na komputerze skopiowano coś później, więc nasza rzecz jest tylko w historii (od 0.14.0).
+    struct ApplyResult: Decodable {
+        var applied: Bool?
+        var newest: Bool?
+    }
 
     /// Tekst do schowka PC. force = „Wklej na PC” (niezależnie od ustawienia na komputerze).
     /// Zwraca adres, który zadziałał, i czy PC wstawił tekst do swojego schowka.
     @discardableResult
-    static func sendClipboard(_ pairing: Pairing, text: String, force: Bool, historyOnly: Bool = false) async throws -> (ip: String, applied: Bool) {
-        let body = try JSONEncoder().encode(ClipboardPush(text: text, force: force, historyOnly: historyOnly))
+    static func sendClipboard(_ pairing: Pairing, text: String, force: Bool, historyOnly: Bool = false, age: Double? = nil) async throws -> (ip: String, result: ApplyResult) {
+        let body = try JSONEncoder().encode(ClipboardPush(text: text, force: force, historyOnly: historyOnly, ageSeconds: age))
         let r = try await request(pairing, method: "POST", path: "/api/clipboard", body: body)
         guard r.status == 200 else { throw PCClientError.badResponse(r.status) }
-        let applied = (try? JSONDecoder().decode(ApplyResult.self, from: r.data))?.applied ?? true
-        return (r.ip, applied)
+        return (r.ip, (try? JSONDecoder().decode(ApplyResult.self, from: r.data)) ?? ApplyResult())
     }
 
     /// Obraz do schowka PC (PNG/JPEG/HEIC).
     @discardableResult
-    static func sendClipboardImage(_ pairing: Pairing, data: Data, force: Bool, historyOnly: Bool = false) async throws -> Bool {
+    static func sendClipboardImage(_ pairing: Pairing, data: Data, force: Bool, historyOnly: Bool = false, age: Double? = nil) async throws -> ApplyResult {
         let ip = pairing.candidateIPs.first ?? ""
-        let query = force ? "?force=1" : historyOnly ? "?history=1" : ""
-        guard let url = pairing.url(ip: ip, path: "/api/clipboard/image" + query) else {
+        var query: [String] = []
+        if historyOnly { query.append("history=1") } else if force { query.append("force=1") }
+        if let age { query.append("age=\(Int(age))") }
+        guard let url = pairing.url(ip: ip, path: "/api/clipboard/image" + (query.isEmpty ? "" : "?" + query.joined(separator: "&"))) else {
             throw PCClientError.needsRepair
         }
         var request = URLRequest(url: url)
@@ -113,7 +120,7 @@ extension PCClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw PCClientError.unauthorized }
         guard status == 200 else { throw PCClientError.badResponse(status) }
-        return (try? JSONDecoder().decode(ApplyResult.self, from: data))?.applied ?? true
+        return (try? JSONDecoder().decode(ApplyResult.self, from: data)) ?? ApplyResult()
     }
 
     static func clipboardHistory(_ pairing: Pairing) async throws -> (ip: String, items: [ClipEntry]) {

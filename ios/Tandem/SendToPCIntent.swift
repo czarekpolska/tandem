@@ -32,7 +32,13 @@ struct SendToPCIntent: AppIntent {
         }
         guard let message = candidate, !message.isEmpty else { throw SendToPCError.emptyClipboard }
 
-        let (ip, _) = try await PCClient.sendClipboard(pairing, text: message, force: true)
+        let ip: String
+        do {
+            ip = try await PCClient.sendClipboard(pairing, text: message, force: true).ip
+        } catch where PCClientError.isOffline(error) {
+            await MainActor.run { ActivityStore.shared.keepForLater(text: message) }
+            return .result(dialog: IntentDialog(stringLiteral: "Zapisane. Trafi na \(pairing.pcName), gdy się połączy"))
+        }
         pairing.lastGoodIP = ip
         pairing.save()
 

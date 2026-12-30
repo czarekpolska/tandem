@@ -15,8 +15,9 @@ public record HelloResponse(string PcName, string Version);
 /// <summary>
 /// Tekst z telefonu. Force = „wklej na PC” (zawsze do schowka Windowsa, niezależnie od ustawienia).
 /// HistoryOnly = na PC też jest coś nowego, więc tylko do historii – bez nadpisywania schowka.
+/// AgeSeconds = ile sekund temu skopiowano (wpis czekał na iPhonie na połączenie); wiek, a nie godzina, bo zegary mogą się różnić.
 /// </summary>
-public record ClipboardPush(string Text, bool? Force, bool? HistoryOnly = null);
+public record ClipboardPush(string Text, bool? Force, bool? HistoryOnly = null, double? AgeSeconds = null);
 public record LocalSendRequest(List<string> Paths);
 public record FilesRequest(List<string>? Names, int Count, long Size);
 public record PcSettingsChange(bool? AskBeforeReceive);
@@ -237,21 +238,30 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         app.MapPost("/api/clipboard", async (ClipboardPush push) =>
         {
             if (string.IsNullOrEmpty(push.Text)) return Results.BadRequest();
-            bool apply = push.Force == true || (config.AutoApplyPhoneClipboard && push.HistoryOnly != true);
-            await ui.InvokeAsync(() => clipboard.SetFromPhone(push.Text, apply));
-            return Results.Ok(new { applied = apply });
+            var at = CopiedAt(push.AgeSeconds);
+            return await ui.InvokeAsync(() =>
+            {
+                bool newest = push.AgeSeconds is null || clipboard.IsNewest(at);
+                bool apply = newest && push.HistoryOnly != true && (push.Force == true || config.AutoApplyPhoneClipboard);
+                clipboard.SetFromPhone(push.Text, apply, at);
+                return Results.Ok(new { applied = apply, newest });
+            });
         });
 
-        // Telefon -> PC: obraz (surowe bajty PNG/JPEG/HEIC). ?force=1 = wklej na PC.
+        // Telefon -> PC: obraz (surowe bajty PNG/JPEG/HEIC). ?force=1 = wklej na PC, ?age= jak AgeSeconds.
         app.MapPost("/api/clipboard/image", async (HttpContext ctx) =>
         {
             using var ms = new MemoryStream();
             await ctx.Request.Body.CopyToAsync(ms, ctx.RequestAborted);
             if (ms.Length == 0 || ms.Length > 50L * 1024 * 1024) return Results.BadRequest();
-            bool apply = ctx.Request.Query["force"] == "1"
-                || (config.AutoApplyPhoneClipboard && ctx.Request.Query["history"] != "1");
-            bool ok = await ui.InvokeAsync(() => clipboard.SetImageFromPhone(ms.ToArray(), apply));
-            return ok ? Results.Ok(new { applied = apply }) : Results.BadRequest();
+            double? age = double.TryParse(ctx.Request.Query["age"], System.Globalization.CultureInfo.InvariantCulture, out var a) && double.IsFinite(a) ? a : null;
+            var at = CopiedAt(age);
+            return await ui.InvokeAsync(() =>
+            {
+                bool newest = age is null || clipboard.IsNewest(at);
+                bool apply = newest && ctx.Request.Query["history"] != "1" && (ctx.Request.Query["force"] == "1" || config.AutoApplyPhoneClipboard);
+                return clipboard.SetImageFromPhone(ms.ToArray(), apply, at) ? Results.Ok(new { applied = apply, newest }) : Results.BadRequest();
+            });
         });
 
         // Wspólna historia schowka (telefon pokazuje ją u siebie).
@@ -411,6 +421,8 @@ public sealed class Server(Config config, ClipboardService clipboard, Outbox out
         await _app.DisposeAsync();
         _app = null;
     }
+
+    private static DateTimeOffset CopiedAt(double? ageSeconds) => DateTimeOffset.Now.AddSeconds(-Math.Clamp(ageSeconds ?? 0, 0, 90 * 86400));
 
     private bool IsAuthorized(HttpRequest request)
     {

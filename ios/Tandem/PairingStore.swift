@@ -156,6 +156,7 @@ final class PairingStore: ObservableObject {
     /// Sprawdza połączenie, a potem pobiera świeży schowek z PC (jeśli jest nowy).
     func connect() async {
         guard let current = pairing else { return }
+        await stashPhoneClipboard() // zanim cokolwiek: skopiowana rzecz nie może przepaść, nawet gdy komputera nie ma
         if case .connecting = status { return }
         status = .connecting
         await ActivityStore.shared.applyPending() // „Stuknij, aby wkleić z PC” – najpierw, bez czekania na połączenie
@@ -171,10 +172,15 @@ final class PairingStore: ObservableObject {
         } catch {
             guard pairing?.token == current.token else { return }
             status = .failed(error.localizedDescription)
+            if let kept = ActivityStore.shared.newestWaiting, Date().timeIntervalSince(kept.at) < 30 {
+                show("clock", "Schowek zapisany. Trafi na PC, gdy się połączy")
+            }
             return
         }
         await syncClipboards()
         await refreshInbox()
+        // W trakcie łączenia mogło dojść coś nowego (np. szybkie wyjście z aplikacji i powrót).
+        if ActivityStore.shared.newestWaiting != nil { await syncClipboards() }
         await ActivityStore.shared.refresh()
         await announceUpdate()
     }
@@ -192,9 +198,28 @@ final class PairingStore: ObservableObject {
 
     // MARK: - Schowek
 
+    private func stashPhoneClipboard() async {
+        // Zaraz po powrocie iOS potrafi jeszcze uważać aplikację za nieaktywną i wtedy nie daje schowka.
+        for _ in 0..<10 where UIApplication.shared.applicationState == .inactive {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard !BackgroundKeeper.inBackground else { return }
+        // Tekst z PC wstawiony w tle to nie jest nowa rzecz z iPhone'a.
+        if let write = backgroundWrite, write.after == UIPasteboard.general.changeCount { return }
+        ActivityStore.shared.stashPhoneClipboard()
+    }
+
+    /// Połączenie wróciło, gdy aplikacja działa w tle: to, co czekało na komputer, leci od razu.
+    /// Schowka iPhone'a w tle nie ruszamy – uzgodni go następne otwarcie.
+    func deliverInBackground() async {
+        guard pairing != nil, !clipboardSyncing else { return }
+        _ = await ActivityStore.shared.deliver()
+    }
+
     /// Po otwarciu aplikacji: uzgodnienie obu schowków.
-    /// Nowe tylko po jednej stronie – kopiuje się na drugą. Nowe po obu – nikt nikogo nie nadpisuje (iOS nie mówi,
-    /// kiedy coś skopiowano, więc nie wiadomo, co jest nowsze): iPhone trafia do historii, a o PC mówi pasek z „Kopiuj”.
+    /// Nowe tylko po jednej stronie – kopiuje się na drugą. Nowe po obu: rzecz, która czekała na połączenie, ma swoją
+    /// godzinę, więc wygrywa nowsza. Skopiowanej przed tym otwarciem nikt nie nadpisuje (iOS nie mówi, kiedy ją skopiowano):
+    /// iPhone trafia do historii, a o PC mówi pasek z „Kopiuj”.
     private func syncClipboards() async {
         guard let current = pairing, !clipboardSyncing else { return }
         clipboardSyncing = true
@@ -207,41 +232,68 @@ final class PairingStore: ObservableObject {
         } catch {
             return // bez wiedzy, co jest na PC, niczego nie wysyłamy – następne otwarcie spróbuje znowu
         }
-        if ActivityStore.shared.takePendingApplied() {
-            // W schowku jest wpis wybrany ręcznie na PC – bieżący schowek PC go nie zastępuje.
+        let activity = ActivityStore.shared
+        if activity.takePendingApplied() {
+            // W schowku jest wpis wybrany ręcznie na PC – ani bieżący schowek PC, ani czekające rzeczy go nie zastępują.
             backgroundWrite = nil
             if let item { defaults.set(item.id, forKey: lastAppliedKey) }
+            _ = await activity.deliver(historyOnly: true)
             return
         }
-        var pcNew = item.map { $0.source != "phone" && $0.id != defaults.string(forKey: lastAppliedKey) } ?? false
+        let applied = defaults.string(forKey: lastAppliedKey)
+        var pcNew = item.map { $0.source != "phone" && $0.id != applied } ?? false
 
         if let write = backgroundWrite {
             backgroundWrite = nil
+            let count = UIPasteboard.general.changeCount
             if let item, pcNew, write.id == item.id {
-                let count = UIPasteboard.general.changeCount
                 if count == write.after {
                     // Zapis w tle jest ostatnią zmianą. Powtarzamy go po cichu, bo iOS mógł go przyjąć tylko pozornie.
+                    _ = await activity.deliver(historyOnly: true)
                     await apply(item, from: current, quiet: true)
                     return
                 }
                 if count != write.before { pcNew = false } // przyjęty, a potem skopiowano coś na iPhonie
             }
+            if count == write.after { activity.notePasteboardWritten() }
         }
 
-        if ActivityStore.shared.hasNewPhoneClipboard {
-            // Oznaczamy od razu: wysłanie schowka iPhone'a zmienia historię i wywołałoby kolejne pobranie.
-            if let item { defaults.set(item.id, forKey: lastAppliedKey) }
-            let different = await ActivityStore.shared.captureOnActivate(
-                historyOnly: pcNew, pcText: pcNew && item?.kind != "image" ? item?.text : nil)
-            if pcNew, different {
-                show("doc.on.clipboard", item?.kind == "image" ? "Na PC też jest nowy obraz" : "Na PC też jest nowy tekst",
-                     offersPCClipboard: true)
-            }
-        } else if let item {
+        guard let newest = activity.newestWaiting else {
+            guard let item else { return }
             if pcNew, defaults.bool(forKey: AppSettings.autoCopyFromPC) {
                 await apply(item, from: current)
             } else {
                 defaults.set(item.id, forKey: lastAppliedKey)
+            }
+            return
+        }
+
+        // Oznaczamy od razu: wysłanie schowka iPhone'a zmienia historię i wywołałoby kolejne pobranie.
+        if let item { defaults.set(item.id, forKey: lastAppliedKey) }
+        if let item, pcNew, item.kind != "image", newest.text == item.text {
+            activity.dropNewestWaiting() // po obu stronach to samo
+            _ = await activity.deliver(historyOnly: true)
+            return
+        }
+        // Zapamiętane przy tym otwarciu: nie wiadomo, kiedy naprawdę to skopiowano. Starsze mają swoją godzinę.
+        let unsure = pcNew && !newest.force && Date().timeIntervalSince(newest.at) < 60
+        switch await activity.deliver(historyOnly: unsure) {
+        case .nothing:
+            break
+        case .failed:
+            defaults.set(applied, forKey: lastAppliedKey) // następne połączenie zacznie od początku
+        case .done(_, _, _) where unsure:
+            show("doc.on.clipboard", item?.kind == "image" ? "Na PC też jest nowy obraz" : "Na PC też jest nowy tekst",
+                 offersPCClipboard: true)
+        case .done(_, true, _):
+            // Na komputerze skopiowano coś później: to ono jest teraz w obu schowkach, a rzecz z iPhone'a w historii.
+            if let item, pcNew, defaults.bool(forKey: AppSettings.autoCopyFromPC) { await apply(item, from: current) }
+        case .done(let onPC, false, let image):
+            if image {
+                show("photo.on.rectangle", onPC ? "Obraz ze schowka jest już na PC" : "Obraz ze schowka dodany do historii")
+            } else {
+                show(onPC ? "arrow.up.doc.on.clipboard" : "clock.arrow.circlepath",
+                     onPC ? "Schowek iPhone'a jest już na PC" : "Schowek iPhone'a dodany do historii")
             }
         }
     }

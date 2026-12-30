@@ -26,7 +26,7 @@ struct ClipboardView: View {
                                 .accessibilityLabel("Wklej na PC")
                         }
                     }
-                    Text("„Wklej” wysyła na PC to, co masz skopiowane na iPhonie.")
+                    Text("„Wklej” wysyła na PC to, co masz skopiowane na iPhonie. Bez połączenia poczeka i wyśle się samo.")
                         .font(.footnote)
                         .foregroundStyle(Theme.inkMuted)
                         .padding(.horizontal, 4)
@@ -217,7 +217,7 @@ private struct ClipRow: View {
                         .lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text((entry.source == "phone" ? "Z iPhone'a" : "Z komputera") + ", " + TimeText.relative(entry.at))
+                Text(entry.origin(TimeText.relative(entry.at)))
                     .font(.footnote)
                     .foregroundStyle(Theme.inkMuted)
             }

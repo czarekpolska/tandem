@@ -402,7 +402,7 @@ struct ClipFeedRow: View {
         VStack(alignment: .leading, spacing: 0) {
             LookRow(icon: entry.pinned ? "pin" : (entry.isImage ? "photo" : "doc.on.clipboard"),
                     title: entry.isImage ? "Obraz" : entry.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                    subtitle: (entry.source == "phone" ? "Z iPhone'a, " : "Z komputera, ") + TimeText.short(entry.at),
+                    subtitle: entry.origin(TimeText.short(entry.at)),
                     lines: 2) {
                 Button("Kopiuj") { Task { await activity.copyToPhone(entry) } }
                     .buttonStyle(SmallPillStyle())
