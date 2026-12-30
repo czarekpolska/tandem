@@ -136,7 +136,12 @@ public partial class App : Application
             CameraLink = new CameraLink(Camera);
             Screen = new Tandem.AirPlay.ScreenMirroring(Config, Dispatcher);
             if (Environment.GetEnvironmentVariable("TANDEM_SHOTS") is { Length: > 0 } shots) await LookShots.RunAsync(this, shots);
-            else ShowSettingsWindow();
+            else
+            {
+                // Podgląd obok zainstalowanego Tandem: bez ikony przy zegarze, więc zamknięcie okna kończy program.
+                ShowSettingsWindow();
+                if (_settingsWindow is { } preview) preview.Closed += (_, _) => Shutdown();
+            }
             return;
         }
 #endif

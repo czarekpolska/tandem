@@ -36,14 +36,23 @@ public sealed class Config
     /// <summary>Wersja, o której dymek „Jest nowa wersja” już się pokazał (żeby nie powtarzać).</summary>
     public string? UpdateAnnounced { get; set; }
 
-    /// <summary>Widżety na telefonie po lewej, od góry: battery, photo, music (usunięte w trybie układania znikają z listy).</summary>
-    public List<string> PhoneWidgets { get; set; } = ["battery", "photo", "music"];
+    /// <summary>Tapety ekranu blokady telefonu po lewej, każda ze swoim zegarem (uzupełnia i sprawdza je LockScreens).</summary>
+    public List<LockScreen> LockScreens { get; set; } = [];
 
-    /// <summary>Ikonki na ekranie telefonu po lewej (dok: Kontakty, Wiadomości, Kamera – stały).</summary>
-    public List<string> PhoneHomeApps { get; set; } = ["today", "photo", "file", "clip", "screen", "gear"];
+    /// <summary>Wybrana tapeta.</summary>
+    public string LockScreenId { get; set; } = "ocean";
 
-    /// <summary>Widżet Muzyka: "iphone" albo "pc".</summary>
+    /// <summary>Odtwarzacz na ekranie blokady: którym urządzeniem steruje ("iphone" albo "pc").</summary>
     public string PhoneMusicSource { get; set; } = "iphone";
+
+    /// <summary>Odtwarzacz pojawia się na telefonie, gdy coś gra.</summary>
+    public bool PhonePlayer { get; set; } = true;
+
+    /// <summary>Okładki muzyki z iPhone'a z publicznego katalogu Apple (iPhone nie przysyła ich przez Bluetooth). Apple widzi wtedy tytuł utworu.</summary>
+    public bool PhoneCovers { get; set; } = true;
+
+    /// <summary>Telefon pochyla się za myszą.</summary>
+    public bool PhoneTilt { get; set; } = true;
 
     /// <summary>Menu ikony przy zegarze: pozycje do wyboru (TrayMenu.All); Ustawienia i Zamknij są zawsze.</summary>
     public List<string> TrayItems { get; set; } = ["send", "folder", "msg", "clip", "screen"];

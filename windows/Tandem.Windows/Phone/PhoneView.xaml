@@ -1,0 +1,235 @@
+<UserControl x:Class="Tandem.PhoneView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Tandem"
+             Width="272" Height="438" Focusable="True" AllowDrop="True" FocusVisualStyle="{x:Null}"
+             AutomationProperties.Name="Telefon. Przytrzymaj albo naciśnij Enter, aby zmienić tapetę">
+    <!-- Telefon po lewej stronie okna: iPhone z ekranem blokady, stojący na środku kręgów.
+         Wymiary ekranu jak w LockPaint (222 × 476), całość zmniejszona do 78%. Makieta: makiety/telefon. -->
+    <UserControl.Resources>
+        <!-- Czarna albo biała pigułka na ekranie telefonu -->
+        <Style x:Key="Pill" TargetType="Button">
+            <Setter Property="Background" Value="#2C2C2E" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontFamily" Value="{x:Static local:LockPaint.Semibold}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="MinWidth" Value="36" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="18" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.86" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.94" ScaleY="0.94" /></Setter.Value></Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid x:Name="Root" Background="Transparent">
+        <!-- Kręgi, w których środku stoi telefon, i jego cień -->
+        <Canvas IsHitTestVisible="False">
+            <Ellipse Canvas.Left="2" Canvas.Top="383" Width="268" Height="54" Stroke="{DynamicResource RingBrush}" StrokeThickness="1" Opacity="0.45" />
+            <Ellipse Canvas.Left="18" Canvas.Top="392" Width="236" Height="36" Stroke="{DynamicResource RingBrush}" StrokeThickness="1" Opacity="0.75" />
+            <Ellipse Canvas.Left="33" Canvas.Top="400" Width="206" Height="20" Stroke="{DynamicResource RingBrush}" StrokeThickness="1" />
+            <Ellipse x:Name="Ripple" Canvas.Left="33" Canvas.Top="400" Width="206" Height="20" Stroke="{DynamicResource RingBrush}" StrokeThickness="1.6" Opacity="0"
+                     RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><ScaleTransform x:Name="RippleScale" /></Ellipse.RenderTransform>
+            </Ellipse>
+            <Ellipse Canvas.Left="36" Canvas.Top="397" Width="200" Height="27" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.Fill>
+                    <RadialGradientBrush>
+                        <GradientStop Color="#78000000" Offset="0" />
+                        <GradientStop Color="#50000000" Offset="0.55" />
+                        <GradientStop Color="#00000000" Offset="1" />
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+                <Ellipse.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="ShadowScale" />
+                        <TranslateTransform x:Name="ShadowMove" />
+                    </TransformGroup>
+                </Ellipse.RenderTransform>
+            </Ellipse>
+        </Canvas>
+
+        <!-- Zwykły, ostry telefon. W ruchu znika pod sceną 3D (PhoneTilt), ale dalej przyjmuje mysz. -->
+        <Grid x:Name="Host" Width="190.32" Height="383.76" Margin="0,27.12,0,27.12" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Grid x:Name="Face" Width="190.32" Height="383.76">
+                <Grid Width="244" Height="492">
+                    <Grid.LayoutTransform><ScaleTransform ScaleX="0.78" ScaleY="0.78" /></Grid.LayoutTransform>
+
+                    <!-- Przyciski boczne -->
+                    <Canvas>
+                        <Border Canvas.Left="1" Canvas.Top="88" Width="4" Height="18" CornerRadius="2" Background="#6C6D71" />
+                        <Border Canvas.Left="1" Canvas.Top="124" Width="4" Height="36" CornerRadius="2" Background="#6C6D71" />
+                        <Border Canvas.Left="1" Canvas.Top="170" Width="4" Height="36" CornerRadius="2" Background="#6C6D71" />
+                        <Border Canvas.Right="1" Canvas.Top="140" Width="4" Height="58" CornerRadius="2" Background="#6C6D71" />
+                    </Canvas>
+
+                    <!-- Tytanowa ramka i czarna krawędź szkła -->
+                    <Border Width="238" Height="492" CornerRadius="47">
+                        <Border.Background>
+                            <LinearGradientBrush x:Name="Metal" StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#A2A3A6" Offset="0" />
+                                <GradientStop Color="#4E4F52" Offset="0.22" />
+                                <GradientStop Color="#85868A" Offset="0.48" />
+                                <GradientStop Color="#3F4043" Offset="0.74" />
+                                <GradientStop Color="#989A9D" Offset="1" />
+                                <LinearGradientBrush.RelativeTransform><RotateTransform x:Name="MetalTurn" CenterX="0.5" CenterY="0.5" /></LinearGradientBrush.RelativeTransform>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Border Width="233" Height="487" CornerRadius="44.5" Background="#040405" BorderBrush="#2A2A2D" BorderThickness="0.8" />
+
+                    <!-- Ekran -->
+                    <Grid x:Name="Screen" Width="222" Height="476" Background="Black" Cursor="Hand"
+                          PreviewMouseLeftButtonDown="Screen_Down" PreviewMouseMove="Screen_Move" PreviewMouseLeftButtonUp="Screen_Up"
+                          PreviewMouseRightButtonUp="Screen_RightUp" PreviewMouseWheel="Screen_Wheel">
+                        <Grid.Clip><RectangleGeometry Rect="0,0,222,476" RadiusX="39" RadiusY="39" /></Grid.Clip>
+
+                        <!-- Galeria tapet -->
+                        <Grid x:Name="Gallery" Opacity="0" IsHitTestVisible="False">
+                            <TextBlock x:Name="GalleryName" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="14" Foreground="White" HorizontalAlignment="Center"
+                                       VerticalAlignment="Top" Margin="0,34,0,0" />
+                            <Canvas x:Name="Track">
+                                <Canvas.RenderTransform><TranslateTransform x:Name="TrackMove" /></Canvas.RenderTransform>
+                            </Canvas>
+                            <Grid VerticalAlignment="Bottom" Margin="17,0,17,24">
+                                <Button x:Name="DeleteButton" Style="{StaticResource Pill}" HorizontalAlignment="Left" Click="Delete_Click" ToolTip="Usuń tę tapetę"
+                                        AutomationProperties.Name="Usuń tapetę">
+                                    <TextBlock Text="&#xE74D;" FontFamily="{StaticResource IconFont}" FontSize="15" />
+                                </Button>
+                                <Button x:Name="CustomizeButton" Style="{StaticResource Pill}" HorizontalAlignment="Center" Background="White" Foreground="#111111" Padding="18,0"
+                                        Content="Dostosuj" Click="Customize_Click" />
+                                <Button x:Name="AddButton" Style="{StaticResource Pill}" HorizontalAlignment="Right" Click="Add_Click" ToolTip="Dodaj własne zdjęcie"
+                                        AutomationProperties.Name="Dodaj własną tapetę">
+                                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="15" />
+                                </Button>
+                            </Grid>
+                        </Grid>
+
+                        <!-- Ekran blokady. W galerii kurczy się do środkowej karty. -->
+                        <Grid x:Name="Live">
+                            <Grid.Clip><RectangleGeometry Rect="0,0,222,476" RadiusX="39" RadiusY="39" /></Grid.Clip>
+                            <Grid.RenderTransform><ScaleTransform x:Name="LiveScale" CenterX="111" CenterY="195" /></Grid.RenderTransform>
+                            <!-- Zdjęcie jest odrobinę większe niż ekran, żeby przy pochyleniu nie odsłonić krawędzi. -->
+                            <local:LockFace x:Name="Wall" ShowsClock="False" ShowsButtons="False" RenderTransformOrigin="0.5,0.5">
+                                <local:LockFace.RenderTransform>
+                                    <TransformGroup>
+                                        <ScaleTransform x:Name="WallScale" />
+                                        <TranslateTransform x:Name="WallMove" />
+                                    </TransformGroup>
+                                </local:LockFace.RenderTransform>
+                            </local:LockFace>
+                            <local:LockFace x:Name="Clock" ShowsWallpaper="False" ShowsButtons="False" IsHitTestVisible="False">
+                                <local:LockFace.RenderTransform><TranslateTransform x:Name="ClockMove" /></local:LockFace.RenderTransform>
+                            </local:LockFace>
+
+                            <DockPanel x:Name="StatusBar" LastChildFill="False" Margin="21,11,17,0" Height="16" VerticalAlignment="Top" IsHitTestVisible="False">
+                                <TextBlock Text="Tandem" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="9.4" Foreground="White" VerticalAlignment="Center" />
+                                <Grid x:Name="Battery" DockPanel.Dock="Right" Width="21" Height="10" VerticalAlignment="Center" Margin="4,0,0,0">
+                                    <Border Width="19" HorizontalAlignment="Left" CornerRadius="3" Background="#66FFFFFF" ClipToBounds="True">
+                                        <Border x:Name="BatteryFill" Background="White" CornerRadius="3" HorizontalAlignment="Left" Width="19" />
+                                    </Border>
+                                    <Border Width="1.4" Height="4" CornerRadius="0.7" Background="#66FFFFFF" HorizontalAlignment="Right" />
+                                    <TextBlock x:Name="BatteryText" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="7.6" Foreground="#111111" Width="19" TextAlignment="Center"
+                                               HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                </Grid>
+                                <Canvas x:Name="SignalIcons" DockPanel.Dock="Right" Width="25" Height="10" VerticalAlignment="Center">
+                                    <Path Fill="White" Data="M0,6.2 h1.9 v2.6 h-1.9z M3.2,4.6 h1.9 v4.2 h-1.9z M6.4,2.8 h1.9 v6 h-1.9z M9.6,1 h1.9 v7.8 h-1.9z" />
+                                    <Path Canvas.Left="14.2" Canvas.Top="1.2" Data="M0.8,2.9 A6.4,6.4 0 0 1 9.8,2.9 M2.5,4.9 A4,4 0 0 1 8.1,4.9" Stroke="White" StrokeThickness="1.4"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    <Ellipse Canvas.Left="18.4" Canvas.Top="7" Width="2.2" Height="2.2" Fill="White" />
+                                </Canvas>
+                            </DockPanel>
+
+                            <!-- Duża okładka -->
+                            <Border x:Name="Cover" Width="138" Height="138" CornerRadius="11" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,150,0,0" Opacity="0"
+                                    IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5" MouseLeftButtonUp="Cover_Click" ToolTip="Zmniejsz okładkę">
+                                <Border.Background><ImageBrush x:Name="CoverImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" /></Border.Background>
+                                <Border.RenderTransform>
+                                    <TransformGroup>
+                                        <ScaleTransform x:Name="CoverScale" />
+                                        <TranslateTransform x:Name="CoverMove" />
+                                    </TransformGroup>
+                                </Border.RenderTransform>
+                            </Border>
+
+                            <local:PhonePlayer x:Name="Player" Width="207" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,62" />
+                            <Grid x:Name="Bottom" Height="50" VerticalAlignment="Bottom">
+                                <local:LockButton x:Name="TorchButton" HorizontalAlignment="Left" Margin="25.5,0,0,0" VerticalAlignment="Top" Click="Torch_Click"
+                                                  ToolTip="Latarka w iPhonie" AutomationProperties.Name="Latarka w iPhonie" />
+                                <local:LockButton x:Name="CameraButton" HorizontalAlignment="Right" Margin="0,0,25.5,0" VerticalAlignment="Top" Click="Camera_Click"
+                                                  ToolTip="Kamera" AutomationProperties.Name="Zakładka Kamera" />
+                                <Border Width="78.6" Height="3" CornerRadius="1.5" Background="White" VerticalAlignment="Bottom" Margin="0,0,0,4.7" />
+                            </Grid>
+                            <Border x:Name="Tip" CornerRadius="12" Background="#CC1C1C1E" Padding="11,5,11,6" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,64"
+                                    IsHitTestVisible="False" Visibility="Collapsed">
+                                <TextBlock x:Name="TipText" FontFamily="{x:Static local:LockPaint.Medium}" FontSize="12.5" Foreground="White" />
+                            </Border>
+                        </Grid>
+
+                        <!-- Zakładka Ekran: na telefonie widać na żywo to, co iPhone klonuje (AirPlay) -->
+                        <Grid x:Name="Mirror" Background="#08080A" Visibility="Collapsed" IsHitTestVisible="False">
+                            <Image x:Name="MirrorImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <StackPanel x:Name="MirrorWaiting" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="22,0">
+                                <TextBlock Text="&#xEC15;" FontFamily="{StaticResource IconFont}" FontSize="32" Foreground="White" HorizontalAlignment="Center" Opacity="0.8" />
+                                <TextBlock x:Name="MirrorTitle" Foreground="White" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center"
+                                           TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <TextBlock x:Name="MirrorText" Foreground="White" Opacity="0.75" FontSize="14.5" HorizontalAlignment="Center" TextAlignment="Center"
+                                           TextWrapping="Wrap" Margin="0,5,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Wyspa; bez połączenia rozwija się w pasek -->
+                        <Border x:Name="Island" Width="70" Height="20" CornerRadius="15" Background="Black" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0"
+                                MouseLeftButtonUp="Island_Click" ClipToBounds="True">
+                            <StackPanel x:Name="OfflineRow" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" Margin="-40,0">
+                                <Ellipse Width="8" Height="8" Fill="#F0B45A" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock x:Name="OfflineTitle" Text="iPhone niepołączony" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="13" Foreground="White"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Dostosowywanie: Anuluj i Gotowe -->
+                        <Grid x:Name="EditBar" Margin="10,9,10,0" VerticalAlignment="Top" Visibility="Collapsed">
+                            <Button Style="{StaticResource Pill}" HorizontalAlignment="Left" Height="30" Padding="12,0" Background="#D01C1C1E" Content="Anuluj" Click="Cancel_Click" />
+                            <Button Style="{StaticResource Pill}" HorizontalAlignment="Right" Height="30" Padding="12,0" Background="White" Foreground="#111111" Content="Gotowe"
+                                    Click="Done_Click" />
+                        </Grid>
+
+                        <Border x:Name="DropHint" Background="#B0000000" Visibility="Collapsed" IsHitTestVisible="False">
+                            <TextBlock Text="Upuść zdjęcie" FontFamily="{x:Static local:LockPaint.Semibold}" FontSize="17" Foreground="White" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Border>
+
+                        <!-- Światło przesuwające się po szkle przy pochyleniu -->
+                        <Border x:Name="Glare" IsHitTestVisible="False" Opacity="0">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.42">
+                                    <GradientStop Color="#00FFFFFF" Offset="0.22" />
+                                    <GradientStop Color="#4CFFFFFF" Offset="0.44" />
+                                    <GradientStop Color="#66FFFFFF" Offset="0.5" />
+                                    <GradientStop Color="#1EFFFFFF" Offset="0.54" />
+                                    <GradientStop Color="#00FFFFFF" Offset="0.74" />
+                                    <LinearGradientBrush.RelativeTransform><TranslateTransform x:Name="GlareMove" /></LinearGradientBrush.RelativeTransform>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

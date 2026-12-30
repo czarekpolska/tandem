@@ -19,8 +19,12 @@
     <!-- Ikona: do zasobnika (EmbeddedResource) i do okien WPF (Resource). Generuje ją tools\make-icons.ps1. -->
     <EmbeddedResource Include="Assets\tandem.ico" LogicalName="Tandem.ico" />
     <Resource Include="Assets\tandem.ico" />
-    <!-- Ikonki aplikacji i tapeta telefonu po lewej stronie okna (makiety/export_assets.py). -->
+    <!-- Ikonki na stronie Aktywność. -->
     <Resource Include="Assets\Phone\*.png" />
+    <!-- Telefon po lewej: tapety ekranu blokady i kroje zegara (tools/make-clock-fonts.py, licencja w OFL.txt). -->
+    <Resource Include="Assets\Wallpapers\*.jpg" />
+    <Resource Include="Assets\Clock\*.ttf" />
+    <EmbeddedResource Include="Assets\Clock\OFL.txt" LogicalName="Tandem.fonts.OFL.txt" />
     <!-- Publiczna część certyfikatu, którym CI podpisuje Tandem – aktualizacja sprawdza nim pobrany instalator. -->
     <EmbeddedResource Include="..\signing\tandem-code.cer" LogicalName="Tandem.signing.cer" />
   </ItemGroup>

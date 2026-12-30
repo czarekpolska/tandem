@@ -80,7 +80,13 @@ internal static class LookShots
                 await Task.Delay(300);
                 ((System.Windows.Controls.Button)window.FindName("PhoneAppsToggle")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             }
-            else if (step == "edit") phone.SetEditing(true);
+            else if (step == "gallery") phone.OpenGallery();
+            else if (step == "edit") phone.Customize();
+            else if (step == "phone")
+            {
+                await PhoneShots.RunAsync(window, phone, folder);
+                continue;
+            }
             else if (step.StartsWith("set:", StringComparison.Ordinal)) window.ShowSettingsPage(step[4..]);
             else window.ShowTab(step);
             await Task.Delay(step == "mirror" ? 400 : 900);

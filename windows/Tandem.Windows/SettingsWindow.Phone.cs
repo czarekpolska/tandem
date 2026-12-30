@@ -1,176 +1,205 @@
 using System.IO;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Tandem.Bluetooth;
 
 namespace Tandem;
 
-/// <summary>Telefon po lewej: widżety (bateria, najnowsze zdjęcie, muzyka) i tryb układania z galerią widżetów.</summary>
+/// <summary>Telefon po lewej: tapety (strona „Ekran blokady”), muzyka z iPhone'a i komputera, latarka.</summary>
 public partial class SettingsWindow
 {
+    private LockScreens? _lockScreens;
     private PcMedia? _pcMedia;
-    private string? _latestPhotoId;
-    private string[]? _latestPhotoFiles;
-    private bool _latestPhotoLoading;
-    private DateTime _latestPhotoChecked = DateTime.MinValue;
-    private RadioButton? _navBeforeLayout;
+    private RadioButton? _navBeforeLock;
 
-    private void InitPhoneWidgets()
+    private void InitPhone()
     {
-        Phone.Init(_config);
-        Phone.PhotoClicked += ShowGallery;
-        Phone.PhotoFiles = () =>
-        {
-            if (_latestPhotoFiles is { Length: > 0 } files && files.All(File.Exists)) return files;
-            ShowToast("Pobieram zdjęcie z iPhone'a – za chwilę przeciągnij jeszcze raz");
-            _ = CacheLatestPhotoAsync();
-            return null;
-        };
+        _lockScreens = new LockScreens(_config);
+        Phone.Init(_lockScreens, _config.PhoneTilt);
+        LockPage.Init(Phone, _lockScreens, _config);
+        LockPage.PlayerChanged += UpdateMusic;
+        LockPage.AddRequested += AddWallpaper;
+        LockPage.DoneClicked += Phone.Close;
+        Phone.AddRequested += AddWallpaper;
+        Phone.Message += ShowToast;
+        Phone.CameraClicked += () => ShowTab("cam");
+        Phone.TorchClicked += () => _ = ToggleTorchAsync();
+        Phone.FilesDropped += files => App.Current.SendFiles(files);
         Phone.MusicCommand += OnMusicCommand;
-        Phone.AddRequested += ShowLayoutPage;
-        Phone.EditingChanged += editing =>
+        Phone.ModeChanged += mode =>
         {
-            if (!editing && LayoutPage.Visibility == Visibility.Visible) (_navBeforeLayout ?? NavHome).IsChecked = true;
-            if (editing) ShowLayoutPage();
+            if (mode != PhoneView.Mode.Idle) ShowLockPage();
+            else if (LockPage.Visibility == Visibility.Visible) (_navBeforeLock ?? NavHome).IsChecked = true;
         };
-        Phone.LayoutChanged += () => LayoutPage.Refresh();
-        LayoutPage.Init(Phone, _config, CurrentMusic);
 
         var notes = App.Current.PhoneNotifications;
         notes.BatteryChanged += OnPhoneBattery;
-        notes.MediaChanged += OnPhoneMediaChanged;
+        notes.MediaChanged += OnMediaChanged;
         _pcMedia = new PcMedia();
-        _pcMedia.Changed += OnPhoneMediaChanged;
+        _pcMedia.Changed += OnMediaChanged;
         _ = _pcMedia.StartAsync();
+        _musicQuiet.Tick += (_, _) => UpdateMusic();
         Closed += (_, _) =>
         {
             notes.BatteryChanged -= OnPhoneBattery;
-            notes.MediaChanged -= OnPhoneMediaChanged;
-            if (_pcMedia is not null) _pcMedia.Changed -= OnPhoneMediaChanged;
+            notes.MediaChanged -= OnMediaChanged;
+            _musicQuiet.Stop();
+            if (_pcMedia is not null) _pcMedia.Changed -= OnMediaChanged;
         };
         Phone.SetBattery(notes.Battery);
         UpdateMusic();
     }
 
     private void OnPhoneBattery() => Dispatcher.BeginInvoke(() => Phone.SetBattery(App.Current.PhoneNotifications.Battery));
-    private void OnPhoneMediaChanged() => Dispatcher.BeginInvoke(UpdateMusic);
+    private void OnMediaChanged() => Dispatcher.BeginInvoke(UpdateMusic);
 
     // ---------------------------------------------------------------- muzyka
 
-    private MusicState CurrentMusic()
+    /// <summary>Po tylu minutach pauzy odtwarzacz znika.</summary>
+    private static readonly TimeSpan PauseStays = TimeSpan.FromMinutes(3);
+    private readonly DispatcherTimer _musicQuiet = new() { Interval = TimeSpan.FromSeconds(20) };
+    private readonly Dictionary<string, DateTime> _lastPlayed = [];
+    private readonly HashSet<string> _playingNow = [];
+
+    private MusicState PhoneMusic()
     {
-        var source = _config.PhoneMusicSource == "pc" ? "pc" : "iphone";
-        if (source == "pc")
-        {
-            var pc = _pcMedia;
-            return pc is { HasMedia: true }
-                ? new MusicState("pc", pc.Title, pc.Artist, pc.Playing, pc.Cover, "")
-                : new MusicState("pc", "", "", false, null, "Na komputerze nic nie gra");
-        }
-        var notes = App.Current.PhoneNotifications;
-        if (notes.Media is { } m) return new MusicState("iphone", m.Title, m.Artist, m.Playing, null, "");
-        return new MusicState("iphone", "", "", false, null,
-            notes.State == PhoneNotifications.LinkState.Connected ? "Włącz muzykę na iPhonie" : "Potrzebny Bluetooth (Ustawienia → Powiadomienia)");
+        if (App.Current.PhoneNotifications.Media is not { } m) return new MusicState("iphone", "", "", false, null);
+        ImageSource? cover = null;
+        if (_config.PhoneCovers && m.Title.Length > 0 && m.Artist.Length > 0 && !CoverFinder.TryGet(m.Title, m.Artist, out cover)) _ = FindCoverAsync(m);
+        return new MusicState("iphone", m.Title, m.Artist, m.Playing, cover, m.Position, m.Duration, m.At);
     }
 
+    private MusicState PcMusic() => _pcMedia is { HasMedia: true } pc
+        ? new MusicState("pc", pc.Title, pc.Artist, pc.Playing, pc.Cover, pc.Position, pc.Duration, pc.At)
+        : new MusicState("pc", "", "", false, null);
+
+    private async Task FindCoverAsync(PhoneMedia media)
+    {
+        // Tytuł, wykonawca i długość przychodzą osobno; chwila na komplet i na szybkie przeskakiwanie utworów.
+        await Task.Delay(700);
+        if (App.Current.PhoneNotifications.Media is not { Playing: true } now || now.Title != media.Title || now.Artist != media.Artist) return;
+        if (await CoverFinder.FindAsync(now.Title, now.Artist, now.Duration) is not null) UpdateMusic();
+    }
+
+    /// <summary>
+    /// Które urządzenie pokazać: to, na którym właśnie coś włączono, a potem wybrane ręcznie. Gdy tam cisza, drugie. Gdy wszędzie cisza – nic.
+    /// </summary>
     private void UpdateMusic()
     {
-        Phone.SetMusic(CurrentMusic());
+        var states = new[] { PhoneMusic(), PcMusic() };
+        foreach (var s in states)
+        {
+            bool playing = s.Playing && s.Has;
+            if (playing) _lastPlayed[s.Source] = DateTime.UtcNow;
+            if (playing && _playingNow.Add(s.Source) && s.Source != _config.PhoneMusicSource && !_playingNow.Contains(_config.PhoneMusicSource)) _config.PhoneMusicSource = s.Source;
+            if (!playing) _playingNow.Remove(s.Source);
+        }
+        bool Fresh(MusicState s) => s.Has && (s.Playing || _lastPlayed.TryGetValue(s.Source, out var at) && DateTime.UtcNow - at < PauseStays);
+        var shown = states.FirstOrDefault(s => s.Source == _config.PhoneMusicSource && Fresh(s)) ?? states.FirstOrDefault(Fresh);
+        _musicQuiet.IsEnabled = shown is { Playing: false };
+        if (!_config.PhonePlayer || shown is null)
+        {
+            Phone.SetMusic(null);
+            return;
+        }
+        static string Now(MusicState s) => !s.Has ? "Nic nie gra" : (s.Title.Length > 0 ? s.Title : s.Artist) + (s.Playing ? "" : " (pauza)");
+        Phone.SetMusic(shown, Now(states[0]), Now(states[1]));
+        _shownMusic = shown.Source;
     }
 
-    private void OnMusicCommand(string cmd)
+    private string _shownMusic = "iphone";
+
+    private void OnMusicCommand(string command)
     {
-        if (cmd.StartsWith("source:", StringComparison.Ordinal))
+        if (command.StartsWith("source:", StringComparison.Ordinal))
         {
-            _config.PhoneMusicSource = cmd["source:".Length..];
+            var source = command["source:".Length..];
+            _config.PhoneMusicSource = source;
             _config.Save();
+            var picked = source == "pc" ? PcMusic() : PhoneMusic();
+            if (picked.Has) _lastPlayed[source] = DateTime.UtcNow; // wybrane ręcznie pokazujemy też na pauzie
+            else ShowToast(source == "pc" ? "Na komputerze nic nie gra"
+                : App.Current.PhoneNotifications.State == PhoneNotifications.LinkState.Connected ? "Na iPhonie nic nie gra" : "Muzyka z iPhone'a wymaga Bluetooth (Ustawienia → Powiadomienia)");
             UpdateMusic();
             return;
         }
-        if (_config.PhoneMusicSource == "pc" && _pcMedia is { } pc)
-            _ = cmd == "next" ? pc.NextAsync() : pc.TogglePlayPauseAsync();
+        if (_shownMusic == "pc" && _pcMedia is { } pc)
+            _ = command switch { "next" => pc.NextAsync(), "previous" => pc.PreviousAsync(), _ => pc.TogglePlayPauseAsync() };
         else
-            _ = App.Current.PhoneNotifications.MediaCommandAsync(cmd == "next" ? PhoneExtras.NextTrack : PhoneExtras.TogglePlayPause);
+            _ = App.Current.PhoneNotifications.MediaCommandAsync(command switch
+            {
+                "next" => PhoneExtras.NextTrack, "previous" => PhoneExtras.PreviousTrack, _ => PhoneExtras.TogglePlayPause,
+            });
     }
 
-    // ---------------------------------------------------------------- najnowsze zdjęcie
+    // ---------------------------------------------------------------- latarka
 
-    /// <summary>Po połączeniu telefonu i co kilka minut: najnowsze zdjęcie (miniatura od razu, plik do przeciągania w tle).</summary>
-    private async Task RefreshLatestPhotoAsync(bool force = false)
+    private bool _torch, _torchBusy;
+
+    private async Task ToggleTorchAsync()
     {
         var link = App.Current.PhoneLink;
-        if (_latestPhotoLoading || !link.Connected || !_config.PhoneWidgets.Contains("photo")) return;
-        if (!force && DateTime.Now - _latestPhotoChecked < TimeSpan.FromMinutes(2)) return;
-        _latestPhotoLoading = true;
-        _latestPhotoChecked = DateTime.Now;
+        if (!link.Connected)
+        {
+            ShowToast("Otwórz Tandem na iPhonie, żeby włączyć latarkę");
+            return;
+        }
+        if (_torchBusy) return;
+        _torchBusy = true;
         try
         {
-            var args = new JsonObject { ["offset"] = 0, ["limit"] = 1, ["filter"] = "photos", ["sort"] = "newest" };
-            var result = await link.RequestAsync("photos.list", args, timeout: TimeSpan.FromSeconds(30));
-            var asset = (result.Deserialize<PhoneAssetPage>(PhoneCameraState.Json) ?? new PhoneAssetPage()).Items.FirstOrDefault();
-            if (asset is null || asset.Id == _latestPhotoId) return;
-            ImageSource? thumb = null;
-            await link.RequestAsync("photos.thumbs", new JsonObject { ["ids"] = new JsonArray((JsonNode)asset.Id), ["size"] = 256 },
-                timeout: TimeSpan.FromSeconds(20), onBinary: (_, jpeg) => thumb = DecodeJpeg(jpeg));
-            if (thumb is null) return;
-            _latestPhotoId = asset.Id;
-            _latestPhotoFiles = null;
-            _latestAsset = asset;
-            Phone.SetPhoto(thumb);
-            _ = CacheLatestPhotoAsync();
+            await link.RequestAsync("phone.torch", new JsonObject { ["on"] = !_torch }, TimeSpan.FromSeconds(6));
+            SetTorch(!_torch);
         }
-        catch (PhoneLinkException) { /* brak zgody na zdjęcia albo telefon w tle – widżet czeka */ }
-        finally { _latestPhotoLoading = false; }
+        catch (PhoneLinkException ex) { ShowToast(ex.Code == "unknown" ? "Zaktualizuj Tandem na iPhonie" : ex.Message); }
+        finally { _torchBusy = false; }
     }
 
-    private PhoneAsset? _latestAsset;
-    private bool _caching;
-
-    private async Task CacheLatestPhotoAsync()
+    private void SetTorch(bool on)
     {
-        if (_caching || _latestAsset is not { } asset) return;
-        _caching = true;
-        try
+        _torch = on;
+        Phone.SetTorch(on);
+    }
+
+    // ---------------------------------------------------------------- ekran blokady
+
+    private void AddWallpaper()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            var files = await GalleryPage.CacheForDragAsync(asset);
-            if (asset.Id == _latestPhotoId && files.Count > 0) _latestPhotoFiles = [.. files];
-        }
-        catch (PhoneLinkException) { }
-        finally { _caching = false; }
+            Title = "Zdjęcie na tapetę telefonu", Filter = "Zdjęcia|*.jpg;*.jpeg;*.png;*.heic;*.webp;*.bmp|Wszystkie pliki|*.*",
+            InitialDirectory = Directory.Exists(_config.EffectiveReceiveFolder) ? _config.EffectiveReceiveFolder : null,
+        };
+        if (dialog.ShowDialog(this) == true) Phone.AddPicture(dialog.FileName);
     }
 
-    private static BitmapSource? DecodeJpeg(byte[] jpeg)
+    private void ShowLockPage()
     {
-        try
+        if (LockPage.Visibility == Visibility.Visible)
         {
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.StreamSource = new MemoryStream(jpeg);
-            image.EndInit();
-            image.Freeze();
-            return image;
+            LockPage.Refresh();
+            return;
         }
-        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or ArgumentException) { return null; }
-    }
-
-    // ---------------------------------------------------------------- układanie
-
-    private void ShowLayoutPage()
-    {
-        if (LayoutPage.Visibility == Visibility.Visible) return;
-        _navBeforeLayout = new[] { NavHome, NavMessages, NavContacts, NavGallery, NavFiles, NavClipboard, NavCamera, NavScreen, NavSettings }
-            .FirstOrDefault(n => n.IsChecked == true) ?? _navBeforeLayout;
-        foreach (FrameworkElement p in Pages.Children) p.Visibility = p == LayoutPage ? Visibility.Visible : Visibility.Collapsed;
-        if (_navBeforeLayout is not null) _navBeforeLayout.IsChecked = false;
+        _navBeforeLock = new[] { NavHome, NavMessages, NavContacts, NavGallery, NavFiles, NavClipboard, NavCamera, NavScreen, NavSettings }
+            .FirstOrDefault(n => n.IsChecked == true) ?? _navBeforeLock;
+        foreach (FrameworkElement p in Pages.Children) p.Visibility = p == LockPage ? Visibility.Visible : Visibility.Collapsed;
+        if (_navBeforeLock is not null) _navBeforeLock.IsChecked = false;
         Phone.SetMirror(false);
-        LayoutPage.Refresh();
-        if (!Phone.Editing) Phone.SetEditing(true);
+        LockPage.Refresh();
+        FadeIn(LockPage);
     }
 
-    private void ArrangePhone_Click(object sender, RoutedEventArgs e) => Phone.SetEditing(true);
+    private void Wallpaper_Click(object sender, RoutedEventArgs e) => Phone.OpenGallery();
+
+    private void PhoneTilt_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _config.PhoneTilt = PhoneTiltBox.IsChecked == true;
+        _config.Save();
+        Phone.SetTilt(_config.PhoneTilt);
+        if (_config.PhoneTilt) Phone.Welcome();
+    }
 }

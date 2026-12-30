@@ -36,12 +36,11 @@ public partial class SettingsWindow : Window
         _config = config;
         InitializeComponent();
         SourceInitialized += (_, _) => TandemTheme.ApplyFrame(this);
-        Phone.AppClicked += ShowTab;
         Phone.OfflineClicked += () =>
         {
             if (_config.PairedDeviceName is null) App.Current.ShowPairWindow();
         };
-        InitPhoneWidgets();
+        InitPhone();
         TandemTheme.Changed += OnThemeChanged;
         Closed += (_, _) => TandemTheme.Changed -= OnThemeChanged;
         VersionText.Text = $"Tandem {typeof(App).Assembly.GetName().Version?.ToString(3)}";
@@ -95,7 +94,7 @@ public partial class SettingsWindow : Window
         ContactsPage.OnConnectionChanged();
         MessagesPage.OnConnectionChanged();
         RefreshScene(connected);
-        if (connected) _ = RefreshLatestPhotoAsync();
+        if (!connected) SetTorch(false);
         SettingsDeviceName.Text = DeviceName.Text;
         SetStatus(SettingsPhoneDot, SettingsPhoneStatus, _config.PairedDeviceName is null ? Tone.Wait : connected ? Tone.Ok : Tone.Neutral,
             _config.PairedDeviceName is null ? "Nie sparowano – pokaż kod QR poniżej"
@@ -127,6 +126,7 @@ public partial class SettingsWindow : Window
         FilesHeicBox.IsChecked = _config.ConvertHeic;
         AskReceiveBox.IsChecked = _config.AskBeforeReceive;
         PcScreenBox.IsChecked = _config.PcScreen;
+        PhoneTiltBox.IsChecked = _config.PhoneTilt;
         ClipboardBox.IsChecked = ClipShareBox.IsChecked = _config.ShareClipboard;
         AutoStartBox.IsChecked = _config.AutoStart;
         AutoApplyBox.IsChecked = ClipAutoBox.IsChecked = _config.AutoApplyPhoneClipboard;
@@ -168,7 +168,6 @@ public partial class SettingsWindow : Window
     {
         int unread = _config.PhoneMessages ? App.Current.MessageStore.UnreadCount : 0;
         NavMessages.Tag = unread > 0 ? (unread > 99 ? "99+" : unread.ToString()) : null;
-        Phone.SetMessagesBadge(unread);
     }
 
     /// <summary>Strona Wiadomości z otwartą rozmową: po nazwie (powiadomienie) albo numerze (Kontakty).</summary>
@@ -310,9 +309,8 @@ public partial class SettingsWindow : Window
         SetConn(ConnWifi, connected && !app.PhoneOverCable, "Wi-Fi: połączone", "Wi-Fi: niepołączone");
         SetConn(ConnUsb, connected && app.PhoneOverCable, "Kabel USB: podłączony", "Kabel USB: niepodłączony");
         SetConn(ConnBt, app.PhoneNotifications.State == PhoneLinkState.Connected, "Bluetooth: połączony", "Bluetooth: niepołączony");
-        bool bluetooth = app.PhoneNotifications.State == PhoneLinkState.Connected;
-        if (!paired) Phone.SetOffline(true, false, "Sparuj iPhone'a", "Kliknij, aby pokazać kod QR");
-        else Phone.SetOffline(!connected, bluetooth);
+        if (!paired) Phone.SetOffline(true, "Sparuj iPhone'a", "Kliknij, aby pokazać kod QR");
+        else Phone.SetOffline(!connected);
     }
 
     /// <summary>Ikonka połączenia pod telefonem: pełny kolor = połączone, wyblakła = nie.</summary>
@@ -369,8 +367,7 @@ public partial class SettingsWindow : Window
                  : sender == NavSettings ? SettingsPage
                  : (FrameworkElement)HomePage;
         foreach (FrameworkElement p in Pages.Children) p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
-        if (Phone.Editing) Phone.SetEditing(false);
-        _ = RefreshLatestPhotoAsync();
+        Phone.Close();
         UpdatePreviewActive();
         if (page == HomePage) HomePage.Activate();
         if (page == GalleryPage) GalleryPage.Activate();
@@ -381,7 +378,12 @@ public partial class SettingsWindow : Window
         if (page == SettingsPage) _ = RefreshCacheSizeAsync();
         else if (_addressShown) SetAddressShown(false);
 
-        // 12px w lewo + przenikanie, 300 ms (duration-slow).
+        FadeIn(page);
+    }
+
+    /// <summary>Wejście strony: 12 px w lewo i przenikanie, 300 ms.</summary>
+    private static void FadeIn(FrameworkElement page)
+    {
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var move = new TranslateTransform(12, 0);
         page.RenderTransform = move;

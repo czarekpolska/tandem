@@ -1,3 +1,4 @@
+import AVFoundation
 import Contacts
 import Foundation
 import Network
@@ -16,7 +17,7 @@ import UIKit
 ///                   → {"total","offset","ids":[…],"t":[unix s],"f":[1=film|2=Live|4=ulubione],"d":[s filmu]} – lekki spis całej galerii
 ///               {"id":12,"cmd":"photos.preview","ids":["…"],"size":2048} → binarnie duży JPEG (indeks 0) + {"width","height"}
 ///               {"cmd":"contacts.list"} · {"cmd":"contacts.thumbs","ids":[…]} · {"cmd":"contacts.photo","ids":["…"]} (pełne zdjęcie)
-///               {"cmd":"phone.call"|"phone.sms","number":"…"}
+///               {"cmd":"phone.call"|"phone.sms","number":"…"} · {"cmd":"phone.torch","on":true} (latarka na ekranie blokady w oknie na PC)
 ///               {"cmd":"clipboard.set","text":"…"|"entryId":"…"} · {"id":11,"cmd":"camera.open"}
 ///               {"event":"ping"} – bez odpowiedzi: podtrzymanie połączenia (co 5 s, w tle co minutę)
 ///               {"event":"unpaired"} – bez odpowiedzi: na PC rozłączono ten telefon, wracamy do ekranu parowania
@@ -335,9 +336,31 @@ final class LinkClient: ObservableObject {
         case "camera.open":
             DispatchQueue.main.async { self.cameraRequests += 1 }
             reply(id, [:] as [String: Any], on: task)
+        case "phone.torch" where inBackground:
+            fail(id, code: "background", "Otwórz Tandem na iPhonie – w tle iOS nie daje latarki.", on: task)
+        case "phone.torch":
+            let on = (json["on"] as? NSNumber)?.boolValue ?? false
+            work.async {
+                if Self.setTorch(on) {
+                    self.reply(id, [:] as [String: Any], on: task)
+                } else {
+                    self.fail(id, code: "failed", "iPhone nie dał teraz włączyć latarki.", on: task)
+                }
+            }
         default:
             fail(id, code: "unknown", "Ta wersja Tandem na iPhonie nie zna polecenia \(cmd). Zaktualizuj aplikację.", on: task)
         }
+    }
+
+    // MARK: Latarka
+
+    private static func setTorch(_ on: Bool) -> Bool {
+        guard let device = AVCaptureDevice.default(for: .video), device.hasTorch, device.isTorchAvailable || !on,
+              (try? device.lockForConfiguration()) != nil else { return false }
+        defer { device.unlockForConfiguration() }
+        guard device.isTorchModeSupported(on ? .on : .off) else { return false }
+        device.torchMode = on ? .on : .off
+        return true
     }
 
     // MARK: Zdjęcia

@@ -47,6 +47,8 @@ Wersja obu aplikacji jest w pliku `VERSION`.
 
 Tandem jest udostępniony na licencji **GNU GPL v3** (plik [LICENSE](LICENSE)).
 
+Zegar na telefonie w oknie na PC używa krojów Inter, Nunito, Source Serif 4 i Oswald na licencji SIL Open Font License 1.1 ([treść](windows/Tandem.Windows/Assets/Clock/OFL.txt)).
+
 Korzysta z:
 - [UxPlay](https://github.com/FDH2/UxPlay) – `playfair` (GPL-3.0, `native/TandemCam/playfair`) i opis protokołu AirPlay; `fairplay_v2` (LGPL-2.1) przeniesione do C#,
 - [VCamSample](https://github.com/smourier/VCamSample) – wirtualna kamera Media Foundation (MIT, `native/TandemCam/LICENSE-VCamSample.txt`),
