@@ -127,11 +127,9 @@ public partial class PhoneView : UserControl
 
     private void OnTilted(double x, double y, double lift)
     {
-        // Tapeta cofa się, zegar wysuwa: to daje głębię na ekranie.
-        (WallMove.X, WallMove.Y) = (-x * 5, y * 4);
-        (ClockMove.X, ClockMove.Y) = (x * 3.2, -y * 2.4);
+        // Tapeta, zegar i odtwarzacz są jednym ekranem i pochylają się razem z telefonem. Osobne przesuwanie zegara (0.15.0)
+        // wyglądało, jakby godzina i data wisiały nad telefonem.
         double tilt = Math.Min(1, Math.Sqrt(x * x + y * y));
-        WallScale.ScaleX = WallScale.ScaleY = 1 + 0.05 * Math.Min(1, tilt * 2.5);
         Glare.Opacity = tilt * 0.62;
         GlareMove.X = -x * 0.55 - y * 0.12;
         MetalTurn.Angle = x * 55 + y * 25;

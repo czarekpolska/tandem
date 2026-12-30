@@ -82,6 +82,11 @@ internal static class LookShots
             }
             else if (step == "gallery") phone.OpenGallery();
             else if (step == "edit") phone.Customize();
+            else if (step == "ble")
+            {
+                await FindPhoneAsync(folder);
+                continue;
+            }
             else if (step == "phone")
             {
                 await PhoneShots.RunAsync(window, phone, folder);
@@ -94,6 +99,53 @@ internal static class LookShots
             menu?.Close();
         }
         app.Shutdown();
+    }
+
+    /// <summary>Prawdziwy iPhone sparowany w Windowsie: czy Tandem odnajdzie go bez zapamiętanego identyfikatora i co od niego dostanie. Bez treści.</summary>
+    private static async Task FindPhoneAsync(string folder)
+    {
+        var log = new List<string>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        void Note(string text) { lock (log) log.Add($"{clock.ElapsedMilliseconds,6} ms  {text}"); }
+        var phone = new Bluetooth.PhoneNotifications();
+        phone.StateChanged += () => Note("stan: " + phone.State);
+        phone.Recovered += _ => Note("odnaleziony wśród sparowanych");
+        phone.BatteryChanged += () => Note($"bateria: {phone.Battery}");
+        phone.MediaChanged += () => Note(phone.Media is { } m ? $"muzyka: gra {m.Playing}, tytuł {m.Title.Length} zn., wykonawca {m.Artist.Length} zn., album {m.Album.Length} zn., miejsce {m.Position}, długość {m.Duration}" : "muzyka: brak");
+        phone.Added += n => Note($"powiadomienie z aplikacji {n.AppName}");
+        foreach (var info in await Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(Windows.Devices.Bluetooth.BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)))
+        {
+            using var device = await Windows.Devices.Bluetooth.BluetoothLEDevice.FromIdAsync(info.Id);
+            if (device is null) { Note("sparowane urządzenie nie daje się otworzyć"); continue; }
+            Note($"sparowane BLE: wygląd {device.Appearance.Category}/{device.Appearance.SubCategory}, stan {device.ConnectionStatus}, adres {device.BluetoothAddressType}, szyfrowanie {device.DeviceInformation.Pairing.ProtectionLevel}");
+            foreach (var mode in new[] { Windows.Devices.Bluetooth.BluetoothCacheMode.Cached })
+            {
+                var all = await device.GetGattServicesAsync(mode);
+                Note($"  usługi ({mode}): {all.Status}, błąd {all.ProtocolError}, {string.Join(", ", all.Services.Select(x => x.Uuid.ToString()[..8]))}");
+                foreach (var x in all.Services) x.Dispose();
+            }
+            Note($"  po pytaniu: {device.ConnectionStatus}");
+        }
+        // Czy Tandem na iPhonie w ogóle się zgłasza (8 s nasłuchu).
+        var ours = Guid.TryParse(Environment.GetEnvironmentVariable("TANDEM_BLE_SERVICE"), out var id) ? id : Guid.NewGuid();
+        int heard = 0, apple = 0, best = -127;
+        var watcher = new Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher { ScanningMode = Windows.Devices.Bluetooth.Advertisement.BluetoothLEScanningMode.Active };
+        watcher.Received += (_, e) =>
+        {
+            if (e.Advertisement.ServiceUuids.Contains(ours)) { heard++; best = Math.Max(best, e.RawSignalStrengthInDBm); }
+            if (e.Advertisement.ManufacturerData.Any(m => m.CompanyId == 0x004C)) apple++;
+        };
+        watcher.Start();
+        await Task.Delay(8000);
+        watcher.Stop();
+        Note($"nasłuch: zgłoszeń Tandem z tym kluczem {heard} (najsilniejszy {best} dBm), zgłoszeń urządzeń Apple {apple}");
+        phone.Start(null, ours);
+        await Task.Delay(int.TryParse(Environment.GetEnvironmentVariable("TANDEM_BLE_SECONDS"), out int s) ? s * 1000 : 40_000);
+        if (phone.Media is { } playing)
+            Note($"okładka do „{playing.Title}” / „{playing.Artist}”: " + (await CoverFinder.FindAsync(playing.Title, playing.Artist, playing.Duration) is null ? "nie znaleziona" : "znaleziona"));
+        phone.Stop();
+        await Task.Delay(500);
+        File.WriteAllLines(Path.Combine(folder, "ble.txt"), log);
     }
 
     /// <summary>Naciśnięcie paska suwaka ma od razu złapać kropkę (położenie bierze się z prawdziwej myszy, więc sprawdzamy sam chwyt).</summary>

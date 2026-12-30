@@ -28,6 +28,7 @@ public sealed class PhoneNotifications
     private CancellationTokenSource? _cancel;
     private Connection? _connection;
     private string? _deviceId;
+    private Guid? _serviceId;
 
     public LinkState State { get; private set; } = LinkState.Off;
 
@@ -65,8 +66,15 @@ public sealed class PhoneNotifications
     public static Guid ServiceId(string token) =>
         new(SHA256.HashData(Encoding.UTF8.GetBytes("tandem-ble:" + token)).AsSpan(0, 16), bigEndian: true);
 
-    /// <summary>Włącza odbieranie. deviceId = iPhone zapamiętany przy parowaniu (null = trzeba dopiero połączyć).</summary>
-    public void Start(string? deviceId)
+    /// <summary>Tandem sam odnalazł iPhone'a sparowanego w Windowsie (identyfikator do zapamiętania). Wątek w tle.</summary>
+    public event Action<string>? Recovered;
+
+    /// <summary>
+    /// Włącza odbieranie. deviceId = iPhone zapamiętany przy parowaniu (null = nieznany).
+    /// serviceId = usługa Tandem na sparowanym telefonie; gdy podana, a iPhone'a nie znamy, szukamy go wśród sparowanych w Windowsie.
+    /// Tak jest po „Rozłącz” i nowym kodzie QR: Tandem zapomina telefon, a parowanie Bluetooth w Windowsie zostaje.
+    /// </summary>
+    public void Start(string? deviceId, Guid? serviceId = null)
     {
         CancellationToken token;
         lock (_lock)
@@ -74,9 +82,10 @@ public sealed class PhoneNotifications
             _cancel?.Cancel();
             _cancel = new CancellationTokenSource();
             _deviceId = deviceId;
+            _serviceId = serviceId;
             token = _cancel.Token;
         }
-        _ = Task.Run(() => RunAsync(deviceId, token));
+        _ = Task.Run(() => RunAsync(deviceId, serviceId, token));
     }
 
     public void Stop()
@@ -157,7 +166,7 @@ public sealed class PhoneNotifications
         (string?, string?) Fail(string message, LinkState state = LinkState.NeedsPairing)
         {
             SetState(state);
-            if (previous is not null) Start(previous); // poprzednie parowanie mogło zostać – sprawdzi to RunAsync
+            if (previous is not null || _serviceId is not null) Start(previous, _serviceId); // poprzednie parowanie mogło zostać – sprawdzi to RunAsync
             return (null, message);
         }
     }
@@ -189,9 +198,10 @@ public sealed class PhoneNotifications
 
     // ---------------------------------------------------------------- utrzymanie połączenia
 
-    private async Task RunAsync(string? deviceId, CancellationToken cancel)
+    private async Task RunAsync(string? deviceId, Guid? serviceId, CancellationToken cancel)
     {
         int failures = 0;
+        bool searched = false;
         while (!cancel.IsCancellationRequested)
         {
             try
@@ -204,8 +214,24 @@ public sealed class PhoneNotifications
                 }
                 if (deviceId is null || !await IsPairedAsync(deviceId))
                 {
-                    SetState(LinkState.NeedsPairing, cancel);
-                    return; // dalej dopiero po „Połącz”
+                    if (serviceId is null)
+                    {
+                        SetState(LinkState.NeedsPairing, cancel);
+                        return; // dalej dopiero po „Połącz”
+                    }
+                    if (!searched) SetState(LinkState.Connecting, cancel); // przy kolejnych próbach „Połącz” ma zostać na ekranie
+                    var found = await FindPairedAsync(serviceId.Value, cancel);
+                    if (cancel.IsCancellationRequested) return;
+                    if (found is null)
+                    {
+                        searched = true;
+                        SetState(LinkState.NeedsPairing, cancel);
+                        await Task.Delay(TimeSpan.FromSeconds(45), cancel);
+                        continue;
+                    }
+                    deviceId = found;
+                    lock (_lock) _deviceId = found;
+                    Recovered?.Invoke(found);
                 }
 
                 SetState(LinkState.Connecting, cancel);
@@ -233,6 +259,36 @@ public sealed class PhoneNotifications
             try { await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 2 + failures * 4)), cancel); }
             catch (OperationCanceledException) { return; }
         }
+    }
+
+    /// <summary>
+    /// iPhone już sparowany w Windowsie. Pewny jest ten, na którym Windows widział nasz Tandem z tym kluczem;
+    /// inaczej wystarczy jedyny sparowany telefon z powiadomieniami iOS. Przy dwóch nie zgadujemy.
+    /// </summary>
+    private static async Task<string?> FindPairedAsync(Guid serviceId, CancellationToken cancel)
+    {
+        var phones = new List<string>();
+        foreach (var info in await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)))
+        {
+            cancel.ThrowIfCancellationRequested();
+            try
+            {
+                using var device = await BluetoothLEDevice.FromIdAsync(info.Id);
+                if (device is null) continue;
+                // Z pamięci Windowsa: telefon nie musi akurat odpowiadać (uśpiony, w innym pokoju). Połączy się, gdy się odezwie.
+                var result = await device.GetGattServicesForUuidAsync(Ancs.Service, BluetoothCacheMode.Cached).AsTask(cancel).WaitAsync(TimeSpan.FromSeconds(8), cancel);
+                bool phone = result.Services.Count > 0;
+                foreach (var service in result.Services) service.Dispose();
+                if (!phone) continue; // klawiatura, słuchawki…
+                var ours = await device.GetGattServicesForUuidAsync(serviceId, BluetoothCacheMode.Cached).AsTask(cancel).WaitAsync(TimeSpan.FromSeconds(8), cancel);
+                bool known = ours.Services.Count > 0;
+                foreach (var service in ours.Services) service.Dispose();
+                if (known) return device.DeviceId;
+                phones.Add(device.DeviceId);
+            }
+            catch (Exception ex) when (IsBluetoothError(ex)) { }
+        }
+        return phones.Count == 1 ? phones[0] : null;
     }
 
     private static async Task<bool> IsPairedAsync(string deviceId)

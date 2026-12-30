@@ -165,6 +165,8 @@ internal static class PhoneShots
                      ("22", "Taylor Swift", "22 (Taylor's Version)", "Taylor Swift", true),
                  })
             if (CoverFinder.Matches(title, artist, found, by) != expected) log.Add($"BŁĄD okładki: {title} / {found}");
+        foreach (var (title, artist) in new[] { ("Stay", "The Kid LAROI, Justin Bieber"), ("Kiss Me More (feat. SZA)", "Doja Cat, SZA"), ("Money Trees", "Kendrick Lamar, Jay Rock"), ("Tamagotchi", "Taconafide, Quebonafide, Taco Hemingway"), ("Pół kilo", "Nikt, Taki") })
+            log.Add($"okładka {title} / {artist}: {(await CoverFinder.FindAsync(title, artist, null) is null ? "brak" : "jest")}");
         var clock = Stopwatch.StartNew();
         var real = await CoverFinder.FindAsync("Blinding Lights", "The Weeknd", TimeSpan.FromSeconds(200)) as BitmapSource;
         var none = await CoverFinder.FindAsync("Zimowy spacer którego nie ma", "Nikt Taki", null);

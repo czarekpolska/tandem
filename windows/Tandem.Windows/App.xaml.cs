@@ -206,6 +206,12 @@ public partial class App : Application
         };
         Screen.Start();
         PhoneNotifications.StateChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPhoneNotifications());
+        PhoneNotifications.Recovered += id => Dispatcher.BeginInvoke(() =>
+        {
+            if (Config.PairedDeviceName is null) return; // w międzyczasie rozłączono
+            Config.PhoneBluetoothId = id;
+            Config.Save();
+        });
         PhoneNotifications.Added += n => Dispatcher.BeginInvoke(() => OnPhoneNotification(n));
         // Też przez wątek okna, żeby „usunięto” nigdy nie wyprzedziło „pokaż”.
         PhoneNotifications.Removed += uid => Dispatcher.BeginInvoke(() => _phoneToasts.Remove(uid));
@@ -476,7 +482,9 @@ public partial class App : Application
 
     public void ApplyPhoneNotifications()
     {
-        if (Config.PhoneNotifications) PhoneNotifications.Start(Config.PhoneBluetoothId);
+        // Telefon sparowany z Tandem, ale nieznany z Bluetooth: niech odnajdzie się sam.
+        Guid? search = Config.PairedDeviceName is null ? null : Tandem.Bluetooth.PhoneNotifications.ServiceId(Config.Token);
+        if (Config.PhoneNotifications) PhoneNotifications.Start(Config.PhoneBluetoothId, search);
         else PhoneNotifications.Stop();
     }
 
@@ -624,6 +632,7 @@ public partial class App : Application
         Config.PairedDeviceName = deviceName;
         Config.SecurePaired = true;
         Config.Save();
+        ApplyPhoneNotifications(); // nowy kod QR: Bluetooth też wraca, bez ponownego „Połącz”
         ShowBalloon("Sparowano!", $"{deviceName} jest połączony z tym komputerem.");
         bool scanned = _pairWindow is { IsLoaded: true };
         _pairWindow?.Close();

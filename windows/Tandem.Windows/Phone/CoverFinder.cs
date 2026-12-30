@@ -37,9 +37,11 @@ internal static partial class CoverFinder
             if (Known.TryGetValue(key, out known)) return known;
             var file = Path.Combine(Folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..32] + ".jpg");
             if (File.Exists(file) && Decode(await File.ReadAllBytesAsync(file)) is { } saved) return Known[key] = saved;
-            foreach (var country in new[] { "pl", "us" })
+            // Katalog szuka wszystkich słów naraz, więc jedno inaczej zapisane psuje wynik – stąd kilka coraz prostszych pytań.
+            string plain = Simple(title), first = First(artist);
+            foreach (var (term, country) in new[] { ($"{plain} {first}", "pl"), (plain, "pl"), ($"{plain} {first}", "us"), (first, "pl") })
             {
-                if (await SearchAsync(title, artist, length, country) is not { } address) continue;
+                if (await SearchAsync(term, title, artist, length, country) is not { } address) continue;
                 var bytes = await Http.GetByteArrayAsync(address);
                 if (Decode(bytes) is not { } cover) continue;
                 try
@@ -56,10 +58,10 @@ internal static partial class CoverFinder
         finally { One.Release(); }
     }
 
-    private static async Task<string?> SearchAsync(string title, string artist, TimeSpan? length, string country)
+    private static async Task<string?> SearchAsync(string words, string title, string artist, TimeSpan? length, string country)
     {
-        var term = Uri.EscapeDataString($"{Simple(title)} {First(artist)}".Trim());
-        using var json = JsonDocument.Parse(await Http.GetStringAsync($"https://itunes.apple.com/search?term={term}&media=music&entity=song&country={country}&limit=12"));
+        var term = Uri.EscapeDataString(words.Trim());
+        using var json = JsonDocument.Parse(await Http.GetStringAsync($"https://itunes.apple.com/search?term={term}&media=music&entity=song&country={country}&limit=50"));
         string? best = null;
         double score = double.MaxValue;
         foreach (var item in json.RootElement.GetProperty("results").EnumerateArray())
@@ -83,7 +85,9 @@ internal static partial class CoverFinder
         // Bardzo długi tytuł iPhone potrafi uciąć, stąd „zaczyna się tak samo”.
         bool sameTitle = a == b || a.Length >= 18 && b.StartsWith(a, StringComparison.Ordinal);
         if (!sameTitle) return false;
+        // Kolejność wykonawców bywa inna, więc wystarczy, że zgadza się którykolwiek.
         string x = Plain(First(artist)), y = Plain(foundArtist);
+        if (Split(artist).Select(Plain).Any(a1 => a1.Length > 2 && Split(foundArtist).Select(Plain).Contains(a1))) return true;
         return x.Length > 0 && (y.Contains(x, StringComparison.Ordinal) || Plain(First(foundArtist)) is { Length: > 1 } f && Plain(artist).Contains(f, StringComparison.Ordinal));
     }
 
@@ -94,11 +98,13 @@ internal static partial class CoverFinder
         return text.Length > 0 ? text : title;
     }
 
-    [GeneratedRegex(@"\s*[\(\[][^\)\]]*[\)\]]|\s+-\s+(?:.*\b(?:remaster(?:ed)?|version|edit|mix|live|mono|stereo|single|bonus|deluxe|explicit|feat\.?|ft\.?)\b.*)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\s*[\(\[][^\)\]]*[\)\]]|\s+-\s+(?:.*\b(?:remaster(?:ed)?|version|edit|mix|live|mono|stereo|single|bonus|deluxe|explicit|feat\.?|ft\.?)\b.*)$|\s+(?:feat|ft|prod)\.?\s+.*$", RegexOptions.IgnoreCase)]
     private static partial Regex Extras();
 
     /// <summary>Pierwszy z wykonawców: „A, B &amp; C” → „A”.</summary>
-    private static string First(string artist) => Regex.Split(artist, @"\s*(?:,|;|&|\s+feat\.?\s+|\s+ft\.?\s+|\s+x\s+)\s*", RegexOptions.IgnoreCase)[0].Trim();
+    private static string First(string artist) => Split(artist)[0].Trim();
+
+    private static string[] Split(string artist) => Regex.Split(artist, @"\s*(?:,|;|&|\s+feat\.?\s+|\s+ft\.?\s+|\s+x\s+|\s+i\s+)\s*", RegexOptions.IgnoreCase);
 
     /// <summary>Małe litery bez znaków diakrytycznych i interpunkcji.</summary>
     private static string Plain(string text)
